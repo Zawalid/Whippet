@@ -1,0 +1,34 @@
+name: Pathbar
+options:
+  bundleIdPrefix: com.zawalid
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  PathbarCore:
+    path: ..
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+targets:
+  Pathbar:
+    type: application
+    platform: macOS
+    sources:
+      - Pathbar
+    dependencies:
+      - package: PathbarCore
+        product: PathbarCore
+    info:
+      path: Pathbar/Info.plist
+      properties:
+        LSUIElement: true
+        NSAppleEventsUsageDescription: Pathbar reads the folder of your Finder window and moves it where you ask.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zawalid.pathbar
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        ENABLE_DEBUG_DYLIB: NO

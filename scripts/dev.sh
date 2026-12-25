@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Builds Pathbar, signs it with a stable identity and opens it.
+# A stable signature keeps the Automation and Full Disk Access grants across rebuilds.
+#   scripts/dev.sh           build and open
+#   scripts/dev.sh --build   build only
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+APP="build/Build/Products/Debug/Pathbar.app"
+IDENTITY="${PATHBAR_SIGN_IDENTITY:-Walid Local Dev}"
+
+mkdir -p build
+(cd App && xcodegen generate >/dev/null)
+if ! xcodebuild build -project App/Pathbar.xcodeproj -scheme Pathbar -configuration Debug \
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath build -quiet >build/build.log 2>&1; then
+  grep -E "error:" build/build.log | head -20
+  exit 1
+fi
+codesign --force --sign "$IDENTITY" "$APP"
+[ "${1:-}" = "--build" ] && exit 0
+pkill -f "$PWD/$APP/Contents/MacOS/Pathbar" || true
+sleep 0.3
+open "$APP"
