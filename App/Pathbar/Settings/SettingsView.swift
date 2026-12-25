@@ -25,6 +25,10 @@ final class SettingsWindow {
                 .pathbarGlass(radius: 16)
                 .ignoresSafeArea())
         window.center()
+        // Hiding hands focus back to the app that was in front, so the Finder shortcuts work again.
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+            MainActor.assumeIsolated { NSApp.hide(nil) }
+        }
     }
 
     var number: Int { window.windowNumber }
@@ -47,11 +51,11 @@ struct SettingsView: View {
                 Text("Pathbar").font(.system(size: 20, weight: .semibold))
                 section("Shortcuts, while Finder is in front")
                 card {
-                    line("Address bar", preferences.barShortcutRefused ? "Another app already uses this." : "Open the bar over the Finder window.") {
+                    line("Address bar", problem(preferences.barShortcutRefused) ?? "Open the bar over the Finder window.") {
                         ShortcutRecorder(shortcut: $preferences.barShortcut)
                     }
                     separator
-                    line("Open in Warp", preferences.warpShortcutRefused ? "Another app already uses this." : "Warp in the folder, without the bar.") {
+                    line("Open in Warp", problem(preferences.warpShortcutRefused) ?? "Warp in the folder, without the bar.") {
                         ShortcutRecorder(shortcut: $preferences.warpShortcut)
                     }
                 }
@@ -84,6 +88,11 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             fullDiskAccess = FullDiskAccess.isGranted
         }
+    }
+
+    private func problem(_ refused: Bool) -> String? {
+        if preferences.barShortcut == preferences.warpShortcut { return "Both shortcuts use the same keys." }
+        return refused ? "macOS refused these keys." : nil
     }
 
     private var editorChoices: [String] {

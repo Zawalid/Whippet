@@ -24,7 +24,8 @@ struct FinderBridge {
         let id = Int(result.atIndex(1)?.int32Value ?? 0)
         let path = trimmed(result.atIndex(2)?.stringValue ?? "")
         var isDirectory: ObjCBool = false
-        let folder = !path.isEmpty && FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+        // Trash is not a place to open things in or copy from.
+        let folder = !path.isEmpty && !Completion.isTrash(path, home: NSHomeDirectory()) && FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
             ? path : nil
         var selected: [String] = []
         if let list = result.atIndex(3), list.numberOfItems > 0 {
@@ -39,8 +40,9 @@ struct FinderBridge {
             selection: folder.flatMap { actingSelection(selected, folder: $0) }, frame: frame)
     }
 
-    func go(to folder: String, windowID: Int?, activate: Bool = true) throws {
-        _ = try run(FinderScript.go(windowID: windowID, path: folder, activate: activate))
+    @discardableResult
+    func go(to folder: String, windowID: Int?, activate: Bool = true) throws -> Int {
+        Int(try run(FinderScript.go(windowID: windowID, path: folder, activate: activate)).int32Value)
     }
 
     func reveal(_ path: String, windowID: Int?) throws {

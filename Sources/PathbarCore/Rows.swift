@@ -31,6 +31,7 @@ public struct RowList: Equatable, Sendable {
     public var notice: String?
     /// False when Return goes to the typed path rather than the highlighted row.
     public var returnRunsSelection: Bool
+    public var loading = false
 
     public var all: [Row] { rows + others }
 
@@ -70,9 +71,11 @@ public enum Rows {
 
         case .path(let path):
             let text = PathInput.clean(input)
-            let listsInside = text == "~" || text.hasSuffix("/") || text.hasSuffix("/.") || text.hasSuffix("/..") || text == ".."
+            // A trailing "/." asks for the hidden items.
+            let hidden = text.hasSuffix("/.")
+            let listsInside = hidden || ["~", ".", ".."].contains(text) || text.hasSuffix("/") || text.hasSuffix("/..")
             let parent = listsInside ? path : PathForms.parent(path) ?? "/"
-            let prefix = listsInside ? "" : (path as NSString).lastPathComponent
+            let prefix = hidden ? "." : listsInside ? "" : (path as NSString).lastPathComponent
             var result = children(of: parent, matching: prefix, header: "Folders", list: list)
             result.returnRunsSelection = !exists(path) && !result.rows.isEmpty
             return result
@@ -98,6 +101,10 @@ public enum Rows {
                 return Row(title: entry.name, kind: entry.isFolder ? .folder(path: path) : .file(path: path))
             }
             return RowList(header: header, rows: Array(rows))
+        case .loading:
+            var waiting = RowList(header: header)
+            waiting.loading = true
+            return waiting
         case .needsFullDiskAccess:
             return RowList(header: header, notice: "Full Disk Access is needed to list this folder.")
         case .unreadable:

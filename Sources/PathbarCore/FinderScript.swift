@@ -55,10 +55,12 @@ public enum FinderScript {
         """)
     }
 
+    /// Returns the id of the window that shows the folder.
     public static func go(windowID: Int?, path: String, activate: Bool = true) -> String {
         let folder = "((POSIX file \(literal(path))) as alias)"
-        let move = windowID.map { "set target of Finder window id \($0) to \(folder)" } ?? "make new Finder window to \(folder)"
-        return wrap(activate ? "\(move)\nactivate" : move)
+        let move = windowID.map { "set target of Finder window id \($0) to \(folder)\nset shownID to \($0)" }
+            ?? "set shownID to id of (make new Finder window to \(folder))"
+        return wrap([move, activate ? "activate" : "", "return shownID"].joined(separator: "\n"))
     }
 
     public static func reveal(windowID: Int?, path: String) -> String {

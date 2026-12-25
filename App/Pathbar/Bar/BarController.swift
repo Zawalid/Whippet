@@ -10,6 +10,7 @@ final class BarController: NSObject, NSWindowDelegate {
     private let preferences: Preferences
     private let panel = BarPanel(size: BarController.size)
     private var holdOpen = false
+    private var release: DispatchWorkItem?
 
     init(preferences: Preferences, openSettings: @escaping () -> Void) {
         self.preferences = preferences
@@ -25,23 +26,34 @@ final class BarController: NSObject, NSWindowDelegate {
             work()
             panel.makeKeyAndOrderFront(nil)
             // Finder reorders its windows after the script returns.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            release?.cancel()
+            let item = DispatchWorkItem { [weak self] in
                 guard let self, holdOpen else { return }
-                panel.makeKey()
                 holdOpen = false
+                if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" {
+                    panel.makeKey()
+                } else {
+                    close()
+                }
             }
+            release = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
         }
     }
 
     func toggle() {
-        panel.isVisible ? close() : open()
+        if panel.isVisible { close() } else { open() }
     }
 
-    func open() {
+    /// False when Finder could not be read; the bar then says why.
+    @discardableResult
+    func open() -> Bool {
         do {
             show(try model.finder.context())
+            return true
         } catch {
             show(FinderContext(), notice: notice(for: error))
+            return false
         }
     }
 
@@ -60,8 +72,7 @@ final class BarController: NSObject, NSWindowDelegate {
     }
 
     func copyCurrentPath() {
-        open()
-        model.copy(.plain)
+        if open() { model.copy(.plain) }
     }
 
     func close() {

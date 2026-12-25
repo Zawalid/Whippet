@@ -108,6 +108,28 @@ private func parse(_ text: String, folder: String? = folder) -> ParsedInput {
         #expect(Completion.list("/nope-\(UUID())", home: home, hasFullDiskAccess: false) == .unreadable)
     }
 
+    @Test func protectedUnderAnyName() throws {
+        // A link is followed to where it leads.
+        try FileManager.default.createDirectory(atPath: root + "/Documents", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: root + "/link", withDestinationPath: root + "/Documents")
+        #expect(Completion.isProtected(root + "/link", home: root))
+        for path in [home + "/documents", home + "/DESKTOP/x", "/System/Volumes/Data" + home + "/Documents", home + "/Library/Containers/a"] {
+            #expect(Completion.isProtected(path, home: home), "\(path)")
+        }
+        #expect(!Completion.isProtected(home + "/DocumentsOld", home: home))
+    }
+
+    @Test func trash() {
+        #expect(Completion.isTrash(home + "/.Trash", home: home))
+        #expect(Completion.isTrash("/Volumes/a/.Trashes/501", home: home))
+        #expect(!Completion.isTrash(home + "/.Trashy", home: home))
+    }
+
+    @Test func dotsListTheRightFolder() {
+        #expect(build(".").rows.count == 5)
+        #expect(build(root + "/.").rows.map(\.title) == [".git"])
+    }
+
     @Test func pristineShowsTheFolder() {
         let result = build("~/anything", pristine: true)
         #expect(result.header == "In this folder")

@@ -46,6 +46,8 @@ final class BarModel {
     @ObservationIgnored private var loading: Set<String> = []
     @ObservationIgnored private var fullDiskAccess = true
     @ObservationIgnored private var generation = 0
+    /// Return was pressed while the folder was still being read.
+    @ObservationIgnored private var returnWaiting = false
 
     @ObservationIgnored var finder = FinderBridge()
     /// Set for the demo: listings come from here instead of the disk.
@@ -76,6 +78,7 @@ final class BarModel {
         moved = false
         highlighted = 0
         notice = nil
+        returnWaiting = false
         if context.folder == nil { notice = Notice(text: "This window does not show a folder. Type a path to go to one.") }
         focusToken += 1
         rebuild()
@@ -88,6 +91,7 @@ final class BarModel {
         moved = false
         highlighted = 0
         notice = nil
+        returnWaiting = false
         rebuild()
     }
 
@@ -111,10 +115,14 @@ final class BarModel {
                     guard let self, current == self.generation else { return }
                     self.cache[folder] = listing
                     self.rebuild()
+                    if self.returnWaiting, !self.rowList.loading {
+                        self.returnWaiting = false
+                        self.run()
+                    }
                 }
             }
         }
-        return .entries([])
+        return .loading
     }
 
     var selectedRow: Row? {
@@ -172,6 +180,13 @@ final class BarModel {
             perform(row)
             return
         }
+        // An untouched path is the folder already shown, whatever characters its name has.
+        if pristine { return close() }
+        // What Return means depends on the folder's contents, so it waits for them.
+        if rowList.loading, !FileManager.default.fileExists(atPath: PathInput.absolute(PathInput.clean(text), folder: context.folder, home: home) ?? "") {
+            returnWaiting = true
+            return
+        }
         switch PathInput.parse(text, folder: context.folder, home: home, commands: commands) {
         case .empty: close()
         case .path(let path): go(path)
@@ -217,12 +232,11 @@ final class BarModel {
             var failure: Error?
             keepingOpen {
                 do {
-                    try finder.go(to: parent, windowID: context.windowID, activate: context.windowID == nil)
                     var next = context
+                    // Going up from the Desktop opens a window, which the next step has to drive.
+                    next.windowID = try finder.go(to: parent, windowID: context.windowID, activate: context.windowID == nil)
                     next.folder = parent
                     next.selection = nil
-                    // Going up from the Desktop opens a window, which the next step has to drive.
-                    if context.windowID == nil { next = try finder.context() }
                     show(next)
                 } catch {
                     failure = error
@@ -239,7 +253,7 @@ final class BarModel {
             edited(command.word)
         case .folder, .file:
             let isFolder = if case .folder = row.kind { true } else { false }
-            var base = text
+            var base = PathInput.clean(text)
             if pristine { base = text.hasSuffix("/") ? text : text + "/" }
             edited(Completion.completed(input: base, entry: row.title, isFolder: isFolder))
         }

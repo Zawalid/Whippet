@@ -35,6 +35,8 @@ final class Preferences {
 
     private func save(_ shortcut: Shortcut, _ key: String) {
         store.set(try? JSONEncoder().encode(shortcut), forKey: key)
+        barShortcutRefused = false
+        warpShortcutRefused = false
         changed()
     }
 }

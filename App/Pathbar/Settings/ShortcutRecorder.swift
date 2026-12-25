@@ -6,6 +6,7 @@ import SwiftUI
 struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut
     @State private var monitor: Any?
+    @State private var window: NSWindow?
 
     var body: some View {
         Button(monitor == nil ? shortcut.display : "Press keys…") {
@@ -17,10 +18,16 @@ struct ShortcutRecorder: View {
         .background(Theme.fill, in: Capsule())
         .contentShape(Capsule())
         .onDisappear { stop() }
+        // Clicking away or closing the window ends recording; the view itself stays alive.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
+            if note.object as? NSWindow === window { stop() }
+        }
     }
 
     private func start() {
+        window = NSApp.keyWindow
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.window === window else { return event }
             let flags = event.modifierFlags
             if event.keyCode == 53 {
                 stop()

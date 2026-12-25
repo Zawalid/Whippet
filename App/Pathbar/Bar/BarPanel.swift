@@ -31,8 +31,13 @@ final class BarPanel: NSPanel {
         super.sendEvent(event)
     }
 
-    /// An app with no menu bar has no Edit menu to carry these.
+    /// AppKit offers Command keys here before `sendEvent`. An app with no menu bar also has no Edit menu to carry
+    /// the editing shortcuts.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if !isComposing, let key = key(for: event) {
+            keyHandler?(key)
+            return true
+        }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let action: Selector? = switch (event.charactersIgnoringModifiers?.lowercased(), flags) {
         case ("x", .command): #selector(NSText.cut(_:))
@@ -62,9 +67,10 @@ final class BarPanel: NSPanel {
         case (45, .control): return .move(1)
         case (35, .control): return .move(-1)
         case (126, .command): return .up
-        case (43, .command): return .settings
         default: break
         }
+        // By character, so it follows the keyboard layout.
+        if flags == .command, event.charactersIgnoringModifiers == "," { return .settings }
         guard event.charactersIgnoringModifiers?.lowercased() == "c" else { return nil }
         switch flags {
         case [.command, .shift]: return .copy(.quoted)
