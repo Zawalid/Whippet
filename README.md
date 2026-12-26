@@ -1,7 +1,7 @@
 # Pathbar
 
 Find and walk your files from anywhere on the Mac. Working name. Design:
-`docs/superpowers/specs/2026-12-26-pathbar-launcher-design.md`.
+`docs/superpowers/specs/2026-12-26-pathbar-launcher-design.md`, then `2026-12-26-pathbar-files-design.md`.
 
 ## Build and run
 
@@ -14,7 +14,7 @@ Needs Xcode 26 or later and `xcodegen`. The app is built to `build/Build/Product
 
 ## Keys
 
-Control-Option-L opens and closes the panel in any app. Over Finder it starts in the window's folder.
+Option-Space opens and closes the panel in any app; change it in settings. Over Finder it starts in the window's folder.
 
 | Keys | Does |
 | --- | --- |
@@ -25,11 +25,27 @@ Control-Option-L opens and closes the panel in any app. Over Finder it starts in
 | Tab, `/` | Go into the highlighted folder |
 | Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
 | Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
-| Command-Y | Quick Look |
+| Command-Y | Show or hide the preview |
+| Right arrow at the end of the text | Step into the preview: arrows and Space scroll, Left goes back |
+| Shift-Command-Y | Quick Look, large |
 | Command-C, Shift-Command-C | Copy the path, or the file itself |
-| Escape | Close |
+| Option-Command-C | Copy the other form of the path: whole, or from the project |
+| Command-D | Newest first in this folder. Downloads starts that way |
+| Shift-Down, Shift-Up, Command-click, Shift-click | Mark several. Return, Command-C, Command-K and dragging are then for all of them |
+| Command-R | Rename |
+| Command-M | Move to another folder. Copy to is in the actions |
+| Command-Z, with nothing typed | Undo the last rename or move, until the panel closes |
+| Command-P | Keep the panel open |
+| Escape | Take the marks away, then close |
 
-Command-A selects the path too. The panel reopens where you left it.
+Command-A selects the path too. The panel reopens where you left it. Drag its top to move it: lines show where it catches.
+Drag its edges to resize it, and the line beside the preview to divide it. A double-click on the top puts it all back.
+
+Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
+`folder` beside another word. An ending alone lists the newest first.
+
+Renaming, moving and copying never overwrite anything. A move to another disk is copied and checked first, and only then does
+the original go to the Trash. Nothing kept only in the cloud is downloaded unless you press Download in the preview.
 
 Inside a folder, these words act on it:
 
@@ -39,7 +55,8 @@ Inside a folder, these words act on it:
   each word opens an app or runs a command line in Warp. For that Pathbar puts a small file in `~/.warp/tab_configs` and
   removes it after half a minute.
 
-Control-Option-W opens Warp in the folder of the Finder window in front.
+Settings, Shortcuts holds as many shortcuts as you like: Pathbar itself, any folder, any command, New file and Copy path.
+Control-Option-W starts as Open in Warp. All but folders act on what is selected in Finder.
 
 The menu bar icon opens a small panel: Finder's folder with Warp and copy path, Pathbar itself, and what you opened last.
 Right-click it for a plain menu.
@@ -67,7 +84,7 @@ Turn on Open at login in settings to have the shortcut and these entries after a
 
 - `Sources/FileIndex`: the names of your files in one saved file, kept current from macOS's change events. Hidden folders
   and build folders are left out. Browsing always reads the disk itself.
-- `Sources/PathbarCore`: moving around, ranking by use, the actions. No interface.
+- `Sources/PathbarCore`: moving around, ranking by use, the actions, reading for previews, and renaming, moving and copying. No interface.
 - `App/Pathbar`: the panel, settings, Finder.
 - `App/PathbarFinder`: the entries in Finder's right-click menu. macOS keeps it in a sandbox, so it only asks the app what to
   offer and says what was chosen, over `Sources/FinderLink`.

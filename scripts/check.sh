@@ -9,6 +9,16 @@ OUT="$(mktemp -d /private/tmp/pathbar-check-out.XXXXXX)"
 ONLY="${2:-}"
 HOMES=()
 
+# Something of each kind the preview shows, changed long ago except for one.
+samples() {
+  mkdir -p "$1"
+  printf 'import Foundation\n// says hello\nprint("hello", 42)\n' >"$1/code.swift"
+  for line in $(seq 400); do echo "line $line"; done >"$1/long.txt"
+  base64 -d >"$1/dot.png" <<<'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  printf '%%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' >"$1/pages.pdf"
+  touch "$1/new.log"
+}
+
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
 check() {
   local name="$1" options="$2" script="$3" home
@@ -17,6 +27,7 @@ check() {
   home="$(mktemp -d /private/tmp/pathbar-check-home.XXXXXX)"
   mkdir -p "$home"/{Desktop,Documents/Studies,Personal/Projects/Embers/docs}
   touch "$home"/Desktop/todo.txt "$home"/Documents/{Contract,Invoice}.pdf "$home"/Personal/Projects/Embers/{README.md,docs/design.md}
+  samples "$home"/Downloads
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -100,6 +111,61 @@ run() {
   check menubar-none "" "menubar;wait:100;menubar-state;menubar-press:open;state" 'finder none recent []' 'STATE open at start'
   check menubar-recent "" "$two;menubar;menubar-press:0;wait:100;state;menubar;menubar-press:1;wait:200" 'STATE open at ~/Personal/Projects/Embers' 'OPEN '
   check menubar-gone "" "$two;vanish:Documents/Contract.pdf;menubar;wait:200;menubar-state" 'recent ["Embers"]'
+
+  # The preview beside the list.
+  check preview-code "" "open;type:code;wait:400;preview" 'shown of "code.swift" text' '3 lines code' '3 lines, '
+  check preview-picture "" "open;type:dot;wait:400;preview" 'picture 1x1'
+  check preview-pdf "" "open;type:pages;wait:400;preview" 'pdf 2 facts "2 pages'
+  check preview-folder "" "open;type:documents;wait:400;preview" 'folder ["Studies", "Contract.pdf", "Invoice.pdf"]' '3 items'
+  check preview-step-in "" "open;type:long;wait:400;key:right;wait:100;preview;key:space;wait:100;preview;key:left;preview;type:x;state" 'focused' 'focused scrolled' 'text "longx"'
+  check preview-type-back "" "open;type:long;wait:400;key:right;wait:100;type:er;state;preview" 'text "longer"' 'no:focused'
+  check preview-hide "" "open;type:long;wait:400;key:cmd-y;preview;key:cmd-y;wait:400;preview" 'PREVIEW hidden of "" nothing' 'PREVIEW shown of "long.txt" text'
+  check preview-given-back "" "open;type:long;wait:400;key:esc;preview" 'of "" nothing'
+  check preview-changes "" "open;type:long;wait:400;key:cmd-a;type:dot;wait:400;preview" 'of "dot.png" picture' 'no:text'
+
+  # Order and filters.
+  check newest-downloads "" "open;paste:~/Downloads;key:return;sections;key:cmd-d;sections" 'SECTION Today 5 items' 'SECTION In Downloads 5 items'
+  check newest-remembered "" "open;paste:~/Documents;key:return;key:cmd-d;key:esc;open;wait:100;sections" 'SECTION Today 3 items'
+  check arrived "" "open;wait:300;sections" 'SECTION Just arrived' 'SECTION Pinned 4 items'
+  check filter-ending "" "open;type:.pdf;wait:100;sections;state" 'filters 1' '"Contract.pdf"' '"Invoice.pdf"' '"pages.pdf"' 'no:todo.txt'
+  check filter-words "" "open;type:folder doc today;wait:100;sections;state" 'filters 2' '"Documents"' '"docs"'
+  check filter-only-name "" "open;type:today;wait:100;sections" 'filters 0'
+
+  # Several files. The first row of a folder is the folder itself, and Studies comes after it.
+  local docs="open;paste:~/Documents;key:return"
+  check mark "" "$docs;key:down;key:shift-down;key:shift-down;state;key:cmd-c;key:shift-cmd-c;key:esc;state" 'marked ["Contract.pdf", "Invoice.pdf"]' 'Documents/Contract.pdf\n' 'COPY items([' 'STATE open'
+  check mark-stays "" "$docs;key:down;key:shift-down;key:cmd-up;type:todo;key:shift-down;state" 'marked ["Contract.pdf", "todo.txt"]'
+  check mark-off "" "$docs;key:down;key:shift-down;key:up;key:shift-down;state" 'no:marked'
+  check mark-open "" "$docs;key:down;key:shift-down;key:shift-down;key:return;wait:200;state" 'Documents/Contract.pdf' 'Documents/Invoice.pdf' 'STATE closed'
+  check mark-menu "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;state" '"Open 2 items"' '"Copy paths"' '"Move to Trash"' 'no:"Rename"' 'no:"Quick Look"'
+  check mark-trash "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;type:trash;key:return;state;key:return;wait:300;state" 'Documents/Contract.pdf' 'Documents/Invoice.pdf' 'Moved 2 items to the Trash.' 'rows ["Documents", "Studies"]'
+  check mark-preview "" "$docs;key:down;key:shift-down;key:shift-down;key:up;wait:200;preview" 'several ["Contract.pdf", "Invoice.pdf"]'
+  local many="" ; for number in 1 2 3 4 5 6 7 8; do many+="put:Desktop/f$number;"; done
+  local down="" ; for number in 1 2 3 4 5 6 7 8 9 10 11; do down+="key:shift-down;"; done
+  check mark-many "" "${many}put:Desktop/f9;put:Desktop/g1;open;paste:~/Desktop;key:return;${down}key:return;wait:100;state;key:return;wait:200;state" 'Open 11 items? Press Return again.' 'STATE closed' 'Desktop/g1'
+  check mark-many-changed "" "${many}put:Desktop/f9;put:Desktop/g1;open;paste:~/Desktop;key:return;${down}key:return;key:up;key:return;wait:200;state" 'STATE open' 'no:OPEN'
+
+  # Rename, move, copy and undo.
+  local contract="put:Documents/Contract.pdf;open;type:contr"
+  check rename "" "$contract;key:cmd-r;wait:100;state;type:Offer;key:return;wait:200;state;read:Documents/Offer.pdf" 'renaming Contract.pdf' 'selection {0, 8}' 'Renamed to Offer.pdf.' 'highlight "Offer.pdf"' 'READ kept'
+  check rename-taken "" "$contract;key:cmd-r;wait:100;type:Invoice;key:return;wait:200;state;key:esc;wait:100;state;read:Documents/Contract.pdf" 'Invoice.pdf is already there.' 'STATE open at start text "contr" highlight "Contract.pdf"' 'READ kept'
+  check rename-letters-only "" "$docs;key:down;key:cmd-r;wait:100;type:contract;key:return;wait:200;state" '"contract.pdf"' 'no:already there'
+  check rename-undo "" "$docs;key:down;key:cmd-r;wait:100;type:Offer;key:return;wait:200;key:cmd-z;wait:200;state" 'Named Contract.pdf again.' 'highlight "Contract.pdf"'
+  check rename-closed "" "$contract;key:cmd-r;wait:100;type:Offer;key:esc;key:esc;open;wait:100;state" 'no:renaming' 'highlight "Contract.pdf"' 'no:RENAME'
+  check move "" "$contract;key:cmd-m;wait:100;state;type:emb;state;key:return;wait:300;state;read:Personal/Projects/Embers/Contract.pdf" 'choosing Move Contract.pdf to' 'highlight "Embers"' 'at start text "contr"' 'Moved Contract.pdf to Embers.' 'READ kept'
+  check move-inside "" "$contract;key:cmd-m;type:emb;key:tab;wait:100;state;key:return;wait:300;state" 'rows ["Embers", "docs"]' 'highlight "docs"' 'Moved Contract.pdf to docs.'
+  check move-escape "" "$docs;key:down;key:cmd-m;type:emb;key:esc;wait:100;state" 'at ~/Documents text "" highlight "Contract.pdf"' 'no:MOVE TO'
+  check move-taken "" "$contract;put:Personal/Projects/Embers/Contract.pdf;key:cmd-m;type:emb;key:return;wait:300;state" 'already there. Nothing was moved.'
+  check move-only-folders "" "$contract;key:cmd-m;type:contr;wait:100;state" 'no:highlight "Contract.pdf"' 'choosing'
+  check move-close "" "$docs;key:down;key:cmd-m;type:emb;key:cmd-z;key:cmd-r;key:cmd-k;state;key:esc;key:esc;open;wait:100;state" 'no:renaming' 'no:menu [' 'at ~/Documents'
+  check move-several-undo "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-m;type:emb;key:return;wait:300;state;key:cmd-z;wait:300;state" 'Moved 2 items to Embers.' 'rows ["Documents", "Studies"]' 'Put back 2 items.' 'rows ["Documents", "Studies", "Contract.pdf", "Invoice.pdf"]'
+  check move-stays "" "open;paste:~;key:return;key:cmd-m;state" 'macOS needs Desktop where it is.' 'no:choosing'
+  check copy-to "" "$contract;key:cmd-k;type:copy to;key:return;wait:100;type:emb;key:return;wait:300;state;read:Personal/Projects/Embers/Contract.pdf;read:Documents/Contract.pdf" 'Copied Contract.pdf to Embers.' 'READ kept' 'no:READ nothing'
+  check undo-text "" "open;type:contr;key:cmd-z;state" 'no:Named' 'no:Put back'
+
+  # Staying open, and the other form of the path.
+  check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'
+  check copy-other-path "" "open;type:contr;key:alt-cmd-c;wait:100" 'COPY text("~/Documents/Contract.pdf")'
   wait
   rm -r "${HOMES[@]}"
 }
