@@ -181,6 +181,34 @@ public final class FileIndex: Sendable {
         }
     }
 
+    /// The folders it knows that hold something with this name. That itself need not be in the index: the disk is asked.
+    public func folders(holding name: String) -> [String] {
+        let state = state.withLock { $0 }
+        @Sendable func holds(_ path: String) -> Bool {
+            var info = stat()
+            return lstat(path + "/" + name, &info) == 0
+        }
+        let parts = Mutex<[Int: [String]]>([:])
+        if let snapshot = state.snapshot {
+            let count = snapshot.header.entries
+            let step = count / 32 + 1
+            // Asking the disk about every folder takes most of a second, one after another.
+            DispatchQueue.concurrentPerform(iterations: 32) { part in
+                var some: [String] = []
+                for entry in max(part * step, 1)..<max(min((part + 1) * step, count), part * step, 1) {
+                    let flags = snapshot.itemFlags(entry)
+                    guard flags.contains(.folder), !flags.contains(.closed), !state.isDead(entry) else { continue }
+                    let path = snapshot.path(entry)
+                    if holds(path) { some.append(path) }
+                }
+                parts.withLock { $0[part] = some }
+            }
+        }
+        var found = parts.withLock { parts in parts.sorted { $0.key < $1.key }.flatMap(\.value) }
+        for item in state.added.values.flatMap(\.values) where item.flags.contains(.folder) && !item.flags.contains(.closed) && holds(item.path) { found.append(item.path) }
+        return found
+    }
+
     private static let nothing = {
         var builder = SnapshotBuilder()
         return builder.snapshot(rules: IndexRules(home: NSHomeDirectory()), eventID: 0)

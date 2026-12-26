@@ -19,6 +19,10 @@ struct PreviewView: View {
                         PreviewHeading(text: "Inside")
                         FolderPreview(folder: model.row?.path ?? "", items: items, count: count, lines: 3 + max(Int((height - 498) / 30), 0))
                     }
+                    if case .project = model.content {
+                        PreviewHeading(text: "Git")
+                        DetailsTable(details: model.gitDetails)
+                    }
                     if !model.details.isEmpty {
                         PreviewHeading(text: "Details")
                         DetailsTable(details: model.details)
@@ -47,7 +51,11 @@ struct PreviewView: View {
         switch model.content {
         case .nothing: EmptyView()
         case .icon(let image): hero(LargeIcon(image: image, row: model.row, side: min(heroHeight - 60, 200)), heroHeight)
-        case .text(let text, let starts, let wraps): well(TextPreview(text: text, lineStarts: starts, wraps: wraps, model: model))
+        case .text(let text, let starts, let wraps):
+            well(TextPreview(text: text, lineStarts: starts, wraps: wraps, model: model)).overlay(alignment: .topTrailing) { if model.hasChanges { ChangesButton(title: "Changes", model: model) } }
+        case .changes(let text, let signs):
+            well(TextPreview(text: text, lineStarts: [], signs: signs, wraps: false, model: model)).overlay(alignment: .topTrailing) { ChangesButton(title: "Whole file", model: model) }
+        case .project(let icon): hero(LargeIcon(image: icon, row: model.row, side: 116), 140)
         case .picture(let image): PicturePreview(image: image).frame(height: heroHeight)
         case .pdf(let document):
             well(PDFPreview(document: document, model: model).padding(.top, 8).padding(.horizontal, 10))
@@ -95,8 +103,48 @@ private struct PreviewHeading: View {
     }
 }
 
+/// Goes to the whole file and back.
+private struct ChangesButton: View {
+    let title: String
+    let model: PreviewModel
+
+    var body: some View {
+        Button { _ = model.toggleChanges() } label: {
+            HStack(spacing: 6) {
+                Text(title).foregroundStyle(Theme.text2)
+                Text("⌘G").foregroundStyle(Theme.text3)
+            }
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 9).frame(height: 22)
+            .background(Theme.menuFill, in: Capsule())
+            .overlay { Capsule().strokeBorder(Theme.hairline) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(9)
+        .help(title == "Changes" ? "Show the lines that changed since the last commit" : "Show the whole file")
+    }
+}
+
 private struct DetailsTable: View {
     let details: [PreviewModel.Detail]
+
+    private func value(_ detail: PreviewModel.Detail) -> Text {
+        switch detail.tint {
+        case .none: return Text(detail.value)
+        case .changed: return Text(detail.value).foregroundStyle(Theme.git(.changed))
+        case .new: return Text(detail.value).foregroundStyle(Theme.git(.new))
+        case .lines:
+            // Each number in its colour.
+            var text = AttributedString()
+            for word in detail.value.split(separator: " ") {
+                var part = AttributedString((text.characters.isEmpty ? "" : "  ") + word)
+                part.foregroundColor = word.hasPrefix("+") ? Theme.git(.new) : word.hasPrefix("\u{2212}") ? Theme.dangerText : Theme.text2
+                text += part
+            }
+            return Text(text)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -104,7 +152,7 @@ private struct DetailsTable: View {
                 HStack(spacing: 20) {
                     Text(detail.label).foregroundStyle(Theme.text2).fixedSize()
                     Spacer(minLength: 0)
-                    Text(detail.value).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    value(detail).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 }
                 .font(.system(size: 13))
                 .padding(.horizontal, 10)

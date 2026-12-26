@@ -60,6 +60,14 @@ struct ActionMenu {
         if index != highlighted { (highlighted, isConfirming) = (index, false) }
     }
 
+    /// More is known about it now. What is highlighted stays so.
+    mutating func offer(_ actions: [ItemAction]) {
+        guard !isOpenWith else { return }
+        let title = selected?.title
+        entries = actions.map { Entry($0, count: rows.count) }
+        highlighted = shown.firstIndex { $0.title == title } ?? 0
+    }
+
     mutating func confirm() { isConfirming = true }
 
     mutating func showApps(_ apps: [URL], standard: URL?) {

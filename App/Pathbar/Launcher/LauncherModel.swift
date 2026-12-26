@@ -141,11 +141,20 @@ final class LauncherModel {
     @ObservationIgnored let layout: PanelLayout
     /// What is shown beside the list.
     let preview: PreviewModel
+    let git: GitService
 
-    init(home: String, search: SearchService, usage: UsageStore, templatesFolder: String, layout: PanelLayout) {
+    init(home: String, search: SearchService, usage: UsageStore, templatesFolder: String, layout: PanelLayout, hasAccess: Bool) {
         (self.home, self.search, self.usage, self.templatesFolder, self.layout) = (home, search, usage, templatesFolder, layout)
-        preview = PreviewModel(home: home)
+        git = GitService(home: home)
+        preview = PreviewModel(home: home, git: git)
         nav = Navigator(home: home)
+        git.changed = { [weak self] in self?.preview.marksChanged() }
+        git.surveyed = { [weak self] in
+            guard let self, self.isOpen, self.listsProjects else { return }
+            // The list comes in two parts. Until the person moves, the first row is the chosen one.
+            self.refresh(background: self.isSettled && (self.highlighted != 0 || self.renaming != nil || self.menu != nil))
+        }
+        use(hasAccess: hasAccess)
     }
 
     // MARK: Opening
@@ -166,8 +175,8 @@ final class LauncherModel {
         (contents, menu, dropMenu, finder, waiting) = (nil, nil, nil, nil, [])
         setNotice(nil)
         large = nil
-        hasFullDiskAccess = checksAccess()
-        preview.hasAccess = hasFullDiskAccess
+        use(hasAccess: checksAccess())
+        git.forget()
         focusToken += 1
         // Typing replaces what was typed last time.
         selection = nav.text.isEmpty ? nil : everything
@@ -189,6 +198,9 @@ final class LauncherModel {
         return session
     }
 
+    /// Before anything is read, also while the panel is still being made.
+    private func use(hasAccess: Bool) { (hasFullDiskAccess, preview.hasAccess, git.hasAccess) = (hasAccess, hasAccess, hasAccess) }
+
     /// The panel went away, so nothing still pending may act any more.
     func closed() {
         session += 1
@@ -200,6 +212,7 @@ final class LauncherModel {
         large = nil
         isKept = false
         preview.clear()
+        git.stop()
         setNotice(nil)
     }
 
@@ -239,6 +252,9 @@ final class LauncherModel {
 
     private var builder: ListBuilder { ListBuilder(home: home, rules: search.rules) }
 
+    /// The word `git`, on a Mac that has it.
+    private var listsProjects: Bool { nav.asksForGit && choosing == nil && kind == nil && git.reader != nil && !search.isErased && search.status != .failed }
+
     /// `background` keeps the highlight and never holds the main thread: nobody pressed anything.
     func refresh(background: Bool = false) {
         // The row being renamed must not move away.
@@ -268,11 +284,14 @@ final class LauncherModel {
         let folder = nav.listed
         if contents?.folder != folder { contents = nil }
         outdated = Flag()
+        var isReady: Bool { if case .ready = search.status { true } else { false } }
+        if listsProjects, isReady { git.survey(search.index) }
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
             templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value,
             hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased,
             isNewest: isNewestFirst && choosing == nil, kind: choosing == nil ? kind : nil,
+            projects: isReady ? git.projects : nil, listsProjects: listsProjects,
             putting: choosing.map { Putting(name: Self.name($0.rows), isCopy: $0.isCopy) }, keyboards: known, outdated: outdated)
         let current = generation
         if !background { isSettled = false }
@@ -307,6 +326,7 @@ final class LauncherModel {
         }
         isSettled = true
         followHighlight()
+        git.look(at: rows, in: nav.listed)
         // In the order the keys were pressed. One of them may start another list, and the rest wait for that.
         while isSettled, !waiting.isEmpty { waiting.removeFirst()(self) }
     }
@@ -345,6 +365,13 @@ final class LauncherModel {
         height = y
     }
 
+    /// These were just made, renamed, moved or thrown away here.
+    func filesChanged(_ paths: [String]) {
+        search.changed(paths)
+        git.forget()
+        if isOpen { git.look(at: rows, in: nav.listed) }
+    }
+
     /// Changes the list shown without making it anew.
     func change(_ work: (inout LauncherList) -> Void) {
         let old = selected?.id
@@ -356,6 +383,7 @@ final class LauncherModel {
         lay(out: shown)
         highlighted = place(of: old, or: index)
         followHighlight()
+        git.look(at: rows, in: nav.listed)
     }
 
     /// Where an item is in the list now, or else the nearest there is to a number.
@@ -577,6 +605,7 @@ final class LauncherModel {
         case .newest: toggleNewest()
         case .quickLook: whenSettled { model in model.item.map(model.toggleLarge) }
         case .preview: togglePreview()
+        case .changes: return preview.toggleChanges()
         case .stepIn: whenSettled { $0.stepIn() }
         case .stepOut: stepOut()
         case .scroll(let step): return scroll { $0.scroll(by: CGFloat(step) * 40) }
@@ -627,7 +656,7 @@ final class LauncherModel {
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
         case .preview: togglePreview()
-        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .other: break
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
@@ -762,7 +791,7 @@ final class LauncherModel {
             do throws(NewFile.Failure) { try make(path, template) } catch { return error }
             return nil
         }) { [weak self] failure in
-            if failure == nil { self?.search.changed([path]) }
+            if failure == nil { self?.filesChanged([path]) }
             guard let self, asked == self.session else { return }
             self.contents = nil
             if failure == nil {
@@ -977,9 +1006,45 @@ final class LauncherModel {
         large = nil
         setNotice(nil)
         let canChange = rows.allSatisfy { !ProtectedPlaces.mustStay($0.path, home: home) }
-        menu = ActionMenu(rows: rows, actions: rows.count > 1
-            ? ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange)
-            : ItemAction.available(for: rows[0], commands: commands(), isPinned: usage.value.isPinned(rows[0].path), canChange: canChange))
+        if rows.count > 1 {
+            menu = ActionMenu(rows: rows, actions: ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange))
+            return
+        }
+        let row = rows[0]
+        func actions(_ state: GitState?) -> [ItemAction] {
+            ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state)
+        }
+        menu = ActionMenu(rows: rows, actions: actions(git.state(for: row.path)))
+        askGit(about: row) { [weak self] state in
+            guard let self, self.menu?.rows == rows else { return }
+            self.menu?.offer(actions(state))
+        }
+    }
+
+    /// What Git said a moment ago, or says now. Nothing when it is in no project.
+    private func askGit(about row: LauncherRow, _ then: @escaping @MainActor (GitState) -> Void) {
+        if let state = git.freshState(for: row.path) { return then(state) }
+        guard let reader = git.reader, !row.isCommand else { return }
+        let (path, home, hasAccess, asked) = (row.path, home, hasFullDiskAccess, git.epoch)
+        quickly(wait: .seconds(0), { GitService.state(for: path, home: home, hasAccess: hasAccess, reader: reader) }) { [weak self] state in
+            guard let state else { return }
+            self?.git.learn(state, asked: asked)
+            then(state)
+        }
+    }
+
+    /// Its page on GitHub, unless GitHub does not have it yet.
+    private func onGitHub(_ row: LauncherRow, _ then: @escaping @MainActor (LauncherModel, URL) -> Void) {
+        act(on: row) { model in
+            let asked = model.session
+            model.askGit(about: row) { [weak model] state in
+                guard let reader = model?.git.reader else { return }
+                quickly(wait: .seconds(0), { reader.page(state, path: row.path, isFolder: row.isFolder) }) { page in
+                    guard let model, asked == model.session else { return }
+                    if let page { then(model, page) } else { model.setNotice(Notice(text: "\(row.name) is not on GitHub yet. Push it first.")) }
+                }
+            }
+        }
     }
 
     /// For the mouse, which cannot reach the folder shown with the arrow keys.
@@ -1040,6 +1105,20 @@ final class LauncherModel {
         case .folderSize: countSize(row)
         case .copyPath(let form): copy(form, rows)
         case .copyItem: copyItem(rows)
+        case .openOnGitHub:
+            onGitHub(row) { model, page in
+                model.record(row, opened: true)
+                if !model.isKept { model.close() }
+                model.outside.browse(page)
+            }
+        case .copyGitHubLink:
+            onGitHub(row) { model, page in
+                model.outside.copy(.text(page.absoluteString))
+                model.setNotice(Notice(text: "Copied the GitHub link to \(row.name)."))
+            }
+        case .copyBranch(let branch):
+            outside.copy(.text(branch))
+            setNotice(Notice(text: "Copied \(branch)"))
         case .pin(let on):
             usage.value.setPinned(on, .init(path: row.path, isFolder: row.isFolder))
             refresh(background: true)

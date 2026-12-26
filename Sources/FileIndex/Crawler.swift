@@ -34,6 +34,9 @@ struct Listing: Sendable {
     }
 }
 
+/// For everything this process and the ones it starts read, unless a thread says otherwise.
+public func neverDownload() { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, IOPOL_MATERIALIZE_DATALESS_FILES_OFF) }
+
 /// Whether reading may bring in cloud items that are not on this Mac yet. The rule belongs to the thread, and queues
 /// change threads, so it is set around each piece of work and put back after it.
 public func withDownloads<T>(allowed: Bool, _ work: () throws -> T) rethrows -> T {

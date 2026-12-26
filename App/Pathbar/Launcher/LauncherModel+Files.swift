@@ -164,7 +164,7 @@ extension LauncherModel {
     /// These are no longer where the list shows them. The index hears of it a moment later.
     private func dropRows(_ paths: Set<String>) {
         guard !paths.isEmpty else { return }
-        search.changed(Array(paths))
+        filesChanged(Array(paths))
         staysAsIs = false
         change { $0.remove(paths) }
         contents = nil
@@ -221,7 +221,7 @@ extension LauncherModel {
     /// Everything that knew an item by its old path.
     private func follow(_ old: String, to new: String) {
         usage.value.moved(from: old, to: new)
-        search.changed([old, new])
+        filesChanged([old, new])
         for index in marks.indices where marks[index].path == old { (marks[index].path, marks[index].name) = (new, (new as NSString).lastPathComponent) }
         change { $0.rename(old, to: new) }
         contents = nil
@@ -318,7 +318,7 @@ extension LauncherModel {
         (work, stopWork) = (nil, nil)
         if !isCopy { for done in result.done { usage.value.moved(from: done.from, to: done.to) } }
         if !result.done.isEmpty { usage.value.record(folder.path, isFolder: true, opened: false, typed: "") }
-        search.changed(result.done.flatMap { [$0.from, $0.to] })
+        filesChanged(result.done.flatMap { [$0.from, $0.to] })
         if !isCopy, asked == session, !result.done.isEmpty { undoable = .move(result.done) }
         if isCopy { contents = nil } else { dropRows(Set(result.done.map(\.from))) }
         if isCopy, nav.query.isEmpty { refresh(background: true) }

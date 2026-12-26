@@ -15,6 +15,8 @@ public enum ItemAction: Equatable, Sendable {
     case copyPath(CopyForm)
     case copyItem(isFolder: Bool)
     case pin(Bool)
+    case openOnGitHub, copyGitHubLink
+    case copyBranch(String)
     case rename
     case moveTo, copyTo
     case trash
@@ -34,6 +36,9 @@ public enum ItemAction: Equatable, Sendable {
         case .copyPath(.fromProject): "Copy path from the project"
         case .copyItem(let isFolder): isFolder ? "Copy folder" : "Copy file"
         case .pin(let on): on ? "Pin" : "Unpin"
+        case .openOnGitHub: "Open on GitHub"
+        case .copyGitHubLink: "Copy GitHub link"
+        case .copyBranch: "Copy branch name"
         case .rename: "Rename"
         case .moveTo: "Move to"
         case .copyTo: "Copy to"
@@ -44,8 +49,8 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize: 0
-        case .copyPath, .copyItem, .pin, .rename, .moveTo, .copyTo: 1
+        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .openOnGitHub: 0
+        case .copyPath, .copyItem, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo: 1
         case .trash: 2
         }
     }
@@ -59,15 +64,21 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
-    /// `canChange` is false for the folders macOS needs where they are. What can be done with a row, in the order it is shown.
-    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool) -> [ItemAction] {
+    /// `canChange` is false for the folders macOS needs where they are, and `git` is the project it is in. What can be done with a row, in the order it is shown.
+    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil) -> [ItemAction] {
         if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
         list.append(.openWith)
         list += commands.map(ItemAction.run)
         list.append(row.isFolder ? .folderSize : .quickLook)
-        list += [.copyPath(.plain), .copyPath(.quoted), .copyPath(.fromProject), .copyItem(isFolder: row.isFolder), .pin(!isPinned)]
+        // What was made since the last commit cannot be there.
+        let isOnGitHub = git?.github != nil && git?.mark(for: row.path, isFolder: row.isFolder) != .file(.new)
+        if isOnGitHub { list.append(.openOnGitHub) }
+        list += [.copyPath(.plain), .copyPath(.quoted), .copyPath(.fromProject), .copyItem(isFolder: row.isFolder)]
+        if isOnGitHub { list.append(.copyGitHubLink) }
+        if let branch = git?.branch { list.append(.copyBranch(branch)) }
+        list.append(.pin(!isPinned))
         if row.kind == .item { list += canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo] }
         return list
     }

@@ -62,6 +62,7 @@ final class Check {
             copiedFiles: { [weak self] in self?.copied.count ?? 0 },
             copiedPaths: { [weak self] in self?.copied ?? [] },
             searchInFinder: { words in print("  FIND \(words)") },
+            browse: { page in print("  BROWSE \(page.absoluteString)") },
             openAccessSettings: { print("  ACCESS SETTINGS") },
             make: { [isOurs] path, template throws(NewFile.Failure) in
                 print("  MAKE \(path)\(template.map { " FROM " + $0.title } ?? "")")
@@ -239,6 +240,10 @@ final class Check {
         case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "order" ? .order : .panel)
         // A picture of the panel, made without the screen. The glass is left out.
         case "picture": picture(launcher.panel, value)
+        // What the rows say about Git, and the project the folder is in.
+        case "git":
+            let git = launcher.model.git
+            print("GIT here \(git.here?.branch ?? "none") \(launcher.model.rows.compactMap { row in git.mark(for: row.path, isFolder: row.isFolder).map { row.name + ": " + $0.words(showsBranch: row.detail.isEmpty).map(\.text).joined(separator: ", ") } })")
         case "sections":
             for case .header(let title, let count) in launcher.model.lines.map(\.content) { print("  SECTION \(title) \(count)") }
             print("  DATES \(launcher.model.rows.compactMap { row in row.date.map { row.name + " " + DateGroups.label($0) } }) filters \(launcher.model.filterRanges.count)")
@@ -276,6 +281,8 @@ final class Check {
         case .pdf(let document): "pdf \(document.pageCount)"
         case .folder(let items, let count, _): "folder \(items.prefix(5).map(\.name)) of \(count)"
         case .quickLook: "quick look"
+        case .project: "project \(model.gitDetails.map { $0.label + " " + $0.value })"
+        case .changes(let text, let signs): "changes \(signs.count) lines \"\(text.string.prefix(40).replacingOccurrences(of: "\n", with: "|"))\""
         case .cloud: "cloud"
         case .several(let rows, _): "several \(rows.map(\.name))"
         }
@@ -330,7 +337,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-g": ("g", 5, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),

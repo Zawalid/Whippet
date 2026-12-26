@@ -10,9 +10,10 @@ struct RowCanvas: NSViewRepresentable {
     var mark: Bool?
     /// A field lies over the name.
     var isRenaming = false
+    var git: GitMark?
 
     func makeNSView(context: Context) -> RowDrawing { RowDrawing() }
-    func updateNSView(_ view: RowDrawing, context: Context) { view.show(row, query, mark, isRenaming) }
+    func updateNSView(_ view: RowDrawing, context: Context) { view.show(row, query, mark, isRenaming, git) }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: RowDrawing, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
 }
 
@@ -21,13 +22,16 @@ final class RowDrawing: NSView {
     private var query = ""
     private var mark: Bool?
     private var isRenaming = false
+    private var git: GitMark?
     private var loading: Task<Void, Never>?
 
     private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
     private static let matchFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
     private static let detailFont = NSFont.systemFont(ofSize: 12)
+    private static let gitFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     private static let dateFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     private static let (text, dim, accent) = (NSColor(Theme.text), NSColor(Theme.text3), NSColor(Theme.accentText))
+    private static let tones: [GitMark.Tone: NSColor] = [.quiet: dim, .changed: NSColor(Theme.git(.changed)), .new: NSColor(Theme.git(.new)), .conflict: NSColor(Theme.git(.conflict))]
     private static let terminal = symbol("terminal", 15, .regular, text)
 
     override var isFlipped: Bool { true }
@@ -35,8 +39,8 @@ final class RowDrawing: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    func show(_ new: LauncherRow, _ newQuery: String, _ newMark: Bool?, _ renaming: Bool) {
-        guard new != row || newQuery != query || newMark != mark || renaming != isRenaming else { return }
+    func show(_ new: LauncherRow, _ newQuery: String, _ newMark: Bool?, _ renaming: Bool, _ newGit: GitMark?) {
+        guard new != row || newQuery != query || newMark != mark || renaming != isRenaming || newGit != git else { return }
         if new.path != row?.path {
             loading?.cancel()
             if new.kind == .item || new.kind == .thisFolder, Icons.hasOwn(name: new.name, isFolder: new.isFolder), Icons.cached(new.path) == nil {
@@ -46,7 +50,7 @@ final class RowDrawing: NSView {
                 }
             }
         }
-        (row, query, mark, isRenaming) = (new, newQuery, newMark, renaming)
+        (row, query, mark, isRenaming, git) = (new, newQuery, newMark, renaming, newGit)
         needsDisplay = true
     }
 
@@ -75,6 +79,14 @@ final class RowDrawing: NSView {
             let width = label.size().width.rounded(.up)
             put(label, at: edge - width, room: width + 1)
             edge -= width + 12
+        }
+        // In a search the row already says where it is, so a branch would be one thing too many.
+        for word in (git?.words(showsBranch: row.detail.isEmpty) ?? []).reversed() {
+            let isQuiet = word.tone == .quiet
+            let label = NSAttributedString(string: word.text, attributes: [.font: isQuiet ? Self.detailFont : Self.gitFont, .foregroundColor: Self.tones[word.tone] ?? Self.dim])
+            let width = min(label.size().width.rounded(.up), max((edge - x) * 0.45, 0))
+            put(label, at: edge - width, room: width + 1)
+            edge -= width + 10
         }
         x += put(title(row), at: x, room: edge - x) + 14
         if !row.detail.isEmpty {

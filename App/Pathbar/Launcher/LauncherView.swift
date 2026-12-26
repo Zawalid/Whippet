@@ -298,10 +298,12 @@ private struct ListView: View {
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .row(let row, let index):
+            let mark = row.kind == .item ? model.git.mark(for: row.path, isFolder: row.isFolder) : nil
             RowCanvas(
-                row: row, query: model.words, mark: model.marks.isEmpty || row.kind != .item ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id)
+                row: row, query: model.words, mark: model.marks.isEmpty || row.kind != .item ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id,
+                git: mark)
                 .accessibilityElement()
-                .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(row.detail)\(model.isMarked(row) ? ", marked" : "")")
+                .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.click(index) }
         }

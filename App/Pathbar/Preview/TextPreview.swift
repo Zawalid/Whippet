@@ -1,4 +1,5 @@
 import AppKit
+import PathbarCore
 import PDFKit
 import Quartz
 import SwiftUI
@@ -29,6 +30,8 @@ extension PreviewScroller {
 struct TextPreview: NSViewRepresentable {
     let text: NSAttributedString
     let lineStarts: [Int]
+    /// For lines that changed: what became of each one.
+    var signs: [GitDiff.Line.Kind?] = []
     let wraps: Bool
     let model: PreviewModel
 
@@ -43,7 +46,7 @@ struct TextPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> CodeView { CodeView() }
 
     func updateNSView(_ view: CodeView, context: Context) {
-        view.show(text, lineStarts, wraps: wraps)
+        view.show(text, lineStarts, signs, wraps: wraps)
         model.scroller = view
     }
 
@@ -53,6 +56,7 @@ struct TextPreview: NSViewRepresentable {
 final class CodeView: NSScrollView, PreviewScroller {
     private let text: NSTextView
     private let numbers: LineNumbers
+    private let lines: ColouredLines
     private var shown: NSAttributedString?
 
     var responder: NSView { text }
@@ -60,13 +64,14 @@ final class CodeView: NSScrollView, PreviewScroller {
 
     init() {
         // The older layout, which can lay out only the part in view and says where each line is.
-        let (storage, layout) = (NSTextStorage(), NSLayoutManager())
+        let (storage, layout) = (NSTextStorage(), ColouredLines())
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         layout.allowsNonContiguousLayout = true
         storage.addLayoutManager(layout)
         layout.addTextContainer(container)
         text = NSTextView(frame: .zero, textContainer: container)
         numbers = LineNumbers(text)
+        lines = layout
         super.init(frame: .zero)
         drawsBackground = false
         hasVerticalScroller = true
@@ -94,7 +99,7 @@ final class CodeView: NSScrollView, PreviewScroller {
 
     @objc private func moved() { numbers.needsDisplay = true }
 
-    func show(_ new: NSAttributedString, _ starts: [Int], wraps: Bool) {
+    func show(_ new: NSAttributedString, _ starts: [Int], _ signs: [GitDiff.Line.Kind?], wraps: Bool) {
         guard new !== shown else { return }
         shown = new
         // Long lines of code go on to the right, where the eye expects them; other text is read as it wraps.
@@ -107,14 +112,27 @@ final class CodeView: NSScrollView, PreviewScroller {
             text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         }
         text.textStorage?.setAttributedString(new)
-        numbers.starts = starts
+        let places = signs.isEmpty ? starts : Self.starts(of: new.string)
+        lines.signs = Dictionary(zip(places, signs).compactMap { place, sign in sign.map { (place, $0) } }, uniquingKeysWith: { $1 })
+        (numbers.signs, numbers.starts) = (signs, places)
         // A page to read has no numbers, and more room around it.
-        rulersVisible = !starts.isEmpty
-        text.textContainerInset = starts.isEmpty ? NSSize(width: 14, height: 16) : NSSize(width: 6, height: 12)
+        rulersVisible = !places.isEmpty
+        // Colours stop at the edge of the text, so beside signs its margin is part of the lines.
+        text.textContainer?.lineFragmentPadding = signs.isEmpty ? 5 : 11
+        text.textContainerInset = places.isEmpty ? NSSize(width: 14, height: 16) : NSSize(width: signs.isEmpty ? 6 : 0, height: 12)
         text.setSelectedRange(NSRange(location: 0, length: 0))
         contentView.scroll(to: .zero)
         reflectScrolledClipView(contentView)
         numbers.needsDisplay = true
+    }
+
+    private static func starts(of text: String) -> [Int] {
+        var (starts, at) = ([0], 0)
+        for letter in text.utf16 {
+            at += 1
+            if letter == 0x0A { starts.append(at) }
+        }
+        return starts
     }
 
     /// Two megabytes of laid out text are given back at once, not when the view happens to go away.
@@ -124,9 +142,43 @@ final class CodeView: NSScrollView, PreviewScroller {
     }
 }
 
+/// Colours whole lines, from one side to the other, under what is selected.
+private final class ColouredLines: NSLayoutManager {
+    /// By the place where a line starts.
+    var signs: [Int: GitDiff.Line.Kind] = [:]
+
+    static func colour(_ kind: GitDiff.Line.Kind) -> NSColor? {
+        switch kind {
+        case .same: nil
+        case .added: NSColor(Theme.added)
+        case .removed: NSColor(Theme.removed)
+        }
+    }
+
+    override func drawBackground(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
+        if !signs.isEmpty {
+            enumerateLineFragments(forGlyphRange: glyphs) { [signs] line, _, _, range, _ in
+                guard let kind = signs[self.characterIndexForGlyph(at: range.location)], let colour = Self.colour(kind) else { return }
+                colour.setFill()
+                // Wider than any view of it, which cuts it off.
+                NSRect(x: 0, y: line.minY + origin.y, width: 100_000, height: line.height).fill()
+            }
+        }
+        super.drawBackground(forGlyphRange: glyphs, at: origin)
+    }
+}
+
+/// The number of each line, or whether it was added or taken away.
 private final class LineNumbers: NSRulerView {
     private let text: NSTextView
-    var starts: [Int] = [] { didSet { ruleThickness = CGFloat(max(String(starts.count).count, 2)) * 7.3 + 22 } }
+    var signs: [GitDiff.Line.Kind?] = []
+    /// Set after the signs.
+    var starts: [Int] = [] { didSet { ruleThickness = signs.isEmpty ? CGFloat(max(String(starts.count).count, 2)) * 7.3 + 22 : 24 } }
+
+    private static let sign: [GitDiff.Line.Kind: NSAttributedString] = [
+        .added: NSAttributedString(string: "+", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor(Theme.accentText)]),
+        .removed: NSAttributedString(string: "\u{2212}", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor(Theme.dangerText)]),
+    ]
 
     private static let attributes: [NSAttributedString.Key: Any] = [
         .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor(Theme.text3),
@@ -159,6 +211,14 @@ private final class LineNumbers: NSRulerView {
             let start = starts[index]
             if start > NSMaxRange(letters) || start >= length { break }
             let line = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: start), effectiveRange: nil)
+            if !signs.isEmpty {
+                guard signs.indices.contains(index), let kind = signs[index], let sign = Self.sign[kind], let colour = ColouredLines.colour(kind) else { continue }
+                let top = convert(NSPoint(x: 0, y: line.minY + text.textContainerOrigin.y), from: text).y
+                colour.setFill()
+                NSRect(x: 0, y: top, width: ruleThickness, height: line.height).fill()
+                sign.draw(at: NSPoint(x: 11, y: top + (line.height - sign.size().height) - 1))
+                continue
+            }
             let label = NSAttributedString(string: String(index + 1), attributes: Self.attributes)
             let size = label.size()
             let y = convert(NSPoint(x: 0, y: line.maxY + text.textContainerOrigin.y), from: text).y - size.height - 2

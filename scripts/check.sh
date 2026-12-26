@@ -19,6 +19,29 @@ samples() {
   touch "$1/new.log"
 }
 
+# Projects with Git: Embers has changes and two commits to push, Lopper one commit, Mizzle nothing, Broken cannot be read.
+projects() {
+  local name
+  export GIT_AUTHOR_NAME=Me GIT_COMMITTER_NAME=Me GIT_AUTHOR_EMAIL=me@example.com GIT_COMMITTER_EMAIL=me@example.com GIT_CONFIG_GLOBAL=/dev/null
+  printf 'one\ntwo\nthree\n' >"$1/Embers/code.txt"
+  mkdir -p "$1"/{Lopper,Mizzle,Broken/.git}
+  touch "$1"/{Lopper,Mizzle}/a.txt
+  for name in Embers Lopper Mizzle; do
+    git init -q -b main "$1/$name" && git init -q --bare "$1/../far/$name"
+    git -C "$1/$name" config user.email me@example.com
+    git -C "$1/$name" add -A && git -C "$1/$name" commit -qm "feat: start"
+    git -C "$1/$name" remote add origin "$1/../far/$name" && git -C "$1/$name" push -qu origin main
+    git -C "$1/$name" config remote.origin.url "git@github.com:me/$name.git"
+  done
+  for name in Embers Embers Lopper; do
+    echo x >>"$1/$name/more.txt"
+    git -C "$1/$name" add -A && git -C "$1/$name" commit -qm "docs: more"
+  done
+  printf 'one\nTWO\nthree\n' >"$1/Embers/code.txt"
+  echo x >>"$1/Embers/docs/design.md"
+  echo x >"$1/Embers/new.txt"
+}
+
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
 check() {
   local name="$1" options="$2" script="$3" home
@@ -28,6 +51,7 @@ check() {
   mkdir -p "$home"/{Desktop,Documents/Studies,Personal/Projects/Embers/docs}
   touch "$home"/Desktop/todo.txt "$home"/Documents/{Contract,Invoice}.pdf "$home"/Personal/Projects/Embers/{README.md,docs/design.md}
   samples "$home"/Downloads
+  [[ "$name" == git-* ]] && mkdir -p "$home/Personal/far" && projects "$home/Personal/Projects"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -216,6 +240,36 @@ run() {
   check empty-after-move "" "open;type:contract;key:cmd-m;type:emb;key:return;wait:150;state;wait:3000;state" 'Moved Contract.pdf to Embers.' 'rows ["Contract.pdf"]'
   check empty-after-trash "" "open;type:contract;key:cmd-k;type:trash;key:return;key:return;wait:60;state" 'empty "“contract”"'
   check empty-preview-returns "" "open;type:dot;wait:400;type:zzz;wait:200;preview;key:back;key:back;key:back;wait:400;preview" 'of "" nothing' 'of "dot.png" picture'
+
+  # Git. Nothing is ever changed in a project.
+  local all="open;paste:~/Personal/Projects;key:return" embers="open;paste:~/Personal/Projects/Embers;key:return" deep="open;paste:~/Personal/Projects/Embers/docs;key:return"
+  check git-rows "" "$all;wait:700;git" 'GIT here none ["Embers: 3 changed, 2 to push", "Lopper: 1 to push", "Mizzle: main"]'
+  check git-project "" "$all;key:down;wait:700;preview" 'of "Embers" project ["Branch main", "Not committed 3 files", "Not pushed 2 commits", "Last commit docs: more", "When Just now, by you"]'
+  check git-broken "" "$all;point:0;wait:700;preview" 'of "Broken" project ["Status Git cannot read it"]'
+  check git-inside "" "$embers;wait:700;git" 'GIT here main ["docs: 1 changed", "code.txt: changed", "new.txt: new"]'
+  check git-deeper "" "$deep;wait:700;git" 'GIT here main ["design.md: changed"]'
+  check git-lines "" "$embers;wait:300;point:1;wait:500;preview;key:cmd-g;wait:300;preview;key:cmd-g;wait:300;preview" \
+    'changes 5 lines "Lines 1 to 3|one|two|TWO|three" facts "Changed lines +1 −1, Last commit feat: start, When Just now, by you, Where ~/Personal/Projects/Embers"' 'of "code.txt" text 14 letters'
+  check git-lines-step-in "" "$embers;wait:300;point:1;wait:500;key:right;preview;key:esc;state" 'focused' 'STATE open'
+  check git-new-file "" "$embers;wait:300;type:new.t;wait:500;preview;key:cmd-g;wait:200;preview" 'of "new.txt" text' 'no:changes'
+  check git-list "" "open;type:git;wait:900;sections;state;git;key:return;wait:100;state" 'SECTION Not committed 1 item' 'SECTION Not pushed 1 item' 'rows ["Embers", "Lopper"]' 'highlight "Embers"' 'at ~/Personal/Projects/Embers text ""'
+  check git-list-anywhere "" "$deep;type:git;wait:900;state;key:down;key:return;wait:100;state" 'rows ["Embers", "Lopper"]' 'at ~/Personal/Projects/Lopper text'
+  check git-list-at-once "" "open;type:git;wait:900;key:cmd-a;key:back;type:git;state" 'rows ["Embers", "Lopper"]'
+  check git-list-first "" "open;type:git;state;wait:900;state" 'empty "Looking at your projects"' 'rows ["Embers", "Lopper"]'
+  check git-list-named "" "put:Desktop/git.txt;wait:1200;open;type:git;wait:900;state;key:cmd-a;paste:./git;wait:100;state" 'rows ["Embers", "Lopper", "git.txt"]' 'rows ["git.txt"]'
+  check git-again "" "$all;wait:700;git;put:Personal/Projects/Mizzle/b.txt;key:esc;open;wait:700;git" 'Mizzle: main' 'Mizzle: 1 changed'
+  check git-search "" "open;type:mizzle;wait:700;git;key:cmd-a;type:embers;wait:700;git" 'GIT here none ["Mizzle: "]' 'Embers: 3 changed, 2 to push'
+  check git-open-page "" "$embers;wait:700;type:readme;wait:100;key:cmd-k;type:open on;key:return;wait:300;state" 'BROWSE https://github.com/me/Embers/blob/main/README.md' 'STATE closed'
+  check git-copy-page "" "$all;point:2;wait:700;key:cmd-k;type:github link;key:return;wait:300;state" 'COPY text("https://github.com/me/Lopper")' 'Copied the GitHub link to Lopper.'
+  check git-page-unknown "" "open;type:design;key:cmd-k;wait:400;type:github link;key:return;wait:400;state" 'COPY text("https://github.com/me/Embers/blob/main/docs/design.md")'
+  check git-not-pushed "" "$embers;wait:700;type:more;wait:100;key:cmd-k;type:open on;key:return;wait:300;state" 'more.txt is not on GitHub yet.' 'no:BROWSE'
+  check git-copy-branch "" "$embers;wait:700;key:cmd-k;type:branch;key:return;wait:100;state" 'COPY text("main")' 'Copied main'
+  check git-menu "" "$embers;wait:700;type:new.txt;wait:100;key:cmd-k;state;key:esc;key:esc;open;paste:~/Desktop;key:return;wait:400;key:cmd-k;state" '"Copy branch name"' 'no:"Open on GitHub"'
+  check git-after-making "" "$embers;wait:700;git;type:new z.txt;key:return;wait:700;git" 'z.txt: new'
+  check git-after-renaming "" "$embers;wait:700;point:1;key:cmd-r;key:cmd-a;paste:other.txt;key:return;wait:700;git" 'other.txt: new'
+  check git-no-longer "" "$all;wait:700;git;vanish:Personal/Projects/Lopper/.git;key:esc;open;wait:700;git" 'Lopper: 1 to push' '["Embers: 3 changed, 2 to push", "Mizzle: main"]'
+  check git-quick-steps "" "$embers;point:1;point:2;wait:900;preview;point:1;wait:700;preview" 'of "more.txt" text' 'changes 5 lines'
+  check git-no-access "--no-access" "open;paste:~/Documents;key:return;wait:400;git" 'GIT here none []'
 
   # Staying open, and the other form of the path.
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'

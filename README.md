@@ -31,6 +31,7 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Shift-Command-Y | Quick Look, large |
 | Command-C, Shift-Command-C | Copy the path, or the file itself |
 | Option-Command-C | Copy the other form of the path: whole, or from the project |
+| Command-G, on a changed file | The lines that changed, or the whole file |
 | Command-D | Newest first in this folder. Downloads starts that way |
 | Shift-Down, Shift-Up, Command-click, Shift-click | Mark several. Return, Command-C, Command-K and dragging are then for all of them |
 | Command-R | Rename |
@@ -47,6 +48,12 @@ at the bottom left says where you are, and has Keep open, the preview and settin
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.
+
+Projects with Git say their branch, or how many files are not committed and how many commits are not pushed. Inside one,
+changed files are marked and the preview shows the lines that changed since the last commit. Type `git` anywhere to list every
+project with work left to commit or push. For projects on GitHub, Command-K opens the page, or copies its link or the branch
+name. Pathbar only reads: it never changes a project, and never runs a program that a project's own settings name. "Not
+pushed" is what this Mac last heard, since nothing is fetched. It needs the Git of Xcode or Homebrew.
 
 When there is nothing to list, the panel says why and offers what to do about it: arrows choose, Return does it. In an empty
 folder Command-V copies in the files you copied in Finder. A name typed with the wrong keyboard is found all the same: it is
@@ -104,7 +111,7 @@ Data stays in `~/Library/Application Support/Pathbar`. The app uses no network.
 - `scripts/test.sh` runs the package tests.
 - `scripts/check.sh` drives the real, built panel with keys on made-up files and checks what it does. It runs unseen
   and leaves the keyboard alone.
-- `swift run -c release pathbar-bench` times the index.
+- `swift run -c release pathbar-bench` times the index; with `projects`, looking at every project with Git.
 - `Pathbar.app/Contents/MacOS/Pathbar --check <folder> [--light] --script "open;type:proj;key:return;state"` drives the real
   panel with keys, on its own index and settings, and prints what it would open instead of opening it. `measure` as a
   step prints the timings, and `--show` lets you see the panel. The steps are in `App/Pathbar/Check.swift`.

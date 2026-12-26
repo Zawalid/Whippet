@@ -28,6 +28,10 @@ struct ListJob: Sendable {
     /// Chosen in the All types menu.
     var kind: KindFilter?
 
+    /// Every project, where the word `git` was typed.
+    var projects: [GitProject]?
+    var listsProjects = false
+
     /// What Return would put in a folder, while one is being chosen.
     var putting: Putting?
     /// To read what was typed with the wrong one.
@@ -60,6 +64,7 @@ struct ListJob: Sendable {
         let query = nav.query
         if !query.isEmpty || kind != nil && !nav.isPath {
             search(query, &outcome)
+            if listsProjects { outcome.list = builder.unfinished(projects, before: outcome.list) }
         } else if let all = outcome.contents {
             let contents = onlyFolders ? FolderContents(path: all.path, items: all.items.filter(\.isFolder)) : all
             outcome.list = nav.typedPath.map { builder.typedPath(contents, name: $0.name) }

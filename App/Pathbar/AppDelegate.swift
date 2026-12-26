@@ -23,12 +23,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = check?.store ?? URL.applicationSupportDirectory.appending(path: "Pathbar")
         preferences = Preferences(store: check?.defaults ?? .standard)
         layout = PanelLayout(store: check?.defaults ?? .standard)
+        // Nothing kept only in the cloud is brought in, also by the Git this starts. What does download says so itself.
+        neverDownload()
         // Without Full Disk Access the folders macOS would ask about are left alone.
         let access = check?.hasAccess ?? FullDiskAccess.isGranted
         search = SearchService(rules: IndexRules(home: home, skipped: Set(preferences.skipped), cloud: check == nil, protected: access), folder: folder)
         usage = UsageStore(home: home, folder: folder)
         templates = folder.appending(path: "Templates").path(percentEncoded: false)
-        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates, layout: layout), usage: usage)
+        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates, layout: layout, hasAccess: access), usage: usage)
         finderMenu = FinderMenuService(launcher: launcher, templatesFolder: templates)
         super.init()
     }

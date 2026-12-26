@@ -44,6 +44,22 @@ enum Theme {
     /// Throwing away.
     static let dangerText = adaptive(light: rgba(179, 48, 28, 1), dark: rgba(255, 138, 122, 1))
 
+    // MARK: Git
+
+    /// Not committed yet.
+    static let changedText = codeString
+    static let added = adaptive(light: rgba(10, 107, 80, 0.11), dark: rgba(140, 242, 204, 0.13))
+    static let removed = adaptive(light: rgba(179, 48, 28, 0.09), dark: rgba(255, 138, 122, 0.13))
+
+    static func git(_ tone: GitMark.Tone) -> Color {
+        switch tone {
+        case .quiet: text3
+        case .changed: changedText
+        case .new: accentText
+        case .conflict: dangerText
+        }
+    }
+
     // MARK: Code
 
     private static let codeWord = adaptive(light: rgba(168, 25, 90, 1), dark: rgba(255, 143, 182, 1))

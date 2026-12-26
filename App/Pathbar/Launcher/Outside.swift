@@ -1,4 +1,5 @@
 import AppKit
+import FileIndex
 import PathbarCore
 
 /// Everything the launcher does to the world outside its panel.
@@ -35,6 +36,7 @@ struct Outside {
     }
     /// Opens a Finder window with everything macOS finds for this.
     var searchInFinder: (_ words: String) -> Void = { words in NSWorkspace.shared.showSearchResults(forQueryString: words) }
+    var browse: (_ page: URL) -> Void = { page in NSWorkspace.shared.open(page) }
     var openAccessSettings: () -> Void = { FullDiskAccess.openSettings() }
     /// Never on the main thread.
     var make: @Sendable (_ path: String, _ template: NewFile.Template?) throws(NewFile.Failure) -> Void = { path, template throws(NewFile.Failure) in
@@ -71,6 +73,6 @@ struct Outside {
     }
 
     var trash: (_ path: String) async throws -> Void = { path in
-        try await Task.detached { try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil) }.value
+        try await Task.detached { try withDownloads(allowed: true) { try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil) } }.value
     }
 }

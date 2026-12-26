@@ -118,6 +118,9 @@ public struct Navigator: Equatable, Sendable {
     /// `./new notes.md` means the item, not a file to make.
     public var asksForFile: Bool { !isPath && !text.hasPrefix("./") }
 
+    /// `git` alone lists the projects with unfinished work.
+    public var asksForGit: Bool { asksForFile && query.lowercased() == "git" }
+
     /// For a typed path: the folder to list and the start of the name wanted in it.
     public var typedPath: (folder: String, name: String)? {
         guard isPath else { return nil }

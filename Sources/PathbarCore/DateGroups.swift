@@ -53,6 +53,23 @@ public enum DateGroups {
         }
     }
 
+    /// How long ago, in a sentence.
+    public static func past(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        func many(_ count: Int, _ unit: String) -> String { "\(count) \(unit)\(count == 1 ? "" : "s") ago" }
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        switch age(date, now, calendar) {
+        case _ where minutes < 0: return sentence(date, now: now, calendar: calendar)
+        case _ where minutes < 1: return "Just now"
+        case _ where minutes < 60: return many(minutes, "minute")
+        case .today: return many(minutes / 60, "hour")
+        // Late at night, what was done two hours ago was not yesterday.
+        case .yesterday where minutes < 6 * 60: return many(minutes / 60, "hour")
+        case .yesterday: return "Yesterday"
+        case .week: return many(calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0, "day")
+        case .earlier: return sentence(date, now: now, calendar: calendar)
+        }
+    }
+
     /// How long ago, in a corner of a row.
     static func ago(_ date: Date, now: Date = .now) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)

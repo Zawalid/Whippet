@@ -171,3 +171,12 @@ import Testing
         #expect(found.here.map(\.name) == ["report much longer b.txt", "report a.txt", "my report.txt"])
     }
 }
+
+struct HoldingTests {
+    @Test func foldersThatHoldAName() throws {
+        let tree = Tree(["work/a/.git/HEAD", "work/b/x.txt", ".dots/.git/HEAD", "work/node_modules/c/.git/HEAD"])
+        let index = FileIndex()
+        index.replace(with: tree.crawl())
+        #expect(index.folders(holding: ".git").map { ($0 as NSString).lastPathComponent } == ["a"])
+    }
+}

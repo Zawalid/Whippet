@@ -15,6 +15,10 @@ final class PreviewModel {
         case picture(CGImage)
         case pdf(PDFDocument)
         case folder([FolderContents.Item], count: Int, icon: CGImage?)
+        /// A folder with Git.
+        case project(icon: CGImage?)
+        /// What changed in a file since the last commit.
+        case changes(NSAttributedString, signs: [GitDiff.Line.Kind?])
         case quickLook(URL)
         /// Only in the cloud, with its size.
         case cloud(Int64)
@@ -23,11 +27,14 @@ final class PreviewModel {
     }
 
     struct Detail: Equatable, Identifiable {
+        enum Tint { case none, changed, new, lines }
+
         var label: String
         var value: String
+        var tint = Tint.none
         var id: String { label }
 
-        init(_ label: String, _ value: String) { (self.label, self.value) = (label, value) }
+        init(_ label: String, _ value: String, _ tint: Tint = .none) { (self.label, self.value, self.tint) = (label, value, tint) }
     }
 
     private(set) var row: LauncherRow?
@@ -48,7 +55,7 @@ final class PreviewModel {
 
     /// Something in it that takes keys, while it is on the screen.
     @ObservationIgnored weak var scroller: (any PreviewScroller)?
-    @ObservationIgnored var hasAccess = true
+    @ObservationIgnored var hasAccess = false
     @ObservationIgnored let home: String
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -56,7 +63,48 @@ final class PreviewModel {
     @ObservationIgnored private var wanted: LauncherRow?
     @ObservationIgnored private var together: [LauncherRow] = []
 
-    init(home: String) { self.home = home }
+    @ObservationIgnored let git: GitService
+    /// The last commit of the project shown.
+    private var commit: GitCommit?
+    /// A changed file shows what changed, until the whole file was asked for.
+    private(set) var showsWholeFiles = false
+    /// The file shown has lines that changed.
+    private(set) var hasChanges = false
+    /// What Git said about the file when it was read.
+    @ObservationIgnored private var mark: GitMark?
+
+    init(home: String, git: GitService) { (self.home, self.git) = (home, git) }
+
+    /// The table for a project. Its lines are there at once and filled when Git answers, so that nothing moves.
+    var gitDetails: [Detail] {
+        guard case .project = content, let row else { return [] }
+        let labels = ["Branch", "Not committed", "Not pushed", "Last commit", "When"]
+        guard let state = git.states[row.path] else { return labels.map { Detail($0, "") } }
+        guard let state else { return [Detail("Status", "Git cannot read it")] }
+        func many(_ count: Int, _ unit: String) -> String { count == 0 ? "Nothing" : count == 1 ? "1 \(unit)" : "\(count.formatted()) \(unit)s" }
+        return [
+            Detail(labels[0], state.branch ?? "None, an older commit"),
+            Detail(labels[1], many(state.changes.count, "file"), state.changes.isEmpty ? .none : .changed),
+            state.settings.remotes.isEmpty ? Detail(labels[2], "Only on this Mac") : Detail(labels[2], many(state.ahead, "commit"), state.ahead == 0 ? .none : .new),
+        ] + (state.hasCommits ? [Detail(labels[3], commit?.subject ?? ""), Detail(labels[4], commit?.when() ?? "")] : [Detail(labels[3], "None yet")])
+    }
+
+    /// The lines that changed, or the whole file. False when there is nothing to choose.
+    func toggleChanges() -> Bool {
+        guard hasChanges else { return false }
+        showsWholeFiles.toggle()
+        // What had the keyboard is replaced.
+        dropFocus()
+        readAgain()
+        return true
+    }
+
+    /// Git said something new about what is shown.
+    func marksChanged() {
+        // Until the next one is read, what is shown is not what `mark` is about.
+        guard let row, row.path == wanted?.path, !row.isFolder, case let new = git.mark(for: row.path, isFolder: false), new != mark, new?.hasLines == true || mark?.hasLines == true else { return }
+        readAgain()
+    }
 
     /// Follows the highlight, once it has rested. On a marked item it shows all of them.
     func follow(_ new: LauncherRow?, among marks: [LauncherRow] = []) {
@@ -77,7 +125,7 @@ final class PreviewModel {
         guard marks != together else { return }
         waiting?.cancel()
         generation += 1
-        (waiting, wanted, together, isDownloading, page) = (nil, nil, marks, false, nil)
+        (waiting, wanted, together, isDownloading, page, hasChanges) = (nil, nil, marks, false, nil, false)
         dropFocus()
         (row, content, details, problem, title) = (nil, .several(marks, icons: []), [Detail("Marked", "\(marks.count) items")], nil, marks.map(\.name).joined(separator: ", "))
         let asked = generation
@@ -93,6 +141,7 @@ final class PreviewModel {
     func clear() {
         waiting?.cancel()
         (waiting, wanted, together, title, page) = (nil, nil, [], "", nil)
+        (showsWholeFiles, hasChanges, mark, commit) = (false, false, nil, nil)
         generation += 1
         (row, content, details, problem, isDownloading) = (nil, .nothing, [], nil, false)
         dropFocus()
@@ -105,23 +154,26 @@ final class PreviewModel {
     }
 
     /// The file changed, or came down from the cloud.
-    func readAgain() { read(row) }
+    func readAgain() { read(wanted ?? row) }
 
     private func read(_ new: LauncherRow?) {
         generation += 1
         isDownloading = false
         guard let new, new.exists, !new.isCommand else {
-            (row, content, details, problem, title, page) = (nil, .nothing, [], nil, "", nil)
+            (row, content, details, problem, title, page, hasChanges) = (nil, .nothing, [], nil, "", nil, false)
             dropFocus()
             return
         }
         let asked = generation
-        let reader = PreviewReader(row: new, home: home, hasAccess: hasAccess)
+        mark = git.mark(for: new.path, isFolder: new.isFolder)
+        let state = !new.isFolder && mark?.hasLines == true ? git.state(for: new.path) : nil
+        let reader = PreviewReader(row: new, home: home, hasAccess: hasAccess, git: git.reader, state: state, showsChanges: !showsWholeFiles)
         // What takes longer shows its icon meanwhile, and never what was there before.
         let late = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self, asked == self.generation else { return }
-            (self.row, self.content, self.details, self.problem, self.title, self.page) = (new, .icon(nil), [], nil, new.name, nil)
+            (self.row, self.content, self.details, self.problem, self.title, self.page, self.hasChanges) = (new, .icon(nil), [], nil, new.name, nil, false)
+            self.commit = nil
             self.dropFocus()
         }
         PreviewReader.queue.async { [weak self] in
@@ -129,8 +181,24 @@ final class PreviewModel {
             DispatchQueue.main.async {
                 late.cancel()
                 guard let self, asked == self.generation else { return }
-                if self.row?.path != new.path { self.dropFocus() }
+                if self.row?.path != new.path {
+                    self.dropFocus()
+                    self.commit = nil
+                }
                 (self.row, self.content, self.details, self.problem, self.title, self.page) = (new, answer.content, answer.details, answer.problem, new.name, nil)
+                self.hasChanges = answer.hasChanges
+                // Git may have said more while this was read.
+                self.marksChanged()
+            }
+            // This can take a while in a project with a long history.
+            guard answer.wantsCommit, let commit = reader.lastCommit() else { return }
+            DispatchQueue.main.async {
+                guard let self, asked == self.generation else { return }
+                self.commit = commit
+                for index in self.details.indices {
+                    if self.details[index].label == "Last commit" { self.details[index].value = commit.subject }
+                    if self.details[index].label == "When" { self.details[index].value = commit.when() }
+                }
             }
         }
     }
@@ -153,7 +221,7 @@ final class PreviewModel {
     /// Whether the keyboard can go into it.
     var canStepIn: Bool {
         switch content {
-        case .text, .pdf: true
+        case .text, .pdf, .changes: true
         default: false
         }
     }
@@ -170,11 +238,18 @@ struct PreviewReader: Sendable {
         var content: PreviewModel.Content
         var details: [PreviewModel.Detail] = []
         var problem: String?
+        var hasChanges = false
+        /// Its last commit is still to be found.
+        var wantsCommit = false
     }
 
     let row: LauncherRow
     let home: String
     let hasAccess: Bool
+    var git: GitReader?
+    /// The project of a file that changed in it.
+    var state: GitState?
+    var showsChanges = false
 
     static let queue = DispatchQueue(label: "com.zawalid.pathbar.preview", qos: .userInitiated, attributes: .concurrent)
     /// More than the pane can show.
@@ -215,9 +290,14 @@ struct PreviewReader: Sendable {
         if row.isFolder {
             guard let contents = try? FolderContents.read(row.path, downloads: false) else { return icon() }
             let items = contents.items.filter { !$0.isHidden }
+            if git != nil, GitReader.isProject(row.path, home: home) {
+                var project = answer(.project(icon: Self.icon(row.path)), [holds(items.count)])
+                project.wantsCommit = true
+                return project
+            }
             return answer(
                 .folder(Array(items.prefix(Self.shownItems)), count: items.count, icon: Self.icon(row.path)),
-                [.init("Holds", items.isEmpty ? "Nothing" : items.count == 1 ? "1 item" : "\(items.count.formatted()) items")])
+                [holds(items.count)])
         }
         if facts.isCloudOnly { return answer(.cloud(facts.size)) }
         switch PreviewKind.of(row.name) {
@@ -231,10 +311,49 @@ struct PreviewReader: Sendable {
             guard let (image, width, height) = picture() else { return icon() }
             return answer(.picture(image), [.init("Dimensions", "\(width) \u{D7} \(height)")])
         case .text:
-            guard !isPackage, let file = TextFile.read(row.path) else { return icon() }
+            guard !isPackage else { return icon() }
+            var hasChanges = false
+            if let git, let state, let diff = git.diff(state, path: row.path) {
+                if showsChanges { return changes(diff) }
+                hasChanges = true
+            }
+            guard let file = TextFile.read(row.path) else { return icon() }
             let lines = file.isCut ? "The first 2 MB are shown" : file.lines.formatted() + (file.isShortened ? ", long ones shortened" : "")
-            return answer(text(file), [.init("Lines", lines)])
+            var whole = answer(text(file), [.init("Lines", lines)])
+            whole.hasChanges = hasChanges
+            return whole
         }
+    }
+
+    private func holds(_ count: Int) -> PreviewModel.Detail { .init("Holds", count == 0 ? "Nothing" : count == 1 ? "1 item" : "\(count.formatted()) items") }
+
+    func lastCommit() -> GitCommit? {
+        if let git, let state { return git.commit(state, path: row.path) }
+        guard let git, hasAccess || !GitReader.asksPermission(row.path, home: home) else { return nil }
+        // Only who "you" are is needed of its settings, and asking for all of its files would take longer.
+        return git.lastCommit(of: row.path)
+    }
+
+    private func changes(_ diff: GitDiff) -> Answer {
+        let ending = (row.name as NSString).pathExtension
+        let shown = NSMutableAttributedString()
+        var signs: [GitDiff.Line.Kind?] = []
+        let plain = TextPreview.attributes(isCode: true)
+        let style = (plain[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        for part in diff.outdented().parts {
+            style.paragraphSpacingBefore = signs.isEmpty ? 0 : 8
+            var heading = plain
+            (heading[.foregroundColor], heading[.paragraphStyle]) = (NSColor(Theme.text3), style.copy())
+            shown.append(NSAttributedString(string: (signs.isEmpty ? "" : "\n") + part.title, attributes: heading))
+            signs.append(nil)
+            let code = NSMutableAttributedString(string: "\n" + part.lines.map(\.text).joined(separator: "\n"), attributes: plain)
+            for span in CodeColors.spans(code.string, ending: ending) { code.addAttribute(.foregroundColor, value: Theme.code(span.kind), range: span.range) }
+            shown.append(code)
+            signs += part.lines.map(\.kind)
+        }
+        var details = [PreviewModel.Detail("Changed lines", "+\(diff.count(.added)) \u{2212}\(diff.count(.removed))" + (diff.isCut ? " and more" : ""), .lines)]
+        details += [.init("Last commit", ""), .init("When", ""), .init("Where", PathForms.display(PathForms.parent(row.path) ?? "/", home: home))]
+        return Answer(content: .changes(shown, signs: signs), details: details, hasChanges: true, wantsCommit: true)
     }
 
     /// What several items are together.

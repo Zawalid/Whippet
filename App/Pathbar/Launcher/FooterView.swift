@@ -90,6 +90,10 @@ private struct WherePill: View {
                     let folder = model.nav.listed ?? model.home
                     ItemIcon(path: folder, name: name(folder), isFolder: true, size: 20)
                     Text(model.nav.listed == nil ? "Everywhere" : name(folder)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170).fixedSize(horizontal: true, vertical: false)
+                    if model.nav.listed != nil, let branch = model.git.here?.branch {
+                        Text(branch).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle).frame(maxWidth: 110).fixedSize(horizontal: true, vertical: false)
+                            .accessibilityLabel("branch \(branch)")
+                    }
                 }
             }
             .font(.system(size: 13.5))

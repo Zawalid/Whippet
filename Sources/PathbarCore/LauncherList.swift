@@ -218,6 +218,44 @@ public struct ListBuilder: Sendable {
         if !others.isEmpty { list.sections.append(LauncherList.Section(title, others.map(row), limit: Self.limit)) }
     }
 
+    // MARK: Git
+
+    /// Every project with work that is not finished, before what is really named `git`. Nil while they are being looked at.
+    public func unfinished(_ projects: [GitProject]?, before list: LauncherList) -> LauncherList {
+        var list = list
+        guard let projects else {
+            list = LauncherList()
+            list.empty = EmptyScreen("Looking at your projects", "Every one with work that is not committed or pushed will be here.")
+            return list
+        }
+        let sorted = projects.filter(\.isUnfinished).sorted { ($1.touched, $0.state.root) < ($0.touched, $1.state.root) }
+        let names = Dictionary(grouping: sorted) { title($0.state.root) }
+        func rows(_ projects: [GitProject]) -> [LauncherRow] {
+            projects.map { project in
+                let (root, name) = (project.state.root, title(project.state.root))
+                // Where it is, when another has the same name.
+                return LauncherRow(path: root, name: name, isFolder: true, detail: names[name, default: []].count > 1 ? detail(root) : "")
+            }
+        }
+        let sections = [
+            LauncherList.Section("Not committed", rows(sorted.filter { !$0.state.changes.isEmpty })),
+            LauncherList.Section("Not pushed", rows(sorted.filter(\.state.changes.isEmpty))),
+        ].filter { !$0.rows.isEmpty }
+        guard !sections.isEmpty else {
+            let title = projects.isEmpty ? "No projects with Git" : "Nothing left to commit or push"
+            let text = projects.isEmpty ? "None of your folders has one." : projects.count == 1 ? "Your one project is up to date." : "All \(projects.count) projects are up to date."
+            if list.rows.isEmpty { list.empty = EmptyScreen(title, text) } else { list.note = [title + ". " + text, list.note].compactMap(\.self).joined(separator: " ") }
+            return list
+        }
+        let shown = Set(sorted.map(\.state.root))
+        list.sections = list.sections.map { $0.without(shown, limit: Self.limit) }.filter { !$0.rows.isEmpty }
+        // A command of this name was typed too.
+        let place = list.sections.first?.rows.contains { if case .command = $0.kind { true } else { false } } == true ? 1 : 0
+        list.sections.insert(contentsOf: sections, at: place)
+        list.empty = nil
+        return list
+    }
+
     // MARK: Parts
 
     /// Names what is in plain sight here but left out of searches.

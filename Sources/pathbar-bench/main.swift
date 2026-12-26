@@ -1,6 +1,8 @@
 import Darwin
 import FileIndex
 import Foundation
+import PathbarCore
+import Synchronization
 
 // Times the index on this Mac. Prints counts and times, never the names it finds.
 // Leaves out ~/Library unless --cloud is given, so it does not ask to read other apps' data.
@@ -125,6 +127,34 @@ readAndSave()
 let opened = clock.measure { index.replace(with: Snapshot.open(file, rules: rules)) }
 line("Opening the saved index", String(format: "%.1f ms", milliseconds(opened)))
 line("First search after opening", String(format: "%.1f ms", milliseconds(clock.measure { _ = index.search(Query("projects")) })))
+/// How long it takes to look at every project, as the word `git` does.
+func projects(_ index: FileIndex) {
+    guard let reader = GitReader.find() else { return print("no git") }
+    let clock = ContinuousClock()
+    var roots: [String] = []
+    for _ in 1...3 { print("finding projects", clock.measure { roots = index.folders(holding: ".git") }, "found", roots.count) }
+    for round in 1...3 {
+        let work = OperationQueue()
+        work.maxConcurrentOperationCount = 4
+        let counts = Mutex((read: 0, unfinished: 0, slowest: Duration.zero))
+        let all = clock.measure {
+            for root in roots {
+                work.addOperation {
+                    var project: GitProject?
+                    let time = ContinuousClock().measure { project = reader.state(of: root).map(reader.project) }
+                    counts.withLock { $0 = ($0.read + (project == nil ? 0 : 1), $0.unfinished + (project?.isUnfinished == true ? 1 : 0), max($0.slowest, time)) }
+                }
+            }
+            work.waitUntilAllOperationsAreFinished()
+        }
+        print("round", round, "all", all, counts.withLock { "read \($0.read), unfinished \($0.unfinished), slowest \($0.slowest)" })
+    }
+}
+
+if CommandLine.arguments.contains("projects") {
+    projects(index)
+    exit(0)
+}
 filters(index)
 misses(index)
 if CommandLine.arguments.contains("filters") { exit(0) }
