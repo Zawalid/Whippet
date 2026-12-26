@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import Synchronization
 import UniformTypeIdentifiers
@@ -66,8 +67,15 @@ public struct IndexRules: Codable, Equatable, Sendable {
 
     /// Stable between launches, so a stored index can be matched to the rules it was made with.
     var fingerprint: UInt64 {
-        let text = ([home, cloud ? "cloud" : "", protected ? "protected" : ""] + skipped.sorted()).joined(separator: "\0")
+        let text = ([home, cloud ? "cloud" : "", protected ? "protected" : "", journal] + skipped.sorted()).joined(separator: "\0")
         return text.utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+    }
+
+    /// The system's list of changes on this disk. A new one cannot say what changed since the old, so names are read again.
+    private var journal: String {
+        var info = stat()
+        guard stat(home, &info) == 0, let id = FSEventsCopyUUIDForDevice(info.st_dev) else { return "" }
+        return CFUUIDCreateString(nil, id) as String
     }
 
     static func realPath(_ path: String) -> String? {
