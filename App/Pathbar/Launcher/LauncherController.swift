@@ -24,6 +24,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         panel.dragEnded = { [weak self] in self?.finishDrag($0) }
         panel.stripDoubleClicked = { [weak self] in self?.resetPlace() }
         panel.keyHandler = { [weak model] in model?.handle($0) ?? false }
+        panel.isGrid = { [weak model] in model?.goesFourWays ?? false }
         panel.text = { [weak model] in model?.nav.text ?? "" }
         model.close = { [weak self] in self?.close() }
         model.reopen = { [weak self] in self?.show() }
@@ -176,7 +177,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
 
     private func resize(from start: NSRect, _ edges: PanelPlacement.Edges, by change: NSSize) {
         guard let screen = screen(under: start) else { return }
-        set(PanelPlacement.resize(start, edges: edges, by: change, in: screen.visibleFrame, preview: layout.isPreviewShown), display: true)
+        set(PanelPlacement.resize(start, edges: edges, by: change, in: screen.visibleFrame, preview: layout.isWide), display: true)
     }
 
     private func finishResize() {

@@ -51,6 +51,8 @@ final class Check {
         self.desk = desk
         makeMenuBar = menuBar
         launcher.model.checksAccess = { [hasAccess] in hasAccess }
+        // Nothing on a disk can be made to look like that.
+        launcher.model.pictures.isCloudOnly = { name, facts in name.contains("cloud") || facts.isCloudOnly }
         NSApp.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
         launcher.closesOnFocusLoss = false
         let model = launcher.model
@@ -255,11 +257,13 @@ final class Check {
             print("FRAME \(window.windowNumber)")
         case "preview": preview(launcher)
         // Opens one of the small menus, as a click on its button does.
-        case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "order" ? .order : .panel)
+        case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "view" ? .view : value == "order" ? .order : .panel)
         // A picture of the panel, made without the screen. The glass is left out.
         case "picture": picture(launcher.panel, value)
         case "settings-picture": NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }.map { picture($0, value) }
         // What the rows say about Git, and the project the folder is in.
+        case "grid": grid(launcher.model)
+        case "drag": print("  DRAG \(launcher.model.dragged(Int(value) ?? 0).map(\.name))")
         case "git":
             let git = launcher.model.git
             print("GIT here \(git.here?.branch ?? "none") \(launcher.model.rows.compactMap { row in git.mark(for: row.path, isFolder: row.isFolder).map { row.name + ": " + $0.words(showsBranch: row.detail.isEmpty).map(\.text).joined(separator: ", ") } })")
@@ -328,6 +332,21 @@ final class Check {
         print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.shownDetails.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.finds.map { " found \(model.place + 1) of \($0.count)" } ?? "")\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
     }
 
+    private func grid(_ model: LauncherModel) {
+        guard let tile = model.tile else { return print("GRID none, a list of \(model.lines.count) lines, size \(model.layout.pictureSize)") }
+        let tiles = model.lines.compactMap { line in if case .tile(let row, _, let caption) = line.content { (line, row, caption) } else { nil } }
+        print("GRID \(tile.columns) in a row \(tile.isBare ? "without names " : "")of \(Int(tile.width))x\(Int(tile.height)) size \(model.layout.pictureSize) panel \(Int(model.layout.size.width))x\(Int(model.layout.size.height))")
+        print("  names \(tiles.prefix(12).map(\.2)) others \(model.rows.count - tiles.count)")
+        print("  highlight \(model.highlighted) at \(model.line(of: model.highlighted).map { "\(Int($0.x)),\(Int($0.y))" } ?? "none")")
+        if let about = model.about { print("  about \(([about.name] + about.facts).joined(separator: " | "))") }
+        print("  pictures \(model.pictures.report)")
+        for (_, row, _) in tiles.prefix(12) {
+            guard let small = model.pictures[row.path] else { continue }
+            let kind = small.isCloudOnly ? "cloud" : small.isIcon ? "icon" : small.image == nil ? "no picture" : "picture"
+            print("  SMALL \(row.name): \(kind) \(small.dimensions ?? "")\(small.time.map { " long " + $0 } ?? "")\(model.pictures.frames(in: row.path).isEmpty ? "" : " framed \(model.pictures.frames(in: row.path).count)")")
+        }
+    }
+
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
         let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
         print("STATE \(isVisible ? NSApp.isHidden ? "hidden" : "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
@@ -380,7 +399,9 @@ final class Check {
             "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
-            "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
+            "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),
+            "shift-left": ("\u{F702}", 123, [.shift, .numericPad, .function]), "shift-right": ("\u{F703}", 124, [.shift, .numericPad, .function]), "alt-left": ("\u{F702}", 123, [.option, .numericPad, .function]),
+            "page-up": ("\u{F72C}", 116, .function), "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
         ]
         if let key = keys[name] { press(key.0, key.1, key.2, launcher) } else { print("? key \(name)") }
     }

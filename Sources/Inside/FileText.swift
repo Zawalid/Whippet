@@ -49,14 +49,10 @@ public enum FileText {
 
     /// Where a picture says it: from the lower left, each side from 0 to 1.
     public static func places(of query: InsideQuery, inPicture path: String) -> [CGRect] {
-        withDownloads(allowed: false) {
-            lines(in: path).flatMap { line in
-                query.places(in: line.string).compactMap { place in Range(place, in: line.string).flatMap { try? line.boundingBox(for: $0)?.boundingBox } }
-            }
-        }
+        PictureWords(path).places(of: query)
     }
 
-    private static func lines(in path: String) -> [VNRecognizedText] {
+    fileprivate static func lines(in path: String) -> [VNRecognizedText] {
         autoreleasepool {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
@@ -160,5 +156,21 @@ enum OfficeText {
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) { if isText > 0 { text += string } }
+    }
+}
+
+/// The words read in a picture, kept so that looking for others in it takes no time.
+public final class PictureWords: @unchecked Sendable {
+    /// Only read once it is made.
+    private let lines: [VNRecognizedText]
+
+    /// Takes a tenth of a second or more. Never on the main thread.
+    public init(_ path: String) { lines = withDownloads(allowed: false) { FileText.lines(in: path) } }
+
+    /// From the lower left, each side from 0 to 1.
+    public func places(of query: InsideQuery) -> [CGRect] {
+        lines.flatMap { line in
+            query.places(in: line.string).compactMap { place in Range(place, in: line.string).flatMap { try? line.boundingBox(for: $0)?.boundingBox } }
+        }
     }
 }

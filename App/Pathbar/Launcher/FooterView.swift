@@ -12,6 +12,8 @@ struct FooterView: View {
                 NoticeView(notice: notice)
             } else if let work = model.work, work.isShown {
                 WorkView(work: work) { model.stopWork?() }
+            } else if let about = model.about {
+                AboutView(name: about.name, facts: about.facts)
             }
             Spacer(minLength: 0)
             let hints = hints
@@ -115,6 +117,24 @@ private struct WherePill: View {
     }
 
     private func name(_ folder: String) -> String { folder == model.home ? "Home" : folder == "/" ? "Macintosh HD" : (folder as NSString).lastPathComponent }
+}
+
+/// The full name of the highlighted picture, and what else there is to say about it.
+private struct AboutView: View {
+    let name: String
+    let facts: [String]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(name).fontWeight(.medium).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+            if !facts.isEmpty { Text(facts.joined(separator: "\u{2002}")).foregroundStyle(Theme.text2).monospacedDigit().lineLimit(1).fixedSize() }
+        }
+        .font(.system(size: 12.5))
+        .padding(.horizontal, 14)
+        .frame(height: Theme.footerHeight)
+        .modifier(FloatingPill())
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// How far a long copy is.

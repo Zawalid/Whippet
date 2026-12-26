@@ -66,7 +66,7 @@ extension LauncherModel {
     }
 
     func clearMarks() {
-        marks = []
+        (marks, run) = ([], nil)
         setNotice(nil)
         followHighlight()
     }
@@ -74,6 +74,7 @@ extension LauncherModel {
     /// A click with Command marks one, and with Shift everything up to there.
     func markClicked(_ index: Int, through: Bool) {
         setNotice(nil)
+        run = nil
         if through {
             let from = anchor.flatMap { id in rows.firstIndex { $0.id == id } } ?? index
             for row in rows[min(index, from)...max(index, from)] where row.isItem && !isMarked(row) { marks.append(row) }
@@ -237,7 +238,7 @@ extension LauncherModel {
         switch key {
         case .run: finishRenaming()
         case .close: cancelRenaming()
-        case .erase, .text, .other, .selectAll, .undo, .stepIn, .paste: return false
+        case .erase, .text, .other, .selectAll, .undo, .stepIn, .side, .markSide, .paste: return false
         default: break
         }
         return true

@@ -58,6 +58,23 @@ sayings() {
   touch -t 202601020101 "$1/Documents/offer.docx"
 }
 
+# Pictures/Shots has a folder and twelve pictures, Mixed too few of them, Drive some that are only in the cloud, and
+# Screenshots two that say "late fee".
+pictures() {
+  local n shots="$1/Pictures/Shots"
+  mkdir -p "$1"/Pictures/{Shots/Old,Mixed,Drive,Screenshots}
+  sips -z 80 120 "$1/Downloads/dot.png" --out "$shots/shot 01.png" >/dev/null
+  for n in $(seq -w 2 12); do cp "$shots/shot 01.png" "$shots/shot $n.png"; done
+  cp "$shots"/shot\ 0[1-4].png "$1/Pictures/Mixed" && touch "$1"/Pictures/Mixed/{a,b,c}.txt
+  cp "$shots"/shot\ 0[1-3].png "$1/Pictures/Drive" && printf 'not here' >"$1/Pictures/Drive/far cloud.png"
+  for n in bill letter; do
+    printf '%%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 400]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj\n4 0 obj<</Length 46>>stream\nBT /F 40 Tf 60 200 Td (The late fee is 2) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' >"$1/$n.pdf"
+    # By way of a JPEG, since macOS reads no text on a see-through background. sips complains about such a small PDF.
+    sips -s format jpeg "$1/$n.pdf" --out "$1/$n.jpg" >/dev/null 2>&1
+    sips -s format png "$1/$n.jpg" --out "$1/Pictures/Screenshots/$n.png" >/dev/null && rm "$1/$n".{pdf,jpg}
+  done
+}
+
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
 check() {
   local name="$1" options="$2" script="$3" home
@@ -69,6 +86,7 @@ check() {
   samples "$home"/Downloads
   [[ "$name" == git-* ]] && mkdir -p "$home/Personal/far" && projects "$home/Personal/Projects"
   [[ "$name" == inside-* ]] && sayings "$home"
+  [[ "$name" == grid-* ]] && pictures "$home"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -323,6 +341,42 @@ run() {
   check inside-trash "--inside" "$only;key:cmd-k;type:trash;key:return;key:return;wait:500;state" 'TRASH ' 'rows ["essay.txt", "offer.docx", "fee.swift"]'
   check inside-no-words-here "--inside" "open;type:git;wait:300;state;key:cmd-a;type:new late.txt;wait:300;state;key:cmd-a;paste:~/Documents/;wait:300;state" 'no:SAYS'
   check inside-copy-text "" "open;type:dot.png;key:cmd-k;type:the text;key:return;wait:2500;state" 'No text was found in dot.png.'
+
+  # Pictures as a grid. In Shots the folder comes first, then the twelve.
+  local shots="open;paste:~/Pictures/Shots;key:return;wait:200" wide
+  wide="$shots;key:cmd-y;wait:400"
+  check grid-by-itself "" "$wide;grid;state" 'GRID 5 in a row' 'names ["Old", "01", "02"' 'about Old' 'highlight "Old"'
+  check grid-not-here "" "open;paste:~/Pictures/Mixed;key:return;wait:200;grid;key:cmd-1;wait:200;grid" 'GRID none' 'GRID 3 in a row'
+  check grid-not-at-start "" "open;grid;key:cmd-1;grid;type:shot;wait:200;grid" 'GRID none' 'no:in a row'
+  check grid-remembers "" "$shots;key:cmd-2;grid;key:esc;open;grid;key:cmd-a;paste:~/Pictures/Drive;key:return;wait:200;grid" 'GRID none' 'GRID 3 in a row'
+  check grid-button "" "$wide;menu:view;state;key:down;key:return;wait:100;grid;state" '["*As pictures", "As a list", "Larger", "Smaller"]' 'GRID none' 'highlight "Old"'
+  check grid-sizes "" "$wide;key:cmd-minus;key:cmd-minus;grid;key:cmd-minus;key:cmd-minus;grid;key:cmd-plus;key:cmd-equals;key:cmd-plus;key:cmd-plus;key:cmd-plus;key:cmd-plus;grid" 'GRID 7 in a row without names' 'GRID 8 in a row without names' 'GRID 3 in a row'
+  check grid-size-everywhere "" "$wide;key:cmd-plus;key:cmd-a;paste:~/Pictures/Drive;key:return;wait:200;grid" 'GRID 4 in a row' 'no:GRID 5'
+  check grid-four-ways "" "$wide;key:right;key:down;grid;key:down;grid;key:up;key:left;grid;state" 'highlight 6 at' 'highlight 11 at' 'highlight 5 at' 'highlight "shot 05.png"'
+  check grid-short-row "" "$wide;key:right;key:right;key:right;key:right;key:down;grid;key:down;grid;key:up;grid" 'highlight 9 at' 'highlight 12 at'
+  check grid-folder-itself "" "$wide;key:left;state;key:right;state" 'on the folder itself' 'highlight "Old"'
+  check grid-text-keeps-arrows "" "$wide;type:shot;key:alt-left;state;key:right;state" 'selection {0, 0}' 'highlight "shot 02.png"'
+  check grid-rename-keeps-arrows "" "$wide;key:right;key:cmd-r;wait:100;key:left;state" 'renaming shot 01.png' 'highlight "shot 01.png"'
+  check grid-rename "" "$wide;key:right;key:cmd-r;wait:100;key:cmd-a;paste:first.png;key:return;wait:400;state;grid" 'RENAME ' 'highlight "first.png"' 'GRID 5'
+  check grid-rename-picture "" "$wide;key:right;key:cmd-r;wait:100;key:cmd-a;paste:first.png;key:return;wait:900;grid;key:cmd-z;wait:900;grid" 'SMALL first.png: picture 120 × 80' 'about first.png | 120 × 80' 'about shot 01.png | 120 × 80'
+  check grid-new-keeps-arrows "" "$wide;type:new a.md;key:left;state" 'text "new a.md"' 'selection {7, 0}'
+  check grid-typing "" "$wide;type:shot 1;wait:200;state;grid;key:return;wait:200" 'rows ["shot 10.png", "shot 11.png", "shot 12.png"' 'GRID 5' 'shot 10.png'
+  check grid-marks "" "$wide;key:right;key:shift-right;key:shift-right;state;grid;key:shift-left;key:shift-left;state" 'marked ["shot 01.png", "shot 02.png", "shot 03.png"]' ' together' 'marked ["shot 01.png"]'
+  check grid-marks-down "" "$wide;key:right;key:shift-down;state;key:shift-up;state" 'marked ["shot 01.png", "shot 02.png", "shot 03.png", "shot 04.png", "shot 05.png", "shot 06.png"]' 'marked ["shot 01.png"]'
+  check grid-marks-forgotten "" "$wide;key:right;key:shift-right;state;key:esc;key:esc;wait:200;open;wait:200;key:shift-right;state" 'marked ["shot 01.png", "shot 02.png"]' 'marked ["shot 02.png", "shot 03.png"]'
+  check grid-marks-clicked "" "$wide;cmd-click:600,120;cmd-click:430,260;state;drag:3;drag:1" 'marked ["shot 03.png", "shot 07.png"]' 'DRAG ["shot 03.png", "shot 07.png"]' 'DRAG ["shot 01.png"]'
+  check grid-trash "" "$wide;key:right;key:shift-right;key:cmd-k;type:trash;key:return;key:return;wait:500;state;grid" 'TRASH ' 'rows ["Old", "shot 03.png"' 'GRID 5'
+  check grid-move-undo "" "$wide;key:right;key:shift-right;key:cmd-m;wait:100;type:documents;wait:200;key:return;wait:500;state;grid;key:cmd-z;wait:500;state" 'MOVE TO ' 'rows ["Old", "shot 03.png"' 'rows ["Old", "shot 01.png", "shot 02.png"'
+  check grid-open-folder "" "$wide;key:return;wait:200;state;key:back;wait:200;state;grid" 'at ~/Pictures/Shots/Old' 'at ~/Pictures/Shots text "" highlight "Old"' 'GRID 5'
+  check grid-open "" "$wide;key:right;key:return;wait:200;state" 'shot 01.png' 'STATE closed'
+  check grid-beside "" "$shots;key:right;wait:500;grid;preview;key:cmd-y;wait:200;grid;key:cmd-y;wait:200;grid" 'GRID 3 in a row' 'PREVIEW shown of "shot 01.png"' 'GRID 5 in a row'
+  check grid-large "" "$wide;key:right;key:shift-cmd-y;wait:300;state;key:right;wait:200;state" 'large shot 01.png' 'large shot 02.png'
+  check grid-made "" "$wide;wait:900;grid" 'pictures kept 13 of 13' 'SMALL shot 11.png: picture 120 × 80' 'SMALL Old: icon'
+  check grid-cloud "" "open;paste:~/Pictures/Drive;key:return;wait:200;key:cmd-y;wait:700;grid" 'SMALL far cloud.png: cloud' 'about far cloud.png | Only in the cloud' 'SMALL shot 01.png: picture'
+  check grid-kind "" "open;menu:kinds;key:down;key:down;key:return;type:shot;key:cmd-y;wait:400;state;grid;key:cmd-2;grid;key:esc;open;grid" 'only Pictures' 'in a row' 'GRID none'
+  check grid-changed "" "$wide;wait:500;key:right;key:esc;vanish:Pictures/Shots/shot 02.png;open;wait:500;state;grid" 'rows ["Old", "shot 01.png", "shot 03.png"' 'highlight "shot 01.png"'
+  check grid-reopen "" "$wide;key:right;key:down;key:esc;wait:200;open;wait:200;state;grid" 'highlight "shot 06.png"' 'GRID 5'
+  check grid-words "--inside" "open;menu:kinds;key:down;key:down;key:return;type:late fee;key:cmd-f;key:cmd-y;wait:4000;state;grid" 'only inside files' '"bill.png"' '"letter.png"' 'GRID 4 in a row' 'SMALL bill.png: picture 600 × 400 framed 1' 'SMALL letter.png: picture 600 × 400 framed 1'
 
   # Staying open, and the other form of the path.
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'

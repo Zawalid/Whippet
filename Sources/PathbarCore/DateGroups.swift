@@ -53,6 +53,18 @@ public enum DateGroups {
         }
     }
 
+    /// Only the day, where the time says nothing.
+    public static func day(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        switch age(date, now, calendar) {
+        case .today where calendar.isDate(date, inSameDayAs: now): return "Today"
+        case .yesterday: return "Yesterday"
+        default:
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            let day = "\(parts.day ?? 1) \(months[(parts.month ?? 1) - 1])"
+            return parts.year == calendar.component(.year, from: now) ? day : day + " \(parts.year ?? 0)"
+        }
+    }
+
     /// How long ago, in a sentence.
     public static func past(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
         func many(_ count: Int, _ unit: String) -> String { "\(count) \(unit)\(count == 1 ? "" : "s") ago" }

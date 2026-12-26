@@ -18,6 +18,14 @@ public struct SearchFilter: Equatable, Sendable {
         "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "avif", "tif", "tiff", "bmp", "svg", "psd", "ico", "icns", "raw", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf",
     ]
 
+    private static let pictureEndings = Set(pictures)
+
+    /// By the ending of its name.
+    public static func isPicture(_ name: String) -> Bool {
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
+        return pictureEndings.contains(name[name.index(after: dot)...].lowercased())
+    }
+
     func contains(_ date: Date) -> Bool { date >= since ?? .distantPast && date < before ?? .distantFuture }
 }
 

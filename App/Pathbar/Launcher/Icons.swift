@@ -24,6 +24,16 @@ enum Icons {
         return icon
     }
 
+    /// For the grid.
+    static func largeByType(name: String, isFolder: Bool) -> NSImage {
+        let type = isFolder ? "/" : (name as NSString).pathExtension.lowercased()
+        if let icon = types["large:" + type] { return icon }
+        let kind: UTType = isFolder ? .folder : UTType(filenameExtension: type) ?? .data
+        let icon = drawn(NSWorkspace.shared.icon(for: kind), side: 168) ?? NSImage()
+        types["large:" + type] = icon
+        return icon
+    }
+
     static func cached(_ path: String) -> NSImage? { own.object(forKey: path as NSString) }
 
     static func hasOwn(name: String, isFolder: Bool) -> Bool { isFolder || IndexRules.isPackage(name) }
@@ -47,9 +57,9 @@ enum Icons {
     }
 
     /// One small picture instead of an icon file with every size, which is drawn again and again while scrolling.
-    nonisolated private static func drawn(_ icon: NSImage) -> NSImage? {
-        var frame = NSRect(x: 0, y: 0, width: 48, height: 48)
-        return icon.cgImage(forProposedRect: &frame, context: nil, hints: nil).map { NSImage(cgImage: $0, size: NSSize(width: 24, height: 24)) }
+    nonisolated private static func drawn(_ icon: NSImage, side: CGFloat = 48) -> NSImage? {
+        var frame = NSRect(x: 0, y: 0, width: side, height: side)
+        return icon.cgImage(forProposedRect: &frame, context: nil, hints: nil).map { NSImage(cgImage: $0, size: NSSize(width: side / 2, height: side / 2)) }
     }
 }
 

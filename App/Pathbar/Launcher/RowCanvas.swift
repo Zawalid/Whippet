@@ -152,34 +152,12 @@ final class RowDrawing: NSView {
             Self.dim.withAlphaComponent(0.5).setStroke()
             return ring.stroke()
         }
-        Self.accent.setFill()
-        NSBezierPath(ovalIn: circle).fill()
-        let tick = NSBezierPath()
-        tick.move(to: NSPoint(x: circle.minX + 4.6, y: circle.midY + 0.3))
-        tick.line(to: NSPoint(x: circle.minX + 7, y: circle.midY + 2.7))
-        tick.line(to: NSPoint(x: circle.minX + 11.6, y: circle.midY - 2.6))
-        (tick.lineWidth, tick.lineCapStyle, tick.lineJoinStyle) = (1.8, .round, .round)
-        NSColor(Theme.accentInk).setStroke()
-        tick.stroke()
+        Ink.tick(in: circle)
     }
 
-    /// Returns the width used. Core Text lays the text out once, for both its width and its drawing.
     @discardableResult
     private func put(_ text: NSAttributedString, at x: CGFloat, room: CGFloat, isAtEnd: Bool = false, middle: CGFloat? = nil, cut place: CTLineTruncationType = .middle) -> CGFloat {
-        guard room > 8, let context = NSGraphicsContext.current?.cgContext else { return 0 }
-        var line = CTLineCreateWithAttributedString(text)
-        var (ascent, descent): (CGFloat, CGFloat) = (0, 0)
-        var width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
-        if width > room {
-            let dots = NSAttributedString(string: "\u{2026}", attributes: text.attributes(at: 0, effectiveRange: nil))
-            guard let cut = CTLineCreateTruncatedLine(line, room, place, CTLineCreateWithAttributedString(dots)) else { return 0 }
-            line = cut
-            width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
-        }
-        context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        context.textPosition = CGPoint(x: isAtEnd ? x + max(room - width, 0) : x, y: ((middle ?? bounds.height / 2) + (ascent - descent) / 2).rounded())
-        CTLineDraw(line, context)
-        return width
+        Ink.put(text, at: x, room: room, middle: middle ?? bounds.height / 2, align: isAtEnd ? 1 : 0, cut: place)
     }
 
     private func image(_ row: LauncherRow) -> NSImage? {

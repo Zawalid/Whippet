@@ -5,8 +5,8 @@ import SwiftUI
 /// It lies over all rows, since handlers on every row would slow down each key press.
 struct ListMouse: NSViewRepresentable {
     let model: LauncherModel
-    /// The pointer moved itself, at this height in the list.
-    let moved: (CGFloat) -> Void
+    /// The pointer moved itself, to this place in the list.
+    let moved: (CGPoint) -> Void
 
     func makeNSView(context: Context) -> MouseView { MouseView() }
 
@@ -15,7 +15,7 @@ struct ListMouse: NSViewRepresentable {
 
 final class MouseView: NSView, NSDraggingSource {
     weak var model: LauncherModel?
-    var moved: ((CGFloat) -> Void)?
+    var moved: ((CGPoint) -> Void)?
     /// The item, not its number: the list may be made again before the button is let go.
     private var press: (event: NSEvent, id: String)?
 
@@ -30,20 +30,20 @@ final class MouseView: NSView, NSDraggingSource {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
-    private func height(_ event: NSEvent) -> CGFloat { convert(event.locationInWindow, from: nil).y }
+    private func place(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
 
-    override func mouseMoved(with event: NSEvent) { moved?(height(event)) }
-    override func mouseEntered(with event: NSEvent) { moved?(height(event)) }
+    override func mouseMoved(with event: NSEvent) { moved?(place(event)) }
+    override func mouseEntered(with event: NSEvent) { moved?(place(event)) }
 
     override func mouseDown(with event: NSEvent) {
-        press = model.flatMap { model in model.row(at: height(event)).map { (event, model.rows[$0].id) } }
+        press = model.flatMap { model in model.row(at: place(event)).map { (event, model.rows[$0].id) } }
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let press else { return }
         self.press = nil
         // Let go over another row: the person thought better of it.
-        guard let model, let row = model.row(at: height(event)), model.rows[row].id == press.id else { return }
+        guard let model, let row = model.row(at: place(event)), model.rows[row].id == press.id else { return }
         model.click(row, flags: press.event.modifierFlags)
     }
 
@@ -58,9 +58,12 @@ final class MouseView: NSView, NSDraggingSource {
         let items = rows.enumerated().map { index, row in
             let item = NSDraggingItem(pasteboardWriter: URL(filePath: row.path) as NSURL)
             let shift = CGFloat(min(index, 4)) * 4
+            // A picture is dragged as itself, small enough to see where it goes.
+            let small = model.isGrid ? model.pictures[row.path].flatMap { $0.isIcon ? nil : $0.image } : nil
+            let size = small.map { TileDrawing.place(of: CGSize(width: $0.width, height: $0.height), in: CGRect(x: 0, y: 0, width: 96, height: 96)).size } ?? CGSize(width: 32, height: 32)
             item.setDraggingFrame(
-                NSRect(x: start.x - 16 + shift, y: start.y - 16 + shift, width: 32, height: 32),
-                contents: Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder))
+                NSRect(x: start.x - size.width / 2 + shift, y: start.y - size.height / 2 + shift, width: size.width, height: size.height),
+                contents: small.map { NSImage(cgImage: $0, size: size) } ?? Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder))
             return item
         }
         beginDraggingSession(with: items, event: press.event, source: self).animatesToStartingPositionsOnCancelOrFail = true

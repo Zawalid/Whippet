@@ -244,6 +244,9 @@ final class PreviewModel {
         }
     }
 
+    /// Told which one is on this Mac now.
+    @ObservationIgnored var downloaded: ((String) -> Void)?
+
     /// Only ever from the button.
     func download() {
         guard case .cloud = content, let row, !isDownloading else { return }
@@ -252,7 +255,9 @@ final class PreviewModel {
         PreviewReader.queue.async { [weak self] in
             let isDone = PreviewReader.fetch(path)
             DispatchQueue.main.async {
-                guard let self, asked == self.generation else { return }
+                guard let self else { return }
+                if isDone { self.downloaded?(path) }
+                guard asked == self.generation else { return }
                 self.isDownloading = false
                 if isDone { self.readAgain() } else { self.problem = "It could not be downloaded." }
             }

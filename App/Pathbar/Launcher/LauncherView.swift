@@ -35,6 +35,12 @@ struct LauncherView: View {
         .tint(Theme.accentText)
     }
 
+    /// Each menu hangs below its own button, and those with a picture only are as wide as each other.
+    private func edge(of menu: DropMenu.Which) -> CGFloat {
+        let others = (menu != .order && model.showsOrder ? 1 : 0) + (menu == .kinds && model.viewed != nil ? 1 : 0)
+        return 14 + CGFloat(others) * 56
+    }
+
     /// Below the strip.
     private var height: CGFloat { layout.size.height - LauncherPanel.stripHeight }
 
@@ -53,7 +59,7 @@ struct LauncherView: View {
         if let menu = model.dropMenu {
             let isAtBottom = menu.which == .panel
             DropMenuView(model: model, menu: menu)
-                .padding(isAtBottom ? .leading : .trailing, menu.which == .kinds && model.orderedFolder != nil ? 70 : 14)
+                .padding(isAtBottom ? .leading : .trailing, isAtBottom ? 14 : edge(of: menu.which))
                 .padding(isAtBottom ? .bottom : .top, isAtBottom ? 58 : 54)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isAtBottom ? .bottomLeading : .topTrailing)
         }
@@ -91,10 +97,13 @@ private struct HeaderView: View {
                     }
                 }
             if model.canFilter {
-                InsideButton(isOn: model.isInside, showsTitle: model.nav.folder == nil || model.layout.size.width >= 800) { model.toggleInside() }.padding(.leading, 8)
+                InsideButton(isOn: model.isInside, showsTitle: model.nav.folder == nil || model.layout.size.width >= 860) { model.toggleInside() }.padding(.leading, 8)
                 HeaderMenuButton(symbol: "list.bullet", title: model.kind?.title ?? "All types", help: "Show only one kind", isOn: model.kind != nil) { model.toggle(.kinds) }
             }
-            if model.orderedFolder != nil, model.choosing == nil {
+            if model.viewed != nil {
+                HeaderMenuButton(symbol: model.isGrid ? "square.grid.2x2" : "rectangle.grid.1x2", title: nil, help: "Shown \(model.isGrid ? "as pictures" : "as a list") (⌘1, ⌘2)", isOn: false) { model.toggle(.view) }
+            }
+            if model.showsOrder {
                 HeaderMenuButton(symbol: model.isNewestFirst ? "clock" : "arrow.up.arrow.down", title: nil, help: "Order: \(model.isNewestFirst ? "newest first" : "by name") (⌘D)", isOn: false) { model.toggle(.order) }
             }
         }
@@ -235,6 +244,7 @@ private struct ListView: View {
     @State private var top: CGFloat = 0
     @State private var pointer = Pointer()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var scale
 
     private static let margin: CGFloat = Theme.rowHeight
     private static let top: CGFloat = 4
@@ -243,38 +253,31 @@ private struct ListView: View {
         ScrollView(showsIndicators: false) {
             LinesLayout(height: model.height + Theme.footerInset) {
                 if let line = model.line(of: model.highlighted) {
-                    RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
+                    let radius = line.width == nil ? Theme.rowRadius : TileDrawing.radius(model.tile?.isBare == true)
+                    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    shape
                         .fill(Theme.highlight)
-                        .offset(y: line.y)
-                        .animation(reduceMotion ? nil : Motion.selection, value: line.y)
-                        .layoutValue(key: Place.self, value: Place(y: 0, height: line.height))
-                        .id(model.revision)
+                        .overlay { if line.width != nil { shape.strokeBorder(Theme.accentText, lineWidth: 1.5) } }
+                        .offset(x: line.x, y: line.y)
+                        .animation(reduceMotion ? nil : Motion.selection, value: CGPoint(x: line.x, y: line.y))
+                        .layoutValue(key: Place.self, value: Place(y: 0, height: line.height, width: line.width))
+                        .id(Highlight(revision: model.revision, arranged: model.arranged))
                         .allowsHitTesting(false)
                 }
                 // Each place keeps its views and is given another line, which is far cheaper than making new ones.
                 ForEach(slots) { slot in
-                    content(slot.line).layoutValue(key: Place.self, value: Place(y: slot.line.y, height: slot.line.height))
+                    content(slot.line).layoutValue(key: Place.self, value: Place(slot.line))
                 }
             }
             .overlay { ListMouse(model: model, moved: hover) }
             .overlay(alignment: .top) {
                 if let renaming = model.renaming, let index = model.rows.firstIndex(where: { $0.id == renaming.row.id }), let line = model.line(of: index) {
-                    RenameField(model: model, row: renaming.row)
-                        .frame(height: 18)
-                        .padding(.horizontal, 7)
-                        .frame(height: 26)
-                        .background(Theme.highlight, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.accentText, lineWidth: 1.5) }
-                        .padding(.leading, 10 + Theme.iconSize + 4 + (model.marks.isEmpty ? 0 : RowDrawing.markSize + 8))
-                        .padding(.trailing, 10)
-                        .frame(height: renaming.row.hit == nil ? line.height : RowDrawing.nameLine * 2)
-                        .padding(.top, line.y)
-                        .disabled(renaming.isBusy)
+                    renameField(renaming, line).disabled(renaming.isBusy)
                 }
             }
             .padding(.top, Self.top)
-            .padding(.leading, 12)
-            .padding(.trailing, model.layout.isPreviewShown ? 8 : 12)
+            .padding(.leading, model.isGrid ? model.gridEdges.left : 12)
+            .padding(.trailing, model.isGrid ? model.gridEdges.right : model.layout.isPreviewShown ? 8 : 12)
         }
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, new in
@@ -287,9 +290,53 @@ private struct ListView: View {
         .onChange(of: model.focusToken) { pointer.location = NSEvent.mouseLocation }
         .onChange(of: model.revision, initial: true) { show(model.highlighted, fresh: true) }
         .onChange(of: visible) { show(model.highlighted, fresh: false) }
+        .onChange(of: model.arranged) { show(model.highlighted, fresh: false) }
+        .onChange(of: Sight(top: top, visible: visible, laid: model.laid, revision: model.revision, arranged: model.arranged, text: model.nav.text), initial: true) {
+            model.wantPictures(from: top, visible: visible, scale: scale)
+        }
         .onChange(of: model.highlighted) { show(model.highlighted, fresh: false) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Results")
+    }
+
+    /// Another one is not where this one could move from.
+    private struct Highlight: Hashable {
+        var revision: Int
+        var arranged: Int
+    }
+
+    /// What decides which pictures are wanted.
+    private struct Sight: Equatable {
+        var top: CGFloat
+        var visible: CGFloat
+        var laid: Int
+        var revision: Int
+        var arranged: Int
+        var text: String
+    }
+
+    /// Over the name: beside the icon in a row, and below a picture, where it may be wider than that.
+    @ViewBuilder
+    private func renameField(_ renaming: LauncherModel.Renaming, _ line: LauncherModel.Line) -> some View {
+        let field = RenameField(model: model, row: renaming.row)
+            .frame(height: 18)
+            .padding(.horizontal, 7)
+            .frame(height: 26)
+            .background(Theme.highlight, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        let edge = RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.accentText, lineWidth: 1.5)
+        if let width = line.width {
+            let room = min(max(width, 280), model.gridWidth)
+            field.background(Theme.menuFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous)).overlay { edge }
+                .frame(width: room)
+                .offset(x: min(max(line.x + (width - room) / 2, 0), model.gridWidth - room), y: line.y + line.height - 28)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        } else {
+            field.overlay { edge }
+                .padding(.leading, 10 + Theme.iconSize + 4 + (model.marks.isEmpty ? 0 : RowDrawing.markSize + 8))
+                .padding(.trailing, 10)
+                .frame(height: renaming.row.hit == nil ? line.height : RowDrawing.nameLine * 2)
+                .padding(.top, line.y)
+        }
     }
 
     private struct Slot: Identifiable {
@@ -299,9 +346,20 @@ private struct ListView: View {
 
     private var slots: [Slot] {
         let lines = model.lines(from: top - Self.margin, to: top + visible + Self.margin)
+        if let tile = model.tile { return slots(of: tile, from: lines.startIndex) }
         // More places than lines can be in view, in steps so that resizing does not make all of them anew.
         let places = (Int((visible + 2 * Self.margin) / Theme.sectionHeight) / 8 + 2) * 8
         return zip(lines.indices, lines).map { Slot(id: $0 % places, line: $1) }
+    }
+
+    /// A row of pictures comes and goes at once, so there are always as many places: the ones that leave are those that come.
+    private func slots(of tile: PictureGrid.Tile, from start: Int) -> [Slot] {
+        let columns = CGFloat(tile.columns)
+        // The most lines there can be in a stretch: pictures alone, with a header above each row, or lines of text.
+        let most = max(columns / tile.height, (columns + 1) / (tile.height + Theme.sectionHeight), 1 / Theme.sectionHeight)
+        let places = Int(((visible + 2 * Self.margin) * most).rounded(.up)) + 2 * tile.columns
+        let first = max(min(start, model.lines.count - places), 0)
+        return (first..<min(first + places, model.lines.count)).map { Slot(id: $0 % places, line: model.lines[$0]) }
     }
 
     @ViewBuilder
@@ -324,6 +382,18 @@ private struct ListView: View {
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        case .tile(let row, let index, let caption):
+            if let tile = model.tile {
+                let isMarked = model.isMarked(row)
+                TileCanvas(
+                    shown: TileDrawing.Shown(
+                        row: row, caption: caption, query: model.words, tile: tile, isSelected: index == model.highlighted, isMarked: isMarked, isRenaming: model.renaming?.row.id == row.id),
+                    pictures: model.pictures)
+                    .accessibilityElement()
+                    .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file")\(row.hit.map { ", " + $0.text } ?? "")\(isMarked ? ", marked" : "")")
+                    .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { model.click(index) }
+            }
         case .row(let row, let index):
             let mark = row.kind == .item ? model.git.mark(for: row.path, isFolder: row.isFolder) : nil
             RowCanvas(
@@ -348,7 +418,7 @@ private struct ListView: View {
         }
         let room = visible - Theme.footerInset - Self.top
         var target = fresh ? 0 : pointer.offset
-        if index <= 1, line.y + line.height <= room {
+        if index < max(model.tile?.columns ?? 0, 2), line.y + line.height <= room {
             target = 0
         } else if line.y < target {
             target = line.y
@@ -363,12 +433,12 @@ private struct ListView: View {
     }
 
     /// The pointer only counts when it moved itself: a list that changes under it must not take the highlight.
-    private func hover(_ y: CGFloat) {
+    private func hover(_ point: CGPoint) {
         let location = NSEvent.mouseLocation
         // In checks it belongs to whoever is using the Mac.
         guard location != pointer.location, !Unseen.isOn else { return }
         pointer.location = location
-        if model.renaming == nil, let row = model.row(at: y) { model.highlight(row, isPointer: true) }
+        if model.renaming == nil, let row = model.row(at: point) { model.highlight(row, isPointer: true) }
     }
 
     /// Not observed: it changes with every movement and nothing drawn depends on it.
@@ -381,8 +451,14 @@ private struct ListView: View {
 
 private struct Place: LayoutValueKey, Equatable {
     static let defaultValue = Place(y: 0, height: 0)
+    var x: CGFloat = 0
     var y: CGFloat
     var height: CGFloat
+    /// Nil is all of it.
+    var width: CGFloat?
+
+    init(y: CGFloat, height: CGFloat, width: CGFloat? = nil) { (self.y, self.height, self.width) = (y, height, width) }
+    init(_ line: LauncherModel.Line) { (x, y, height, width) = (line.x, line.y, line.height, line.width) }
 }
 
 /// Puts lines at their known places. SwiftUI's stacks measure every line several times on every key press.
@@ -396,7 +472,7 @@ private struct LinesLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for subview in subviews {
             let place = subview[Place.self]
-            subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + place.y), proposal: ProposedViewSize(width: bounds.width, height: place.height))
+            subview.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + place.y), proposal: ProposedViewSize(width: place.width ?? bounds.width, height: place.height))
         }
     }
 

@@ -23,6 +23,8 @@ final class LauncherModel {
         enum Content {
             case header(String, count: String)
             case row(LauncherRow, index: Int)
+            /// One of several beside each other, with what is written below the picture.
+            case tile(LauncherRow, index: Int, caption: String)
             case note(String)
         }
 
@@ -30,12 +32,39 @@ final class LauncherModel {
         var content: Content
         var y: CGFloat
         var height: CGFloat
+        var x: CGFloat = 0
+        /// Nil is all of it.
+        var width: CGFloat?
+
+        var index: Int? {
+            switch content {
+            case .row(_, let index), .tile(_, let index, _): index
+            case .header, .note: nil
+            }
+        }
     }
 
     var nav: Navigator
     private(set) var rows: [LauncherRow] = []
     private(set) var lines: [Line] = []
     private(set) var height: CGFloat = 0
+    /// What `lines` were made from.
+    @ObservationIgnored private(set) var laidOut = LauncherList()
+    /// Which line each row is.
+    @ObservationIgnored private var places: [Int] = []
+    /// How the pictures are placed. Nil while this is a list.
+    private(set) var tile: PictureGrid.Tile?
+    /// Changes when the same rows were placed otherwise.
+    private(set) var arranged = 0
+    /// Changes whenever the rows were placed, also when they are as many as before.
+    private(set) var laid = 0
+    @ObservationIgnored private(set) var hasTiles = false
+    /// Whether the folder last read is best shown as pictures.
+    @ObservationIgnored private var suited: (folder: String, value: Bool)?
+    /// Where up and down lead across shorter rows.
+    @ObservationIgnored var column: CGFloat?
+    /// Marked with Shift and the arrows: from where to where, what was marked before, and what that left marked.
+    @ObservationIgnored var run: (start: String, end: String, before: [LauncherRow], after: [LauncherRow])?
     /// Shown in place of the list and the preview when there are no rows.
     private(set) var empty: EmptyScreen?
     /// The highlighted one of its choices.
@@ -160,18 +189,24 @@ final class LauncherModel {
     let preview: PreviewModel
     let git: GitService
     let inside: InsideService
+    let pictures = SmallPictures()
 
     init(home: String, search: SearchService, inside: InsideService, usage: UsageStore, templatesFolder: String, layout: PanelLayout, hasAccess: Bool) {
         (self.home, self.search, self.inside, self.usage, self.templatesFolder, self.layout) = (home, search, inside, usage, templatesFolder, layout)
         git = GitService(home: home)
         preview = PreviewModel(home: home, git: git)
         nav = Navigator(home: home)
+        preview.downloaded = { [weak self] path in
+            self?.pictures.changed([path])
+            self?.laid += 1
+        }
         git.changed = { [weak self] in self?.preview.marksChanged() }
         git.surveyed = { [weak self] in
             guard let self, self.isOpen, self.listsProjects else { return }
             // The list comes in two parts. Until the person moves, the first row is the chosen one.
             self.refresh(background: self.isSettled && (self.highlighted != 0 || self.renaming != nil || self.menu != nil))
         }
+        layout.resized = { [weak self] in self?.arrange() }
         use(hasAccess: hasAccess)
     }
 
@@ -184,6 +219,7 @@ final class LauncherModel {
     func open(overFinder: Bool, in folder: String? = nil) -> Int {
         session += 1
         isOpen = true
+        pictures.opened()
         forgetFiles()
         if overFinder { nav = Navigator(home: home) }
         if let folder { nav = Navigator(home: home, place: .folder(folder)) }
@@ -233,6 +269,7 @@ final class LauncherModel {
         large = nil
         isKept = false
         preview.clear()
+        pictures.closed()
         git.stop()
         beside.outdated.withLock { $0 = true }
         beside.start?.cancel()
@@ -324,7 +361,10 @@ final class LauncherModel {
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
             guard let self, current == self.generation else { return }
-            if let folder, let value = outcome.contents { self.contents = (folder, value) }
+            if let folder, let value = outcome.contents {
+                if self.contents == nil { self.suited = (folder, PictureGrid.suits(value)) }
+                self.contents = (folder, value)
+            }
             guard outcome.list.rows.isEmpty, self.beside.isAwaited, self.beside.found?.hits.isEmpty != false else { return self.apply(outcome, keepsHighlight: background) }
             // Saying that there is nothing, only to list something a moment later, would be a flash.
             self.beside.held = outcome
@@ -384,7 +424,8 @@ final class LauncherModel {
     }
 
     private func clear() {
-        (rows, lines, height, empty, reading, highlighted, this) = ([], [], 0, nil, nil, 0, nil)
+        (rows, empty, reading, highlighted, this) = ([], nil, nil, 0, nil)
+        lay(out: LauncherList())
     }
 
     private func apply(_ outcome: ListJob.Outcome, keepsHighlight: Bool) {
@@ -392,6 +433,7 @@ final class LauncherModel {
         let old = keepsHighlight ? empty == nil ? selected?.id : nil : left
         (isReopening, left) = (false, nil)
         beside.held = nil
+        layout.isGrid = wantsGrid
         shown = outcome.list
         let list = isInside ? shown : builder.with(beside.found, after: shown, keeping: keepsHighlight ? selected?.hit?.path : nil)
         (rows, this) = (list.rows, list.this)
@@ -427,27 +469,53 @@ final class LauncherModel {
     }
 
     private func lay(out list: LauncherList) {
-        lines = []
+        (laidOut, lines, places, column) = (list, [], [], nil)
+        laid += 1
+        tile = layout.isGrid ? PictureGrid.tile(size: layout.pictureSize, across: gridWidth, isBeside: layout.isPreviewShown, showsLines: isInside) : nil
         var y: CGFloat = 0
-        var index = 0
         func add(_ id: String, _ content: Line.Content, _ height: CGFloat) {
             lines.append(Line(id: id, content: content, y: y, height: height))
             y += height
         }
-        for section in list.sections {
+        // Commands, new files and the way to all of what files say are lines to read, also among pictures.
+        let isTiled = list.sections.map { section in tile != nil && section.rows.allSatisfy { $0.kind == .item || isInside && $0.hit != nil } }
+        hasTiles = isTiled.contains(true)
+        let captions = tile?.isBare == false ? PictureGrid.captions(zip(list.sections, isTiled).map { $1 ? $0.rows.map(\.name) : [] }) : []
+        for (number, section) in list.sections.enumerated() {
             if !section.title.isEmpty { add("header:" + section.title, .header(section.title, count: section.count), Theme.sectionHeight) }
-            for row in section.rows {
-                add(row.id, .row(row, index: index), row.hit == nil ? Theme.rowHeight : Theme.insideHeight)
-                index += 1
+            guard let tile, isTiled[number] else {
+                for row in section.rows {
+                    places.append(lines.count)
+                    add(row.id, .row(row, index: places.count - 1), row.hit == nil ? Theme.rowHeight : Theme.insideHeight)
+                }
+                continue
             }
+            for (index, row) in section.rows.enumerated() {
+                let place = index % tile.columns
+                places.append(lines.count)
+                let content = Line.Content.tile(row, index: places.count - 1, caption: captions.isEmpty ? row.name : captions[number][index])
+                lines.append(Line(id: row.id, content: content, y: y, height: tile.height, x: CGFloat(place) * (tile.width + PictureGrid.gap), width: tile.width))
+                if place == tile.columns - 1 || index == section.rows.count - 1 { y += tile.height + PictureGrid.gap }
+            }
+            y += 2
         }
         if !list.rows.isEmpty, let note = list.note { add("note", .note(note), Theme.sectionHeight) }
         height = y
     }
 
+    func suits(_ folder: String) -> Bool { suited.map { $0.folder == folder && $0.value } ?? false }
+
+    /// The same rows in other places, where the width, the size or the way they are shown is another.
+    func arrange(always: Bool = false) {
+        guard always || tile.map({ $0 != PictureGrid.tile(size: layout.pictureSize, across: gridWidth, isBeside: layout.isPreviewShown, showsLines: isInside) }) == true else { return }
+        lay(out: laidOut)
+        arranged += 1
+    }
+
     /// These were just made, renamed, moved or thrown away here.
     func filesChanged(_ paths: [String]) {
         search.changed(paths)
+        pictures.changed(paths)
         git.forget()
         if isOpen { git.look(at: rows, in: nav.listed) }
     }
@@ -514,13 +582,11 @@ final class LauncherModel {
         return lines[start..<max(start, end)]
     }
 
-    func line(of row: Int) -> Line? {
-        lines.first { if case .row(_, row) = $0.content { true } else { false } }
-    }
+    func line(of row: Int) -> Line? { places.indices.contains(row) ? lines[places[row]] : nil }
 
-    /// The row at a height in the list.
-    func row(at y: CGFloat) -> Int? {
-        if case .row(_, let index) = lines(from: y, to: y + 0.1).first?.content { index } else { nil }
+    /// The row at a place in the list.
+    func row(at point: CGPoint) -> Int? {
+        lines(from: point.y, to: point.y + 0.1).first { line in line.width.map { point.x >= line.x && point.x < line.x + $0 } ?? true }?.index
     }
 
     /// The index changed while the panel is open. Only a search shows it, and how far the first reading is.
@@ -556,6 +622,7 @@ final class LauncherModel {
 
     /// The folder shown whose order can be chosen.
     var orderedFolder: String? { nav.isPath ? nil : nav.folder }
+    var showsOrder: Bool { orderedFolder != nil && choosing == nil }
     var isNewestFirst: Bool { orderedFolder.map(isNewest) ?? false }
 
     func toggleNewest() {
@@ -655,6 +722,7 @@ final class LauncherModel {
         if !isPointer { anchor = rows.indices.contains(index) ? rows[index].id : nil }
         guard index != highlighted else { return }
         highlighted = index
+        if isPointer { column = nil }
         followHighlight()
     }
 
@@ -683,7 +751,11 @@ final class LauncherModel {
                 }
                 model.showInFinder(model.targets)
             }
-        case .mark(let step, let isHeld): whenSettled { $0.mark(step, isHeld: isHeld) }
+        case .mark(let step, let isHeld): whenSettled { $0.goesFourWays ? $0.markRun(down: step > 0) : $0.mark(step, isHeld: isHeld) }
+        case .side(let step): whenSettled { $0.goSideways(step) }
+        case .markSide(let step): whenSettled { $0.markRun(to: $0.highlighted + step) }
+        case .showAs(let isGrid): show(asPictures: isGrid)
+        case .resize(let larger): resizePictures(larger: larger)
         case .rename: whenSettled { $0.startRenaming($0.targets) }
         case .moveTo: whenSettled { $0.startChoosing($0.targets, isCopy: false) }
         case .undo: return undo()
@@ -743,6 +815,7 @@ final class LauncherModel {
             return
         }
         guard !rows.isEmpty else { return }
+        if goesFourWays { return goUpOrDown(step) }
         // One step goes around, by way of the folder itself; a page stops at the end.
         let next = highlighted + step
         guard abs(step) == 1 else { return highlight(min(max(next, 0), rows.count - 1)) }
@@ -759,7 +832,7 @@ final class LauncherModel {
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
         case .preview: togglePreview()
-        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .other: break
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .side, .markSide, .showAs, .resize, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
@@ -797,7 +870,7 @@ final class LauncherModel {
         guard isSettled, rows.indices.contains(index) else { return }
         asksToOpen = false
         if choosing == nil, flags.contains(.command) || flags.contains(.shift) { return markClicked(index, through: flags.contains(.shift)) }
-        (highlighted, anchor) = (index, rows[index].id)
+        (highlighted, anchor, column) = (index, rows[index].id, nil)
         followHighlight()
         let row = rows[index]
         // A click must not move files at once.

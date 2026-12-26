@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A small menu that hangs from a button of the panel: All types, the order, or the panel's own.
 struct DropMenu: Equatable {
-    enum Which { case kinds, order, panel }
+    enum Which { case kinds, view, order, panel }
 
     var which: Which
     var highlighted: Int
@@ -30,6 +30,14 @@ extension LauncherModel {
             [DropEntry(title: "All types", isOn: kind == nil) { $0.show(only: nil) }] + KindFilter.allCases.map { kind in
                 DropEntry(title: kind.title, hint: kind.word, isOn: self.kind == kind, isApart: kind == .folders || kind == .today) { $0.show(only: kind) }
             }
+        case .view:
+            [
+                DropEntry(title: "As pictures", hint: "⌘ 1", isOn: isGrid) { $0.show(asPictures: true) },
+                DropEntry(title: "As a list", hint: "⌘ 2", isOn: !isGrid) { $0.show(asPictures: false) },
+            ] + (isGrid ? [
+                DropEntry(title: "Larger", hint: "⌘ +", isApart: true) { $0.resizePictures(larger: true) },
+                DropEntry(title: "Smaller", hint: "⌘ -") { $0.resizePictures(larger: false) },
+            ] : [])
         case .order:
             [
                 DropEntry(title: "Newest first", hint: "⌘ D", isOn: isNewestFirst) { $0.order(newest: true) },

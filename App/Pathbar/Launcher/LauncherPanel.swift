@@ -17,6 +17,10 @@ enum LauncherKey: Equatable {
     /// `again` when everything typed is selected already.
     case selectAll(again: Bool)
     case move(Int)
+    /// To the left and right among pictures, and marking on the way.
+    case side(Int), markSide(Int)
+    case showAs(pictures: Bool)
+    case resize(larger: Bool)
     /// Letters, for the action list's filter.
     case text(String)
     /// Any other key, which only matters to the action list: it keeps them from the field behind it.
@@ -27,7 +31,7 @@ extension LauncherKey {
     /// Moving and typing may repeat while a key is held; what acts on an item may not.
     var isChoice: Bool {
         switch self {
-        case .move, .mark, .erase, .up, .other, .scroll, .page: false
+        case .move, .mark, .side, .markSide, .resize, .erase, .up, .other, .scroll, .page: false
         // A slash goes into the highlighted folder.
         case .text(let text): text == "/"
         default: true
@@ -53,6 +57,8 @@ final class LauncherPanel: NSPanel {
     var stripDoubleClicked: (() -> Void)?
     /// The keyboard is in the preview.
     var isInPreview: (() -> Bool)?
+    /// The arrows go all four ways.
+    var isGrid: (() -> Bool)?
     /// The person clicked in the preview, or back in the field.
     var focusMoved: ((_ isInPreview: Bool) -> Void)?
     weak var field: FocusField?
@@ -248,6 +254,10 @@ final class LauncherPanel: NSPanel {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if isInPreview?() == true, let key = Self.keyInPreview(event.keyCode, flags) { return key }
         switch (event.keyCode, flags) {
+        case (123, []) where goesFourWays: return .side(-1)
+        case (124, []) where goesFourWays: return .side(1)
+        case (123, .shift) where goesFourWays: return .markSide(-1)
+        case (124, .shift) where goesFourWays: return .markSide(1)
         case (124, []) where isAtEnd: return .stepIn
         case (53, []): return .close
         case (36, []), (76, []): return .run
@@ -261,10 +271,18 @@ final class LauncherPanel: NSPanel {
         case (125, .shift) where isInPreview?() != true: return .mark(1, isHeld: event.isARepeat)
         case (126, .shift) where isInPreview?() != true: return .mark(-1, isHeld: event.isARepeat)
         case (126, .command): return .up
+        // By the key too: with a French keyboard the digits need Shift. The keypad has its own.
+        case (18, .command), (83, .command): return .showAs(pictures: true)
+        case (19, .command), (84, .command): return .showAs(pictures: false)
+        case (69, .command): return .resize(larger: true)
+        case (78, .command): return .resize(larger: false)
         default: break
         }
         switch (Self.letter(event), flags) {
         case ("l", .command): return .editPath
+        // The plus sign is on the key of the equals sign on many keyboards, and Shift is easily left out.
+        case ("+", .command), ("=", .command), ("+", [.command, .shift]), ("=", [.command, .shift]): return .resize(larger: true)
+        case ("-", .command): return .resize(larger: false)
         case ("a", .command) where isInPreview?() != true, ("a", .control): return .selectAll(again: isAllSelected)
         case ("k", .command): return .actions
         case (",", .command): return .settings
@@ -291,6 +309,8 @@ final class LauncherPanel: NSPanel {
         else { return nil }
         return .text(text)
     }
+
+    private var goesFourWays: Bool { isGrid?() == true && isInPreview?() != true }
 
     private var hasPreviewSelection: Bool { (firstResponder as? PDFPages)?.currentSelection != nil || hasSelection }
 

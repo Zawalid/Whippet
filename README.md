@@ -26,6 +26,9 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Tab, `/` | Go into the highlighted folder |
 | Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
 | Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
+| Command-1, Command-2 | Show this folder as pictures, or as a list. It is kept for each folder |
+| Command-plus, Command-minus | Larger or smaller pictures, from 3 to 8 in a row |
+| Arrows, among pictures | Go all four ways. Option and the arrows then move in the text, and Shift marks several |
 | Command-Y | Show or hide the preview |
 | Right arrow at the end of the text | Step into the preview: arrows and Space scroll, Left goes back |
 | Shift-Command-Y | Quick Look, large |
@@ -47,6 +50,10 @@ Drag its edges to resize it, and the line beside the preview to divide it. A dou
 
 All types, at the top, shows only folders, pictures, documents, code, films, or what changed today or this week. The button
 at the bottom left says where you are, and has Keep open, the preview and settings.
+
+A folder that is mostly pictures shows them as a grid by itself, and so does a search with Pictures chosen. With Command-F
+the words are framed in each screenshot. The small pictures are only kept in memory, and given back a minute after the panel
+closes. One that is only in the cloud shows a cloud and is not downloaded.
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.
