@@ -177,6 +177,8 @@ final class Check {
                 try? await Task.sleep(for: .milliseconds(30))
             }
         case "key": say(step, timed(launcher) { key(value, launcher) })
+        // The pointer rests on this row.
+        case "point": launcher.model.highlight(Int(value) ?? 0, isPointer: true)
         case "wait": try? await Task.sleep(for: .milliseconds(Int(value) ?? 100))
         case "settings": showSettings()
         // Settings from this many points down.

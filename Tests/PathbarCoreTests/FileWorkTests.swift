@@ -15,7 +15,24 @@ private final class Place: Sendable {
         for (name, text) in files { put(name, text) }
     }
 
+    /// As macOS does with Documents, Downloads and Pictures.
+    func forbidRemoving(_ name: String) { chmod("+a", "group:everyone deny delete", self[name]) }
+
+    func rules(_ name: String) -> Bool {
+        guard let list = acl_get_link_np(self[name], ACL_TYPE_EXTENDED) else { return false }
+        acl_free(UnsafeMutableRawPointer(list))
+        return true
+    }
+
+    private func chmod(_ arguments: String...) {
+        let run = Process()
+        (run.executableURL, run.arguments, run.standardError) = (URL(filePath: "/bin/chmod"), arguments, FileHandle.nullDevice)
+        try! run.run()
+        run.waitUntilExit()
+    }
+
     deinit {
+        chmod("-RN", root)
         _ = try? FileManager.default.subpathsOfDirectory(atPath: root).map { lchflags(root + "/" + $0, 0) }
         try? FileManager.default.removeItem(atPath: root)
     }
@@ -323,6 +340,25 @@ private func copy(_ paths: [String], into folder: String, isStopped: @Sendable (
         #expect(back.refused.map(\.problem) == [.changed] && back.done.count == 1)
         #expect(here.text("a/b.txt") == "1" && here.text(".Trash/one.txt") == "3" && there.text("one.txt") == "changed since")
         #expect(there.text("a/b.txt") == nil && there.text(".Trash/a/b.txt") == "1")
+    }
+
+    /// Such a rule comes along with a copy, which then could be neither named nor removed.
+    @Test func copiesWhatMustNotBeRemoved() throws {
+        let place = Place(["Documents/a/b.txt": "1", "Documents/c.txt": "2", "to/x": ""])
+        for name in ["Documents", "Documents/a", "Documents/c.txt"] { place.forbidRemoving(name) }
+        let to = place["to"]
+        // Stopped once it has begun.
+        let stopped = copy([place["Documents"]], into: to, isStopped: { try! FileManager.default.contentsOfDirectory(atPath: to).count > 1 })
+        #expect(stopped.refused.map(\.problem) == [.stopped])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: to) == ["x"])
+        let result = copy([place["Documents"]], into: to)
+        #expect(result.refused.isEmpty && place.text("to/Documents/a/b.txt") == "1" && place.text("to/Documents/c.txt") == "2")
+        #expect(place.rules("to/Documents") && place.rules("to/Documents/a") && place.rules("Documents"))
+        // A move that cannot finish takes its copy away again.
+        let disk = try Disk("APFS")
+        let there = Place(in: disk.path)
+        #expect(move([place["Documents"]], into: there.root).refused.count == 1)
+        #expect(there.all.isEmpty && place.text("Documents/a/b.txt") == "1")
     }
 
     @Test func theOriginalStaysWhenAnythingFails() throws {

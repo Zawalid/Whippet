@@ -53,11 +53,13 @@ extension LauncherModel {
     }
 
     /// Marks the highlighted item, or takes its mark away, and goes on to the next.
-    func mark(_ step: Int) {
+    func mark(_ step: Int, isHeld: Bool) {
         setNotice(nil)
         guard let row = selected else { return }
-        toggleMark(row)
         let next = highlighted + step
+        // Held down at the end of the list it would mark and unmark the last one in turn.
+        if isHeld, !rows.indices.contains(next), isMarked(row) { return }
+        toggleMark(row)
         if rows.indices.contains(next) { highlight(next) }
         followHighlight()
     }
@@ -72,11 +74,13 @@ extension LauncherModel {
     func markClicked(_ index: Int, through: Bool) {
         setNotice(nil)
         if through {
-            for row in rows[min(index, highlighted)...max(index, highlighted)] where row.kind == .item && !isMarked(row) { marks.append(row) }
+            let from = anchor.flatMap { id in rows.firstIndex { $0.id == id } } ?? index
+            for row in rows[min(index, from)...max(index, from)] where row.kind == .item && !isMarked(row) { marks.append(row) }
         } else {
             toggleMark(rows[index])
+            anchor = rows[index].id
         }
-        highlight(index)
+        highlight(index, isPointer: true)
         followHighlight()
     }
 
@@ -221,7 +225,7 @@ extension LauncherModel {
     /// What changed while the list had to keep still.
     private func catchUp() {
         // The index still has the old name for a moment, and says when it no longer does.
-        if nav.query.isEmpty { refresh(background: true) }
+        if nav.query.isEmpty || isHeldBack { refresh(background: true) }
     }
 
     /// False when the key belongs to the name being written.

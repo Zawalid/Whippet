@@ -276,7 +276,10 @@ public enum FileWork {
                     // A locked item cannot be given its name.
                     let flags = tree.flags & UInt32(UF_IMMUTABLE | UF_APPEND)
                     if flags != 0 { lchflags(held, 0) }
+                    // Neither can one that nobody may remove, which macOS makes of Documents and Downloads.
+                    let rules = Rules(takenFrom: held)
                     try place(held, target)
+                    rules?.give(to: target)
                     if flags != 0 { lchflags(target, tree.flags) }
                 } catch {
                     Tree.discard(held)
@@ -307,6 +310,28 @@ public enum FileWork {
 extension FileWork.Problem {
     /// Never leaves this file: it only means that a copy is needed.
     fileprivate static let otherDisk = FileWork.Problem.other("it is on another disk")
+}
+
+/// Who may do what with an item, beyond its plain permissions.
+private final class Rules {
+    private let list: acl_t
+
+    /// Nil when it has none. They are gone from the item afterwards.
+    init?(takenFrom path: String) {
+        guard let list = acl_get_link_np(path, ACL_TYPE_EXTENDED) else { return nil }
+        self.list = list
+        Self.clear(path)
+    }
+
+    deinit { acl_free(UnsafeMutableRawPointer(list)) }
+
+    func give(to path: String) { acl_set_link_np(path, ACL_TYPE_EXTENDED, list) }
+
+    static func clear(_ path: String) {
+        guard let none = acl_init(0) else { return }
+        acl_set_link_np(path, ACL_TYPE_EXTENDED, none)
+        acl_free(UnsafeMutableRawPointer(none))
+    }
 }
 
 /// Everything in an item, without following links.
@@ -363,11 +388,12 @@ private struct Tree {
         if try Tree(original).stamp != stamp { throw .other("it was changed while it was copied") }
     }
 
-    /// Removes a copy made here, also when what was copied is locked.
+    /// Removes a copy made here, also when what was copied is locked or must not be removed.
     static func discard(_ path: String) {
         walk(path) { found, entry, info in
             if entry.fts_info == UInt16(FTS_DP) { return true }
             if info.st_flags != 0 { lchflags(path + found, 0) }
+            Rules.clear(path + found)
             if info.st_mode & S_IFMT == S_IFDIR { chmod(path + found, 0o700) }
             return true
         }

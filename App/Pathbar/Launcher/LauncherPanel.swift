@@ -4,7 +4,7 @@ import PathbarCore
 enum LauncherKey: Equatable {
     case close, run, finder, enter, up, editPath, actions, settings, copyItem, keepOpen, newest, rename, moveTo, undo
     /// Marks the highlighted item and moves on.
-    case mark(Int)
+    case mark(Int, isHeld: Bool)
     /// The pane beside the list, and the large preview over the panel.
     case preview, quickLook
     /// Into the preview, and back.
@@ -210,6 +210,11 @@ final class LauncherPanel: NSPanel {
         let isUsed = keyHandler?(key) == true
         if !isUsed || key == .selectAll(again: true) || key == .editPath || key == .run { isSelectedOnOpening = false }
         if isUsed { return true }
+        // Typing always reaches a field, whatever had the keyboard last.
+        switch key {
+        case .text, .erase: if (firstResponder as? NSTextView)?.isEditable != true { focusField() }
+        default: break
+        }
         guard case .selectAll = key else { return false }
         // Control-A too, which would otherwise only move to the start.
         (firstResponder as? NSTextView)?.selectAll(nil)
@@ -253,8 +258,8 @@ final class LauncherPanel: NSPanel {
         case (126, []), (35, .control): return .move(-1)
         case (121, []): return .move(8)
         case (116, []): return .move(-8)
-        case (125, .shift) where isInPreview?() != true: return .mark(1)
-        case (126, .shift) where isInPreview?() != true: return .mark(-1)
+        case (125, .shift) where isInPreview?() != true: return .mark(1, isHeld: event.isARepeat)
+        case (126, .shift) where isInPreview?() != true: return .mark(-1, isHeld: event.isARepeat)
         case (126, .command): return .up
         default: break
         }

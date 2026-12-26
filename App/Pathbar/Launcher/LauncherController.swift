@@ -32,12 +32,13 @@ final class LauncherController: NSObject, NSWindowDelegate {
             guard let self else { return }
             large.show(path, over: panel)
         }
-        panel.isInPreview = { [weak model] in model?.preview.isFocused == true }
+        panel.isInPreview = { [weak model] in model?.preview.isFocused == true && model?.menu == nil }
         panel.focusMoved = { [weak model] isInPreview in
             // The field takes the focus while it is drawn, when nothing may change that did not.
             if let model, model.preview.isFocused != isInPreview { model.preview.isFocused = isInPreview }
         }
         model.focusField = { [weak self] in self?.panel.focusField() }
+        model.preview.returnFocus = { [weak self] in self?.panel.focusField() }
         model.focusPreview = { [weak self] in
             if let self, let view = self.model.preview.scroller?.responder { _ = self.panel.makeFirstResponder(view) }
         }

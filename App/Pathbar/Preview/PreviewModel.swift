@@ -31,6 +31,8 @@ final class PreviewModel {
     var page: String?
     /// The keyboard is in it.
     var isFocused = false
+    /// What had the keyboard is gone, so typing goes on in the field.
+    @ObservationIgnored var returnFocus: () -> Void = {}
     private(set) var isDownloading = false
 
     /// Something in it that takes keys, while it is on the screen.
@@ -64,7 +66,8 @@ final class PreviewModel {
         guard marks != together else { return }
         waiting?.cancel()
         generation += 1
-        (waiting, wanted, together, isFocused, isDownloading, page) = (nil, nil, marks, false, false, nil)
+        (waiting, wanted, together, isDownloading, page) = (nil, nil, marks, false, nil)
+        dropFocus()
         (row, content, facts, title) = (nil, .several(marks), "", marks.map(\.name).joined(separator: ", "))
         let (asked, files, isWhole) = (generation, marks.filter { !$0.isFolder }.map(\.path), marks.allSatisfy { !$0.isFolder })
         let count = "\(marks.count) items"
@@ -84,7 +87,14 @@ final class PreviewModel {
         waiting?.cancel()
         (waiting, wanted, together, title, page) = (nil, nil, [], "", nil)
         generation += 1
-        (row, content, facts, isFocused, isDownloading) = (nil, .nothing, "", false, false)
+        (row, content, facts, isDownloading) = (nil, .nothing, "", false)
+        dropFocus()
+    }
+
+    private func dropFocus() {
+        guard isFocused else { return }
+        isFocused = false
+        returnFocus()
     }
 
     /// The file changed, or came down from the cloud.
@@ -94,7 +104,8 @@ final class PreviewModel {
         generation += 1
         isDownloading = false
         guard let new, new.exists, !new.isCommand else {
-            (row, content, facts, isFocused, title, page) = (nil, .nothing, "", false, "", nil)
+            (row, content, facts, title, page) = (nil, .nothing, "", "", nil)
+            dropFocus()
             return
         }
         let asked = generation
@@ -103,14 +114,15 @@ final class PreviewModel {
         let late = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self, asked == self.generation else { return }
-            (self.row, self.content, self.facts, self.isFocused, self.title, self.page) = (new, .icon, "", false, new.name, nil)
+            (self.row, self.content, self.facts, self.title, self.page) = (new, .icon, "", new.name, nil)
+            self.dropFocus()
         }
         PreviewReader.queue.async { [weak self] in
             let answer = reader.read()
             DispatchQueue.main.async {
                 late.cancel()
                 guard let self, asked == self.generation else { return }
-                if self.row?.path != new.path { self.isFocused = false }
+                if self.row?.path != new.path { self.dropFocus() }
                 (self.row, self.content, self.facts, self.title, self.page) = (new, answer.content, answer.facts, new.name, nil)
             }
         }

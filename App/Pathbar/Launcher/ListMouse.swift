@@ -16,7 +16,8 @@ struct ListMouse: NSViewRepresentable {
 final class MouseView: NSView, NSDraggingSource {
     weak var model: LauncherModel?
     var moved: ((CGFloat) -> Void)?
-    private var press: (event: NSEvent, row: Int?)?
+    /// The item, not its number: the list may be made again before the button is let go.
+    private var press: (event: NSEvent, id: String)?
 
     override var isFlipped: Bool { true }
     override func isAccessibilityElement() -> Bool { false }
@@ -34,18 +35,20 @@ final class MouseView: NSView, NSDraggingSource {
     override func mouseMoved(with event: NSEvent) { moved?(height(event)) }
     override func mouseEntered(with event: NSEvent) { moved?(height(event)) }
 
-    override func mouseDown(with event: NSEvent) { press = (event, model?.row(at: height(event))) }
+    override func mouseDown(with event: NSEvent) {
+        press = model.flatMap { model in model.row(at: height(event)).map { (event, model.rows[$0].id) } }
+    }
 
     override func mouseUp(with event: NSEvent) {
         guard let press else { return }
         self.press = nil
         // Let go over another row: the person thought better of it.
-        guard let row = press.row, let model, model.row(at: height(event)) == row else { return }
+        guard let model, let row = model.row(at: height(event)), model.rows[row].id == press.id else { return }
         model.click(row, flags: press.event.modifierFlags)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let press, let row = press.row, let model else { return }
+        guard let press, let model, let row = model.rows.firstIndex(where: { $0.id == press.id }) else { return }
         let (from, to) = (press.event.locationInWindow, event.locationInWindow)
         guard hypot(to.x - from.x, to.y - from.y) > 4 else { return }
         self.press = nil

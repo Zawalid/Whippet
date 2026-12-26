@@ -308,7 +308,7 @@ private struct ListView: View {
         let location = NSEvent.mouseLocation
         guard location != pointer.location else { return }
         pointer.location = location
-        if model.renaming == nil, let row = model.row(at: y) { model.highlight(row) }
+        if model.renaming == nil, let row = model.row(at: y) { model.highlight(row, isPointer: true) }
     }
 
     /// Not observed: it changes with every movement and nothing drawn depends on it.

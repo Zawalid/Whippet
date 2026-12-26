@@ -53,6 +53,8 @@ final class LauncherModel {
     /// Marked items, in the order they were marked. They stay while typing and walking to other folders.
     var marks: [LauncherRow] = [] { didSet { markedPaths = Set(marks.map(\.path)) } }
     private(set) var markedPaths: Set<String> = []
+    /// Where a Shift-click starts from: the last row chosen by a click or a key. Pointing at a row does not count.
+    @ObservationIgnored var anchor: String?
     var renaming: Renaming?
     @ObservationIgnored var newName = ""
     var choosing: Choosing?
@@ -79,7 +81,7 @@ final class LauncherModel {
     @ObservationIgnored var left: String?
     @ObservationIgnored private var shown = LauncherList()
     /// The list was to be made again while a name was being written in it.
-    @ObservationIgnored private var isHeldBack = false
+    @ObservationIgnored private(set) var isHeldBack = false
     @ObservationIgnored private var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
@@ -267,7 +269,10 @@ final class LauncherModel {
         lay(out: list)
         // When the highlighted item is gone, the next one takes its place.
         highlighted = old.flatMap { id in rows.firstIndex { $0.id == id } } ?? min(old == nil ? list.initial : highlighted, max(rows.count - 1, 0))
-        if !keepsHighlight || old == nil { revision += 1 }
+        if !keepsHighlight || old == nil {
+            revision += 1
+            anchor = selected?.id
+        }
         isSettled = true
         followHighlight()
         // In the order the keys were pressed. One of them may start another list, and the rest wait for that.
@@ -434,8 +439,10 @@ final class LauncherModel {
         refresh()
     }
 
-    func highlight(_ index: Int) {
-        guard menu == nil, rows.indices.contains(index), index != highlighted else { return }
+    func highlight(_ index: Int, isPointer: Bool = false) {
+        guard menu == nil, rows.indices.contains(index) else { return }
+        if !isPointer { anchor = rows[index].id }
+        guard index != highlighted else { return }
         highlighted = index
         followHighlight()
     }
@@ -457,7 +464,7 @@ final class LauncherModel {
             if large != nil { large = nil } else if !marks.isEmpty { clearMarks() } else { close() }
         case .run: whenSettled { $0.run(isConfirmed: isConfirmed) }
         case .finder: whenSettled { $0.showInFinder($0.targets) }
-        case .mark(let step): whenSettled { $0.mark(step) }
+        case .mark(let step, let isHeld): whenSettled { $0.mark(step, isHeld: isHeld) }
         case .rename: whenSettled { $0.startRenaming($0.targets) }
         case .moveTo: whenSettled { $0.startChoosing($0.targets, isCopy: false) }
         case .undo: return undo()
@@ -553,7 +560,7 @@ final class LauncherModel {
         guard isSettled, rows.indices.contains(index) else { return }
         asksToOpen = false
         if choosing == nil, flags.contains(.command) || flags.contains(.shift) { return markClicked(index, through: flags.contains(.shift)) }
-        highlighted = index
+        (highlighted, anchor) = (index, rows[index].id)
         followHighlight()
         let row = rows[index]
         // A click must not move files at once, except on the folder being looked into.
@@ -754,13 +761,23 @@ final class LauncherModel {
     }
 
     private func toggleLarge(_ row: LauncherRow) {
-        if large != nil { large = nil } else { act(on: row) { $0.large = row.path } }
+        if large != nil { large = nil } else { act(on: row) { $0.enlarge(row) } }
+    }
+
+    /// Quick Look reads the file, which would download one that is only in the cloud.
+    private func enlarge(_ row: LauncherRow) {
+        let (path, asked) = (row.path, session)
+        quickly({ ItemFacts.read(path)?.isCloudOnly == true }) { [weak self] isCloudOnly in
+            guard let self, asked == self.session, self.selected?.path == path else { return }
+            self.large = isCloudOnly ? nil : path
+            if isCloudOnly { self.setNotice(Notice(text: "\(row.name) is only in the cloud. Download it from the preview first.")) }
+        }
     }
 
     // MARK: The preview
 
     func followHighlight() {
-        if large != nil { large = selected?.path }
+        if large != nil, large != selected?.path { if let selected { enlarge(selected) } else { large = nil } }
         if layout.isPreviewShown { preview.follow(selected, among: marks) }
     }
 
@@ -784,6 +801,7 @@ final class LauncherModel {
     // MARK: The action list
 
     private func openMenu(for rows: [LauncherRow]) {
+        if preview.isFocused { stepOut() }
         large = nil
         setNotice(nil)
         let canChange = rows.allSatisfy { !ProtectedPlaces.mustStay($0.path, home: home) }
