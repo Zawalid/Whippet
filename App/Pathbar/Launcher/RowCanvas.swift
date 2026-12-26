@@ -20,6 +20,7 @@ final class RowDrawing: NSView {
     private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
     private static let matchFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
     private static let detailFont = NSFont.systemFont(ofSize: 12)
+    private static let dateFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     private static let (text, dim, accent) = (NSColor(Theme.text), NSColor(Theme.text3), NSColor(Theme.accentText))
     private static let chevron = symbol("chevron.right", 11, .semibold, dim)
     private static let terminal = symbol("terminal", 15, .regular, text)
@@ -64,9 +65,17 @@ final class RowDrawing: NSView {
                 in: NSRect(x: end - size.width, y: (bounds.height - size.height) / 2, width: size.width, height: size.height),
                 from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        x += put(title(row), at: x, room: end - 20 - x) + 12
+        // In one column, whether or not there is an arrow after it.
+        var edge = end - 20
+        if let date = row.date {
+            let label = NSAttributedString(string: DateGroups.label(date), attributes: [.font: Self.dateFont, .foregroundColor: Self.dim])
+            let width = label.size().width.rounded(.up)
+            put(label, at: edge - width, room: width + 1)
+            edge -= width + 12
+        }
+        x += put(title(row), at: x, room: edge - x) + 12
         if !row.detail.isEmpty {
-            put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: end - 20 - x)
+            put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: edge - x)
         }
     }
 

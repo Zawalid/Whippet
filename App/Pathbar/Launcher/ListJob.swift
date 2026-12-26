@@ -26,6 +26,8 @@ struct ListJob: Sendable {
     var hasFullDiskAccess: Bool
     var status: IndexStatus
     var isErased: Bool
+    /// The folder shows what changed last first.
+    var isNewest: Bool
 
     func run() -> Outcome {
         var outcome = Outcome(contents: known)
@@ -52,7 +54,7 @@ struct ListJob: Sendable {
             search(query, &outcome)
         } else if let contents = outcome.contents {
             outcome.list = nav.typedPath.map { builder.typedPath(contents, name: $0.name) }
-                ?? builder.browse(contents, reveal: nav.reveal, searched: index.searches(contents.path) || !isReady)
+                ?? builder.browse(contents, reveal: nav.reveal, searched: index.searches(contents.path) || !isReady, newest: isNewest ? .now : nil)
         }
         if let problem, outcome.list.rows.isEmpty { outcome.list.note = problem }
         return outcome
@@ -63,13 +65,19 @@ struct ListJob: Sendable {
     private func search(_ query: String, _ outcome: inout Outcome) {
         let folder = outcome.contents?.path ?? nav.folder
         let command = nav.allowsCommands ? commands.first { $0.word.caseInsensitiveCompare(query) == .orderedSame } : nil
-        let results = index.search(Query(query), in: folder, contents: outcome.contents, limit: ListBuilder.limit, usage: usage)
+        // `./today` is only a name, as `./warp` is.
+        let typed = nav.asksForFile ? TypedSearch(query) : nil
+        func find(_ words: String, _ filter: SearchFilter?) -> SearchResults {
+            index.search(Query(words), in: folder, contents: outcome.contents, limit: ListBuilder.limit, usage: usage, filter: filter, newestFirst: isNewest)
+        }
+        let results = find(typed?.words ?? query, typed?.filter)
+        let plain = typed?.filter == nil ? nil : find(query, nil)
         // The Templates folder is only read once `new` was typed.
         let asksForFile = nav.asksForFile && NewFile.request(query) != nil
         outcome.list = builder.search(
             query, in: folder, contents: outcome.contents, results: results, command: command,
             searched: folder.map(index.searches) ?? true || !isReady,
-            new: asksForFile ? NewFile.Offer(query, templates: NewFile.templates(in: templatesFolder), chosen: chosen) : nil)
+            new: asksForFile ? NewFile.Offer(query, templates: NewFile.templates(in: templatesFolder), chosen: chosen) : nil, plain: plain, dated: isNewest)
         func say(_ reason: String, _ help: Help) {
             if outcome.list.rows.isEmpty {
                 outcome.help = help

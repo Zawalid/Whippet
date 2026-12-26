@@ -192,6 +192,9 @@ final class Check {
             let window = value == "menubar" ? menuBar?.window ?? launcher.panel : value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
             print("FRAME \(window.windowNumber)")
         case "preview": preview(launcher)
+        case "sections":
+            for case .header(let title, let count) in launcher.model.lines.map(\.content) { print("  SECTION \(title) \(count)") }
+            print("  DATES \(launcher.model.rows.compactMap { row in row.date.map { row.name + " " + DateGroups.label($0) } }) filters \(launcher.model.filterRanges.count)")
         case "state": state(launcher.model, launcher.panel.isVisible)
         case "measure": await measure(launcher)
         case "typing": for _ in 0..<(Int(value) ?? 1) { await typing(launcher) }
@@ -259,7 +262,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "alt-cmd-c": ("c", 8, [.command, .option]),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
         ]

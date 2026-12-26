@@ -59,12 +59,16 @@ private struct HeaderView: View {
             }
             PathField(
                 text: model.nav.text, placeholder: model.nav.folder == nil && !model.nav.isPath ? "Search files and folders" : "",
-                focusToken: model.focusToken, selection: model.selection, edited: model.edited)
+                focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
                 .frame(minWidth: 60, maxWidth: .infinity)
             WhereChip(folder: model.nav.listed, home: model.home)
                 .padding(.leading, 10)
-            HeaderButton(symbol: "sidebar.right", title: "Preview", keys: "⌘Y", isOn: model.layout.isPreviewShown) { model.togglePreview() }
+            HeaderButton(symbol: "clock", title: "Newest first", keys: "⌘D", isOn: model.isNewestFirst) { model.toggleNewest() }
+                .disabled(model.orderedFolder == nil)
+                .opacity(model.orderedFolder == nil ? 0.4 : 1)
                 .padding(.leading, 6)
+            HeaderButton(symbol: "sidebar.right", title: "Preview", keys: "⌘Y", isOn: model.layout.isPreviewShown) { model.togglePreview() }
+                .padding(.leading, 2)
             HeaderButton(symbol: "pin", title: "Keep open", keys: "⌘P", isOn: model.isKept) { model.toggleKept() }
                 .padding(.leading, 2)
         }
@@ -259,7 +263,7 @@ private struct ListView: View {
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .row(let row, let index):
-            RowCanvas(row: row, query: model.nav.query)
+            RowCanvas(row: row, query: model.words)
                 .accessibilityElement()
                 .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(row.detail)")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)

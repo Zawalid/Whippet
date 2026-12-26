@@ -6,6 +6,8 @@ struct PathField: NSViewRepresentable {
     let placeholder: String
     let focusToken: Int
     let selection: NSRange?
+    /// Words that narrow the search, shown in the accent colour.
+    let filters: [NSRange]
     /// Given what was typed, returns what the field should hold.
     let edited: (String) -> String
 
@@ -39,6 +41,7 @@ struct PathField: NSViewRepresentable {
             context.coordinator.token = focusToken
             field.focus(selecting: selection)
         }
+        field.colour(filters)
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
@@ -57,6 +60,7 @@ struct PathField: NSViewRepresentable {
 
 final class FocusField: NSTextField {
     private var pending: NSRange??
+    private var isColoured = false
 
     /// Shows `text`, with typing going on at its end.
     func hold(_ text: String) {
@@ -90,6 +94,20 @@ final class FocusField: NSTextField {
         let became = super.becomeFirstResponder()
         style()
         return became
+    }
+
+    /// Everything is coloured anew, since typing takes on the colour beside it.
+    func colour(_ ranges: [NSRange]) {
+        guard let editor = currentEditor() as? NSTextView, !editor.hasMarkedText(), let storage = editor.textStorage else { return }
+        let all = NSRange(location: 0, length: storage.length)
+        // Most of the time there is nothing to do, and nothing is laid out again.
+        guard !ranges.isEmpty || isColoured else { return }
+        isColoured = !ranges.isEmpty
+        storage.beginEditing()
+        storage.addAttribute(.foregroundColor, value: NSColor(Theme.text), range: all)
+        for range in ranges where NSMaxRange(range) <= storage.length { storage.addAttribute(.foregroundColor, value: NSColor(Theme.accentText), range: range) }
+        storage.endEditing()
+        editor.typingAttributes[.foregroundColor] = NSColor(Theme.text)
     }
 
     private func style() {

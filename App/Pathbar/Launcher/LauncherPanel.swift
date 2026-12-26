@@ -2,7 +2,7 @@ import AppKit
 import PathbarCore
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, up, editPath, actions, settings, copyItem, keepOpen
+    case close, run, finder, enter, up, editPath, actions, settings, copyItem, keepOpen, newest
     /// The pane beside the list, and the large preview over the panel.
     case preview, quickLook
     /// Into the preview, and back.
@@ -257,6 +257,7 @@ final class LauncherPanel: NSPanel {
         case ("c", .command): return hasSelection && !isSelectedOnOpening ? nil : .copyPath(isOther: false)
         case ("c", [.command, .option]): return .copyPath(isOther: true)
         case ("p", .command): return .keepOpen
+        case ("d", .command): return .newest
         case ("c", [.command, .shift]): return .copyItem
         default: break
         }

@@ -134,7 +134,7 @@ public struct ListBuilder: Sendable {
 
     public func search(
         _ query: String, in folder: String?, contents: FolderContents?, results: SearchResults, command: Command?, searched: Bool,
-        new offer: NewFile.Offer? = nil, plain: SearchResults? = nil
+        new offer: NewFile.Offer? = nil, plain: SearchResults? = nil, dated: Bool = false
     ) -> LauncherList {
         var list = LauncherList()
         let made = offer.flatMap { offer in contents.map { newFile(offer, in: $0) } }
@@ -144,7 +144,7 @@ public struct ListBuilder: Sendable {
                 counted: false))
         }
         // Dates are said where they were asked for.
-        let showsDates = plain != nil
+        let showsDates = dated || plain != nil
         var sizes: [String: Int64] = [:]
         if !results.here.isEmpty { for item in contents?.items ?? [] { sizes[item.name] = item.size } }
         for (group, hits) in results.groups {

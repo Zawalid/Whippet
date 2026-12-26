@@ -49,6 +49,13 @@ final class Preferences {
         }
     }
 
+    /// Folders the person chose an order for. True is the last changed first.
+    private var newestFolders: [String: Bool] { didSet { store.set(newestFolders, forKey: "newestFirst") } }
+
+    /// Downloads starts that way: what is wanted there has nearly always just come in.
+    func isNewestFirst(_ folder: String, home: String) -> Bool { newestFolders[folder] ?? (folder == home + "/Downloads") }
+    func setNewestFirst(_ on: Bool, _ folder: String) { newestFolders[folder] = on }
+
     /// The one shown beside Open Pathbar.
     var openShortcut: Shortcut? { shortcuts.first { $0.action == .open }?.keys }
 
@@ -65,6 +72,7 @@ final class Preferences {
         // Before there was a list, these were the two.
         shortcuts = store.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode([SavedShortcut].self, from: $0) }
             ?? ShortcutList.first(open: shortcut("barShortcut"), warp: shortcut("warpShortcut"))
+        newestFolders = store.dictionary(forKey: "newestFirst") as? [String: Bool] ?? [:]
         copiesFromProject = store.bool(forKey: "copiesFromProject")
         let saved = store.data(forKey: "commands").flatMap { try? JSONDecoder().decode([SavedCommand].self, from: $0) }
             ?? CommandList.first(

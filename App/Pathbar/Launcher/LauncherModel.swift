@@ -65,6 +65,7 @@ final class LauncherModel {
     /// The template picked after typing `new`, and the folder it is for.
     @ObservationIgnored private var template: (folder: String?, value: NewFile.Template?)?
     @ObservationIgnored private var goneFromRecent: Set<String> = []
+    @ObservationIgnored private var arrived: [LauncherRow] = []
     @ObservationIgnored private var hasFullDiskAccess = true
     /// Set to true to stop counting a folder's size. Whatever changes the message stops it.
     @ObservationIgnored private var counting: Flag?
@@ -76,6 +77,11 @@ final class LauncherModel {
     @ObservationIgnored var commands: () -> [Command] = { [] }
     /// What Command-C copies: the path from the project, or the whole one.
     @ObservationIgnored var copiesFromProject: () -> Bool = { false }
+    /// Whether a folder shows what changed last first, and changing that.
+    @ObservationIgnored var isNewest: (String) -> Bool = { _ in false }
+    @ObservationIgnored var setNewest: (Bool, String) -> Void = { _, _ in }
+    /// Where new things are put.
+    @ObservationIgnored lazy var arrivalFolders: () -> [String] = { [home] in ["Desktop", "Documents", "Downloads"].map { home + "/" + $0 } }
     /// Where the owner keeps files to start new ones from.
     @ObservationIgnored let templatesFolder: String
     @ObservationIgnored var checksAccess: () -> Bool = { true }
@@ -124,6 +130,7 @@ final class LauncherModel {
         if overFinder { clear() }
         refresh()
         findGone()
+        findArrived()
         return session
     }
 
@@ -175,13 +182,13 @@ final class LauncherModel {
         if nav.listed == nil, nav.query.isEmpty {
             contents = nil
             let recent = usage.value.recent().filter { !goneFromRecent.contains($0.path) }
-            return apply(ListJob.Outcome(list: builder.start(pinned: usage.value.pinned, recent: recent)), keepsHighlight: background)
+            return apply(ListJob.Outcome(list: builder.start(pinned: usage.value.pinned, recent: recent, arrived: arrived)), keepsHighlight: background)
         }
         let folder = nav.listed
         if contents?.folder != folder { contents = nil }
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
-            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased)
+            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased, isNewest: isNewestFirst)
         let current = generation
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
@@ -284,6 +291,30 @@ final class LauncherModel {
         }
     }
 
+    /// What just came in, read each time the panel opens. The last answer is shown until then.
+    private func findArrived() {
+        let folders = arrivalFolders().filter { hasFullDiskAccess || !ProtectedPlaces.asksPermission($0, home: home) }
+        quickly(wait: .seconds(0), { Arrivals.pick(folders.compactMap { try? FolderContents.read($0, downloads: false) }) }) { [weak self] found in
+            guard let self, found != self.arrived else { return }
+            self.arrived = found
+            if self.nav.place == .start, self.nav.text.isEmpty, !self.isAskingFinder { self.refresh(background: true) }
+        }
+    }
+
+    // MARK: Newest first
+
+    /// The folder shown whose order can be chosen.
+    var orderedFolder: String? { nav.isPath ? nil : nav.folder }
+    var isNewestFirst: Bool { orderedFolder.map(isNewest) ?? false }
+
+    func toggleNewest() {
+        guard let folder = orderedFolder else { return }
+        setNewest(!isNewestFirst, folder)
+        setNotice(nil)
+        left = nil
+        refresh()
+    }
+
     // MARK: Typing and moving
 
     /// Returns the text the field should hold, which is not always what was typed.
@@ -311,6 +342,13 @@ final class LauncherModel {
         selection = everything
         refresh()
     }
+
+    /// What was typed, taken apart. A path or `./name` is taken as it is.
+    private var typed: TypedSearch? { nav.asksForFile ? TypedSearch(nav.text) : nil }
+    /// The words that filter, for the field to colour.
+    var filterRanges: [NSRange] { typed?.ranges ?? [] }
+    /// The words that are looked for in names, for the rows to colour.
+    var words: String { typed.flatMap { $0.filter == nil ? nil : $0.words } ?? nav.query }
 
     private var everything: NSRange { NSRange(location: 0, length: (nav.text as NSString).length) }
 
@@ -373,6 +411,7 @@ final class LauncherModel {
         case .actions: whenSettled { model in model.item.map(model.openMenu) }
         case .settings: openSettings()
         case .keepOpen: toggleKept()
+        case .newest: toggleNewest()
         case .quickLook: whenSettled { model in model.item.map(model.toggleLarge) }
         case .preview: togglePreview()
         case .stepIn: whenSettled { $0.stepIn() }
@@ -416,6 +455,7 @@ final class LauncherModel {
         case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
+        case .newest: toggleNewest()
         case .finder: perform(.showInFinder, row)
         case .quickLook: if row.kind == .item, !row.isFolder { perform(.quickLook, row) }
         case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), row)

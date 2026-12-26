@@ -37,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = launcher.model
         model.commands = { [preferences] in preferences.commands }
         model.copiesFromProject = { [preferences] in preferences.copiesFromProject }
+        model.isNewest = { [preferences, home = model.home] in preferences.isNewestFirst($0, home: home) }
+        model.setNewest = { [preferences] in preferences.setNewestFirst($0, $1) }
         model.openSettings = { [weak self] in self?.showSettings() }
         search.changed = { [weak model] in model?.indexChanged() }
         preferences.changed = { [weak self] in self?.preferencesChanged() }
@@ -45,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let check { return check.run(launcher, search, finderMenu.desk, showSettings: { [weak self] in self?.showSettings() }, menuBar: makeStatusItem) }
 
         model.checksAccess = { FullDiskAccess.isGranted }
+        model.arrivalFolders = { [home = model.home] in Self.arrivalFolders(home) }
         statusItem = makeStatusItem()
         hotKeys = HotKeys { [weak self] in self?.pressed($0) }
         preferences.shortcutsChanged = { [weak self] in self?.updateHotKeys() }
@@ -65,6 +68,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()
         return false
+    }
+
+    /// Where new things land, and where macOS saves screenshots.
+    private static func arrivalFolders(_ home: String) -> [String] {
+        var folders = ["Desktop", "Documents", "Downloads"].map { home + "/" + $0 }
+        if let saved = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String {
+            let path = PathInput.absolute(saved, folder: nil, home: home) ?? saved
+            // A drive that is not connected may take long to answer.
+            if !path.hasPrefix("/Volumes/"), !folders.contains(path) { folders.append(path) }
+        }
+        return folders
     }
 
     private func updateHotKeys() {
