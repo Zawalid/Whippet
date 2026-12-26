@@ -82,13 +82,20 @@ final class LauncherModel {
     @ObservationIgnored var close: () -> Void = {}
     @ObservationIgnored var reopen: () -> Void = {}
     @ObservationIgnored var openSettings: () -> Void = {}
-    /// Shows a file, or hides the preview.
-    @ObservationIgnored var showPreview: (String?) -> Void = { _ in }
+    /// Shows an item large, or nothing.
+    @ObservationIgnored var showLarge: (String?) -> Void = { _ in }
+    @ObservationIgnored var focusField: () -> Void = {}
+    @ObservationIgnored var focusPreview: () -> Void = {}
     /// What reaches outside this app. Replaced in checks.
     @ObservationIgnored var outside = Outside()
 
-    init(home: String, search: SearchService, usage: UsageStore, templatesFolder: String) {
-        (self.home, self.search, self.usage, self.templatesFolder) = (home, search, usage, templatesFolder)
+    @ObservationIgnored let layout: PanelLayout
+    /// What is shown beside the list.
+    let preview: PreviewModel
+
+    init(home: String, search: SearchService, usage: UsageStore, templatesFolder: String, layout: PanelLayout) {
+        (self.home, self.search, self.usage, self.templatesFolder, self.layout) = (home, search, usage, templatesFolder, layout)
+        preview = PreviewModel(home: home)
         nav = Navigator(home: home)
     }
 
@@ -107,8 +114,9 @@ final class LauncherModel {
         isReopening = true
         (contents, menu, finder, waiting) = (nil, nil, nil, [])
         setNotice(nil)
-        preview = nil
+        large = nil
         hasFullDiskAccess = checksAccess()
+        preview.hasAccess = hasFullDiskAccess
         focusToken += 1
         // Typing replaces what was typed last time.
         selection = nav.text.isEmpty ? nil : everything
@@ -125,8 +133,9 @@ final class LauncherModel {
         waiting = []
         isAskingFinder = false
         menu = nil
-        preview = nil
+        large = nil
         isKept = false
+        preview.clear()
         setNotice(nil)
     }
 
@@ -208,7 +217,7 @@ final class LauncherModel {
         highlighted = old.flatMap { id in rows.firstIndex { $0.id == id } } ?? min(old == nil ? list.initial : highlighted, max(rows.count - 1, 0))
         if !keepsHighlight || old == nil { revision += 1 }
         isSettled = true
-        if preview != nil { preview = selected?.path }
+        followHighlight()
         // In the order the keys were pressed. One of them may start another list, and the rest wait for that.
         while isSettled, !waiting.isEmpty { waiting.removeFirst()(self) }
     }
@@ -332,7 +341,7 @@ final class LauncherModel {
     func highlight(_ index: Int) {
         guard menu == nil, rows.indices.contains(index), index != highlighted else { return }
         highlighted = index
-        if preview != nil { preview = rows[index].path }
+        followHighlight()
     }
 
     // MARK: Keys
@@ -345,7 +354,7 @@ final class LauncherModel {
         }
         switch key {
         case .close:
-            if preview != nil { preview = nil } else { close() }
+            if large != nil { large = nil } else { close() }
         case .run: whenSettled { $0.run() }
         case .finder: whenSettled { model in model.item.map(model.showInFinder) }
         case .enter: whenSettled { $0.enterHighlighted() }
@@ -364,11 +373,26 @@ final class LauncherModel {
         case .actions: whenSettled { model in model.item.map(model.openMenu) }
         case .settings: openSettings()
         case .keepOpen: toggleKept()
-        case .quickLook: whenSettled { model in model.item.map(model.togglePreview) }
+        case .quickLook: whenSettled { model in model.item.map(model.toggleLarge) }
+        case .preview: togglePreview()
+        case .stepIn: whenSettled { $0.stepIn() }
+        case .stepOut: stepOut()
+        case .scroll(let step): return scroll { $0.scroll(by: CGFloat(step) * 40) }
+        case .page(let step): return scroll { $0.page(step) }
         case .copyPath(let isOther): whenSettled { model in model.item.map { model.copy(model.form(isOther: isOther), $0) } }
         case .copyItem: whenSettled { model in model.item.map(model.copyItem) }
-        case .text, .other: return false
+        case .text:
+            // Typing goes on in the field, wherever the keyboard is.
+            if preview.isFocused { stepOut() }
+            return false
+        case .other: return false
         }
+        return true
+    }
+
+    private func scroll(_ work: (any PreviewScroller) -> Void) -> Bool {
+        guard preview.canStepIn, let scroller = preview.scroller else { return false }
+        work(scroller)
         return true
     }
 
@@ -388,7 +412,8 @@ final class LauncherModel {
         case .erase: if menu?.erase() == false { closeMenu() }
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
-        case .enter, .up, .editPath, .selectAll, .other: break
+        case .preview: togglePreview()
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .finder: perform(.showInFinder, row)
@@ -414,6 +439,7 @@ final class LauncherModel {
         if menu != nil { return menu = nil }
         guard rows.indices.contains(index) else { return }
         highlighted = index
+        followHighlight()
         if command, let row = item { showInFinder(row) } else { run() }
     }
 
@@ -591,18 +617,43 @@ final class LauncherModel {
 
     // MARK: Quick Look
 
-    private(set) var preview: String? {
-        didSet { if preview != oldValue { showPreview(preview) } }
+    /// The item shown large over the panel.
+    private(set) var large: String? {
+        didSet { if large != oldValue { showLarge(large) } }
     }
 
-    private func togglePreview(_ row: LauncherRow) {
-        if preview != nil { preview = nil } else { act(on: row) { $0.preview = row.path } }
+    private func toggleLarge(_ row: LauncherRow) {
+        if large != nil { large = nil } else { act(on: row) { $0.large = row.path } }
+    }
+
+    // MARK: The preview
+
+    private func followHighlight() {
+        if large != nil { large = selected?.path }
+        if layout.isPreviewShown { preview.follow(selected) }
+    }
+
+    func togglePreview() {
+        if preview.isFocused { stepOut() }
+        layout.isPreviewShown.toggle()
+        if layout.isPreviewShown { preview.follow(selected) } else { preview.clear() }
+    }
+
+    /// A folder is gone into; anything that can be read takes the keyboard.
+    private func stepIn() {
+        if let row = selected, row.kind == .item, row.isFolder { return enter(row) }
+        if layout.isPreviewShown, preview.canStepIn, preview.row?.path == selected?.path { focusPreview() }
+    }
+
+    private func stepOut() {
+        preview.isFocused = false
+        focusField()
     }
 
     // MARK: The action list
 
     private func openMenu(for row: LauncherRow) {
-        preview = nil
+        large = nil
         setNotice(nil)
         menu = ActionMenu(row: row, actions: ItemAction.available(
             for: row, commands: commands(), isPinned: usage.value.isPinned(row.path),
@@ -648,7 +699,7 @@ final class LauncherModel {
         case .open: openFile(row, with: nil)
         case .openInFinder, .showInFinder: showInFinder(row)
         case .run(let command): run(command, row)
-        case .quickLook: togglePreview(row)
+        case .quickLook: toggleLarge(row)
         case .folderSize: countSize(row)
         case .copyPath(let form): copy(form, row)
         case .copyItem: copyItem(row)

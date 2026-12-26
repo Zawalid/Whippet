@@ -191,6 +191,7 @@ final class Check {
         case "frame":
             let window = value == "menubar" ? menuBar?.window ?? launcher.panel : value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
             print("FRAME \(window.windowNumber)")
+        case "preview": preview(launcher)
         case "state": state(launcher.model, launcher.panel.isVisible)
         case "measure": await measure(launcher)
         case "typing": for _ in 0..<(Int(value) ?? 1) { await typing(launcher) }
@@ -203,6 +204,22 @@ final class Check {
     private let isOurs: @Sendable (String) -> Bool = { $0.hasPrefix("/private/tmp/pathbar-check-home.") }
 
     private func say(_ step: String, _ time: Double) { print(String(format: "%@  %.1f ms", step, time)) }
+
+    private func preview(_ launcher: LauncherController) {
+        let model = launcher.model.preview
+        let shown = switch model.content {
+        case .nothing: "nothing"
+        case .icon: "icon"
+        case .text(let text, let starts, let wraps): "text \(text.length) letters \(starts.count) lines \(wraps ? "wrapped" : "code")"
+        case .picture(let image): "picture \(image.width)x\(image.height)"
+        case .pdf(let document): "pdf \(document.pageCount)"
+        case .folder(let items, let more): "folder \(items.prefix(5).map(\.name)) more \(max(more, 0))"
+        case .quickLook: "quick look"
+        case .cloud: "cloud"
+        }
+        let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
+        print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.facts)\"\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
+    }
 
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
         let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
@@ -242,7 +259,8 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "alt-cmd-c": ("c", 8, [.command, .option]),
+            "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
         ]
         if let key = keys[name] { press(key.0, key.1, key.2, launcher) } else { print("? key \(name)") }

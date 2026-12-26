@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         search = SearchService(rules: IndexRules(home: home, skipped: Set(preferences.skipped), cloud: check == nil, protected: access), folder: folder)
         usage = UsageStore(home: home, folder: folder)
         templates = folder.appending(path: "Templates").path(percentEncoded: false)
-        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates), usage: usage, layout: layout)
+        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates, layout: layout), usage: usage)
         finderMenu = FinderMenuService(launcher: launcher, templatesFolder: templates)
         super.init()
     }

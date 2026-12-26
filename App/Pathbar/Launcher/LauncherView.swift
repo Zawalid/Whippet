@@ -5,16 +5,28 @@ import SwiftUI
 /// `LauncherModel` decides everything.
 struct LauncherView: View {
     let model: LauncherModel
-    let layout: PanelLayout
+    private var layout: PanelLayout { model.layout }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 HeaderView(model: model)
-                if let note = model.emptyNote {
-                    EmptyNote(text: note, help: model.help, openSettings: model.openSettings)
-                } else {
-                    ListView(model: model, visible: layout.size.height - LauncherPanel.stripHeight - Theme.footerInset)
+                HStack(spacing: 0) {
+                    Group {
+                        if let note = model.emptyNote {
+                            EmptyNote(text: note, help: model.help, openSettings: model.openSettings)
+                        } else {
+                            ListView(model: model, visible: layout.size.height - LauncherPanel.stripHeight - Theme.footerInset)
+                        }
+                    }
+                    .frame(width: layout.list)
+                    if layout.isPreviewShown {
+                        PreviewView(model: model.preview)
+                            .padding(.top, 4)
+                            .padding(.bottom, Theme.footerInset + 6)
+                            .padding(.trailing, 14)
+                            .overlay(alignment: .leading) { ListDivider(layout: layout) }
+                    }
                 }
             }
             FooterView(model: model)
@@ -51,8 +63,10 @@ private struct HeaderView: View {
                 .frame(minWidth: 60, maxWidth: .infinity)
             WhereChip(folder: model.nav.listed, home: model.home)
                 .padding(.leading, 10)
-            HeaderButton(symbol: "pin", title: "Keep open", keys: "⌘P", isOn: model.isKept) { model.toggleKept() }
+            HeaderButton(symbol: "sidebar.right", title: "Preview", keys: "⌘Y", isOn: model.layout.isPreviewShown) { model.togglePreview() }
                 .padding(.leading, 6)
+            HeaderButton(symbol: "pin", title: "Keep open", keys: "⌘P", isOn: model.isKept) { model.toggleKept() }
+                .padding(.leading, 2)
         }
         .font(.system(size: 18))
         .padding(.leading, 22)
@@ -85,6 +99,27 @@ private struct PathPrefix: View {
     }
 }
 
+/// The line between the list and the preview, which can be dragged.
+private struct ListDivider: View {
+    let layout: PanelLayout
+    @State private var isHovered = false
+
+    var body: some View {
+        Capsule().fill(Theme.text3).frame(width: 3, height: 36)
+            .opacity(isHovered ? 0.8 : 0)
+            .frame(width: 10)
+            .frame(maxHeight: .infinity)
+            .padding(.bottom, Theme.footerInset)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .pointerStyle(.columnResize)
+            // From the panel's edge, since this line moves along.
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { layout.wantedList = PanelPlacement.listWidth($0.location.x, in: layout.size.width) })
+            .offset(x: -7)
+            .accessibilityHidden(true)
+    }
+}
+
 /// A small round button in the strip, mint while it is on.
 private struct HeaderButton: View {
     let symbol: String
@@ -96,7 +131,8 @@ private struct HeaderButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isOn ? symbol + ".fill" : symbol)
+            Image(systemName: symbol)
+                .symbolVariant(isOn ? .fill : .none)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(isOn ? Theme.accentText : Theme.text3)
                 .frame(width: 26, height: 26)

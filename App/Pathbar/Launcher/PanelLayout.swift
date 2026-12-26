@@ -6,7 +6,7 @@ import PathbarCore
 @Observable
 final class PanelLayout {
     /// The panel's size now.
-    var size = PanelPlacement.normal(preview: false)
+    var size = PanelPlacement.normal(preview: true)
     /// As the person dragged it; `list` is how wide it really is.
     var wantedList: CGFloat { didSet { store.set(Double(wantedList), forKey: "listWidth") } }
     var isPreviewShown: Bool {
@@ -34,7 +34,7 @@ final class PanelLayout {
     init(store: UserDefaults) {
         self.store = store
         wantedList = (store.object(forKey: "listWidth") as? Double).map { CGFloat($0) } ?? Self.normalList
-        isPreviewShown = store.object(forKey: "preview") as? Bool ?? false
+        isPreviewShown = store.object(forKey: "preview") as? Bool ?? true
         mode = store.string(forKey: "panelPlace").flatMap(PanelPlacement.Mode.init) ?? .remember
         anchors = store.data(forKey: "panelPlaces").flatMap { try? JSONDecoder().decode([String: PanelPlacement.Anchor].self, from: $0) } ?? [:]
     }

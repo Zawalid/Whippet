@@ -10,7 +10,11 @@ struct FooterView: View {
             SettingsButton(model: model)
             if let notice = model.notice { NoticeView(notice: notice) }
             Spacer(minLength: 0)
-            if let row = model.selected { KeysView(row: row, model: model).equatable().fixedSize() }
+            if model.preview.isFocused {
+                ReadingKeysView(model: model).fixedSize()
+            } else if let row = model.selected {
+                KeysView(row: row, model: model).equatable().fixedSize()
+            }
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
@@ -28,6 +32,22 @@ private struct SettingsButton: View {
         .buttonStyle(RoundGlassButtonStyle())
         .help("Settings (⌘,)")
         .accessibilityLabel("Settings")
+    }
+}
+
+/// While the preview has the keyboard.
+private struct ReadingKeysView: View {
+    let model: LauncherModel
+
+    var body: some View {
+        HStack(spacing: 4) {
+            KeyHint(title: "Scroll", keys: ["↑", "↓"]) { _ = model.handle(.scroll(1)) }
+            Theme.divider.frame(width: 1, height: 18)
+            KeyHint(title: "Next page", keys: ["Space"]) { _ = model.handle(.page(1)) }
+            Theme.divider.frame(width: 1, height: 18)
+            KeyHint(title: "Back to the list", keys: ["←"], isMain: true) { _ = model.handle(.stepOut) }
+        }
+        .modifier(KeysPill())
     }
 }
 
@@ -65,12 +85,7 @@ private struct KeysView: View, Equatable {
                 hint("Actions", ["⌘", "K"], .actions)
             }
         }
-        .font(.system(size: 12.5))
-        .padding(.horizontal, 6)
-        .frame(height: Theme.footerHeight)
-        .background(Theme.floatFill, in: Capsule())
-        .glassSurface(in: Capsule(), tinted: false)
-        .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
+        .modifier(KeysPill())
     }
 
     private var divider: some View {
@@ -78,13 +93,37 @@ private struct KeysView: View, Equatable {
     }
 
     private func hint(_ title: String, _ keys: [String], _ key: LauncherKey, isMain: Bool = false) -> some View {
-        Button { _ = model.handle(key) } label: {
+        KeyHint(title: title, keys: keys, isMain: isMain) { _ = model.handle(key) }
+    }
+}
+
+/// What a key does, which a click does too.
+private struct KeyHint: View {
+    let title: String
+    let keys: [String]
+    var isMain = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 4) {
                 Text(title).foregroundStyle(isMain ? Theme.text : Theme.text2).padding(.trailing, 2)
                 ForEach(keys, id: \.self) { KeyCap(text: $0, small: true) }
             }
         }
         .buttonStyle(CapsuleButtonStyle())
+    }
+}
+
+private struct KeysPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 12.5))
+            .padding(.horizontal, 6)
+            .frame(height: Theme.footerHeight)
+            .background(Theme.floatFill, in: Capsule())
+            .glassSurface(in: Capsule(), tinted: false)
+            .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
     }
 }
 

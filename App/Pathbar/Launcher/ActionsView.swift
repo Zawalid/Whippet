@@ -88,7 +88,7 @@ struct ActionsView: View {
         return switch action {
         case .goIn, .open: ["↩"]
         case .openInFinder, .showInFinder: ["⌘", "↩"]
-        case .quickLook: ["⌘", "Y"]
+        case .quickLook: ["⇧", "⌘", "Y"]
         case .copyPath(let form) where form == model.form(isOther: false): ["⌘", "C"]
         case .copyPath(let form) where form == model.form(isOther: true): ["⌥", "⌘", "C"]
         case .copyItem: ["⇧", "⌘", "C"]

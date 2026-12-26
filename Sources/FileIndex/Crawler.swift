@@ -34,7 +34,7 @@ struct Listing: Sendable {
 
 /// Whether reading may bring in cloud items that are not on this Mac yet. The rule belongs to the thread, and queues
 /// change threads, so it is set around each piece of work and put back after it.
-func withDownloads<T>(allowed: Bool, _ work: () throws -> T) rethrows -> T {
+public func withDownloads<T>(allowed: Bool, _ work: () throws -> T) rethrows -> T {
     let before = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
     let wanted = allowed ? IOPOL_MATERIALIZE_DATALESS_FILES_ON : IOPOL_MATERIALIZE_DATALESS_FILES_OFF
     setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, wanted)

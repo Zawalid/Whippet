@@ -1,0 +1,214 @@
+import AppKit
+import PDFKit
+import Quartz
+import SwiftUI
+
+/// A preview that can be scrolled with the keyboard.
+@MainActor
+protocol PreviewScroller: AnyObject {
+    /// What takes Command-A and Command-C.
+    var responder: NSView { get }
+    var scrolled: NSScrollView? { get }
+}
+
+extension PreviewScroller {
+    func scroll(by points: CGFloat) {
+        guard let scrolled, let document = scrolled.documentView else { return }
+        let clip = scrolled.contentView
+        var place = clip.bounds.origin
+        place.y += document.isFlipped ? points : -points
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: place, size: clip.bounds.size)).origin)
+        scrolled.reflectScrolledClipView(clip)
+    }
+
+    /// Leaves a little of what was there, to read on from.
+    func page(_ step: Int) { scroll(by: CGFloat(step) * max((scrolled?.contentView.bounds.height ?? 0) - 40, 40)) }
+}
+
+/// Text or code, to read and to copy from, with the number of each line beside it.
+struct TextPreview: NSViewRepresentable {
+    let text: NSAttributedString
+    let lineStarts: [Int]
+    let wraps: Bool
+    let model: PreviewModel
+
+    nonisolated static func attributes(isCode: Bool) -> [NSAttributedString.Key: Any] {
+        let style = NSMutableParagraphStyle()
+        style.lineHeightMultiple = 1.25
+        style.defaultTabInterval = 28
+        style.tabStops = []
+        return [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor(Theme.text), .paragraphStyle: style]
+    }
+
+    func makeNSView(context: Context) -> CodeView { CodeView() }
+
+    func updateNSView(_ view: CodeView, context: Context) {
+        view.show(text, lineStarts, wraps: wraps)
+        model.scroller = view
+    }
+
+    static func dismantleNSView(_ view: CodeView, coordinator: ()) { view.empty() }
+}
+
+final class CodeView: NSScrollView, PreviewScroller {
+    private let text: NSTextView
+    private let numbers: LineNumbers
+    private var shown: NSAttributedString?
+
+    var responder: NSView { text }
+    var scrolled: NSScrollView? { self }
+
+    init() {
+        // The older layout, which can lay out only the part in view and says where each line is.
+        let (storage, layout) = (NSTextStorage(), NSLayoutManager())
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        layout.allowsNonContiguousLayout = true
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        text = NSTextView(frame: .zero, textContainer: container)
+        numbers = LineNumbers(text)
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasVerticalScroller = true
+        hasHorizontalScroller = true
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        text.isEditable = false
+        text.isSelectable = true
+        text.drawsBackground = false
+        text.textContainerInset = NSSize(width: 6, height: 12)
+        text.isVerticallyResizable = true
+        text.minSize = .zero
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        text.selectedTextAttributes = [.backgroundColor: NSColor(Theme.accentSoft)]
+        text.setAccessibilityLabel("Preview")
+        documentView = text
+        verticalRulerView = numbers
+        hasVerticalRuler = true
+        rulersVisible = true
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.boundsDidChangeNotification, object: contentView)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func moved() { numbers.needsDisplay = true }
+
+    func show(_ new: NSAttributedString, _ starts: [Int], wraps: Bool) {
+        guard new !== shown else { return }
+        shown = new
+        // Long lines of code go on to the right, where the eye expects them; other text is read as it wraps.
+        text.isHorizontallyResizable = !wraps
+        text.autoresizingMask = wraps ? [.width] : []
+        text.textContainer?.widthTracksTextView = wraps
+        if wraps {
+            text.setFrameSize(NSSize(width: contentSize.width, height: contentSize.height))
+        } else {
+            text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        }
+        text.textStorage?.setAttributedString(new)
+        numbers.starts = starts
+        text.setSelectedRange(NSRange(location: 0, length: 0))
+        contentView.scroll(to: .zero)
+        reflectScrolledClipView(contentView)
+        numbers.needsDisplay = true
+    }
+
+    /// Two megabytes of laid out text are given back at once, not when the view happens to go away.
+    func empty() {
+        shown = nil
+        text.textStorage?.setAttributedString(NSAttributedString())
+    }
+}
+
+private final class LineNumbers: NSRulerView {
+    private let text: NSTextView
+    var starts: [Int] = [] { didSet { ruleThickness = CGFloat(max(String(starts.count).count, 2)) * 7.3 + 22 } }
+
+    private static let attributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor(Theme.text3),
+    ]
+
+    init(_ text: NSTextView) {
+        self.text = text
+        super.init(scrollView: nil, orientation: .verticalRuler)
+        clientView = text
+        clipsToBounds = true
+    }
+
+    @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
+
+    override var isOpaque: Bool { false }
+    override func draw(_ dirty: NSRect) { drawHashMarksAndLabels(in: dirty) }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        guard let layout = text.layoutManager, let container = text.textContainer, !starts.isEmpty else { return }
+        let visible = text.visibleRect
+        let glyphs = layout.glyphRange(forBoundingRect: visible, in: container)
+        let letters = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var (low, high) = (0, starts.count)
+        while low < high {
+            let middle = (low + high) / 2
+            if starts[middle] <= letters.location { low = middle + 1 } else { high = middle }
+        }
+        let length = text.textStorage?.length ?? 0
+        for index in max(low - 1, 0)..<starts.count {
+            let start = starts[index]
+            if start > NSMaxRange(letters) || start >= length { break }
+            let line = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: start), effectiveRange: nil)
+            let label = NSAttributedString(string: String(index + 1), attributes: Self.attributes)
+            let size = label.size()
+            let y = convert(NSPoint(x: 0, y: line.maxY + text.textContainerOrigin.y), from: text).y - size.height - 2
+            label.draw(at: NSPoint(x: ruleThickness - size.width - 8, y: y))
+        }
+    }
+}
+
+struct PDFPreview: NSViewRepresentable {
+    let document: PDFDocument
+    let model: PreviewModel
+
+    func makeNSView(context: Context) -> PDFPages {
+        let view = PDFPages()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.backgroundColor = .clear
+        view.pageShadowsEnabled = false
+        view.setAccessibilityLabel("Preview")
+        return view
+    }
+
+    func updateNSView(_ view: PDFPages, context: Context) {
+        if view.document !== document {
+            view.document = document
+            view.goToFirstPage(nil)
+        }
+        model.scroller = view
+    }
+
+    static func dismantleNSView(_ view: PDFPages, coordinator: ()) { view.document = nil }
+}
+
+final class PDFPages: PDFView, PreviewScroller {
+    var responder: NSView { self }
+    var scrolled: NSScrollView? { documentView?.enclosingScrollView }
+}
+
+/// Films, sound, Office files and fonts.
+struct QuickLookPreview: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> NSView {
+        guard let view = QLPreviewView(frame: .zero, style: .compact) else { return NSView() }
+        view.autostarts = false
+        view.shouldCloseWithWindow = false
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let view = view as? QLPreviewView, (view.previewItem as? NSURL) as URL? != url else { return }
+        view.previewItem = url as NSURL
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: ()) { (view as? QLPreviewView)?.close() }
+}

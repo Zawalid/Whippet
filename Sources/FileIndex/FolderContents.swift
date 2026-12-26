@@ -34,9 +34,9 @@ public struct FolderContents: Sendable {
         self.items = Self.sorted(items)
     }
 
-    /// The person asked for this folder, so one kept in the cloud is fetched.
-    public static func read(_ path: String) throws(Failure) -> FolderContents {
-        let result: Result<FolderContents, Failure> = withDownloads(allowed: true) {
+    /// A folder the person asked for is fetched when it is only in the cloud.
+    public static func read(_ path: String, downloads: Bool = true) throws(Failure) -> FolderContents {
+        let result: Result<FolderContents, Failure> = withDownloads(allowed: downloads) {
             do throws(Failure) { return .success(try list(path)) } catch { return .failure(error) }
         }
         return try result.get()

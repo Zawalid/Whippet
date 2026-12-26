@@ -1,4 +1,5 @@
 import AppKit
+import PathbarCore
 import SwiftUI
 
 /// Colours and sizes, taken from Apropos so the two apps read as one family: green-tinted glass, neutral selection and
@@ -41,6 +42,21 @@ enum Theme {
     static let accentSoft = adaptive(light: rgba(10, 107, 80, 0.13), dark: rgba(140, 242, 204, 0.16))
 
     static let cautionText = adaptive(light: rgba(160, 74, 8, 1), dark: NSColor.systemOrange)
+
+    // MARK: Code
+
+    private static let codeWord = adaptive(light: rgba(168, 25, 90, 1), dark: rgba(255, 143, 182, 1))
+    private static let codeNumber = adaptive(light: rgba(19, 97, 160, 1), dark: rgba(143, 208, 255, 1))
+    private static let codeString = adaptive(light: rgba(154, 77, 0, 1), dark: rgba(255, 197, 138, 1))
+
+    static func code(_ kind: CodeColors.Kind) -> NSColor {
+        switch kind {
+        case .comment: NSColor(text3)
+        case .string: NSColor(codeString)
+        case .number: NSColor(codeNumber)
+        case .keyword: NSColor(codeWord)
+        }
+    }
 
     // MARK: Surfaces
 

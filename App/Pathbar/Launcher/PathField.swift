@@ -73,6 +73,7 @@ final class FocusField: NSTextField {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        (window as? LauncherPanel)?.field = self
         takeFocus()
     }
 

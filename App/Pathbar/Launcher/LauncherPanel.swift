@@ -2,7 +2,13 @@ import AppKit
 import PathbarCore
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, up, editPath, actions, settings, quickLook, copyItem, keepOpen
+    case close, run, finder, enter, up, editPath, actions, settings, copyItem, keepOpen
+    /// The pane beside the list, and the large preview over the panel.
+    case preview, quickLook
+    /// Into the preview, and back.
+    case stepIn, stepOut
+    /// In the preview: lines, and pages.
+    case scroll(Int), page(Int)
     /// The form chosen in settings, or the other one.
     case copyPath(isOther: Bool)
     case erase(isHeld: Bool)
@@ -19,7 +25,7 @@ extension LauncherKey {
     /// Moving and typing may repeat while a key is held; what acts on an item may not.
     var isChoice: Bool {
         switch self {
-        case .move, .erase, .up, .other: false
+        case .move, .erase, .up, .other, .scroll, .page: false
         // A slash goes into the highlighted folder.
         case .text(let text): text == "/"
         default: true
@@ -43,6 +49,11 @@ final class LauncherPanel: NSPanel {
     var dragAdjust: ((NSRect) -> NSRect)?
     var dragEnded: ((NSRect) -> Void)?
     var stripDoubleClicked: (() -> Void)?
+    /// The keyboard is in the preview.
+    var isInPreview: (() -> Bool)?
+    /// The person clicked in the preview, or back in the field.
+    var focusMoved: ((_ isInField: Bool) -> Void)?
+    weak var field: FocusField?
     private var press: (mouse: NSPoint, origin: NSPoint, isBare: Bool)?
     private var isDragging = false
 
@@ -72,12 +83,28 @@ final class LauncherPanel: NSPanel {
         if drag(event) { return }
         if event.type == .keyDown {
             if use(event) { return }
-            if let editor = firstResponder as? NSTextView, !editor.hasMarkedText(), let field = editor.delegate as AnyObject? as? FocusField, let text {
+            if let editor = firstResponder as? NSTextView, !editor.hasMarkedText(), let field = Self.field(of: editor), let text {
                 field.hold(text())
             }
         }
         super.sendEvent(event)
     }
+
+    // MARK: Focus
+
+    /// Back to typing, with the cursor at the end.
+    func focusField() {
+        guard let field, makeFirstResponder(field) else { return }
+        if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0) }
+    }
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let isDone = super.makeFirstResponder(responder)
+        if isDone, let responder, responder !== self { focusMoved?(responder is FocusField || Self.field(of: responder) != nil) }
+        return isDone
+    }
+
+    private static func field(of responder: NSResponder?) -> FocusField? { (responder as? NSTextView)?.delegate as AnyObject? as? FocusField }
 
     // MARK: Dragging
 
@@ -135,7 +162,7 @@ final class LauncherPanel: NSPanel {
         var view = content.hitTest(point)
         while let current = view {
             if current is PanelEdges { return .elsewhere }
-            if let field = current as? FocusField ?? (current as? NSTextView)?.delegate as AnyObject? as? FocusField {
+            if let field = current as? FocusField ?? Self.field(of: current) {
                 // The field takes all the room there is. Beside its text it is only space.
                 let end = field.attributedStringValue.size().width + 14
                 return field.convert(point, from: nil).x > end ? .bare : .elsewhere
@@ -153,6 +180,7 @@ final class LauncherPanel: NSPanel {
         let action: Selector? = switch (Self.letter(event), flags) {
         case ("x", .command): #selector(NSText.cut(_:))
         case ("c", .command): #selector(NSText.copy(_:))
+        case ("a", .command): #selector(NSText.selectAll(_:))
         case ("v", .command): #selector(NSText.paste(_:))
         case ("z", .command): Selector(("undo:"))
         case ("z", [.command, .shift]): Selector(("redo:"))
@@ -182,9 +210,29 @@ final class LauncherPanel: NSPanel {
         (event.characters(byApplyingModifiers: .command) ?? event.charactersIgnoringModifiers ?? "").lowercased()
     }
 
+    /// Keys that mean something else while the preview has the keyboard.
+    private static func keyInPreview(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> LauncherKey? {
+        switch (code, flags) {
+        case (53, []), (123, []): .stepOut
+        case (125, []): .scroll(1)
+        case (126, []): .scroll(-1)
+        case (49, []), (121, []): .page(1)
+        case (49, .shift), (116, []): .page(-1)
+        default: nil
+        }
+    }
+
+    /// Right at the end of the text, where it would do nothing.
+    private var isAtEnd: Bool {
+        guard let editor = firstResponder as? NSTextView, Self.field(of: editor) != nil else { return false }
+        return editor.selectedRange() == NSRange(location: (editor.string as NSString).length, length: 0)
+    }
+
     private func key(for event: NSEvent) -> LauncherKey? {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if isInPreview?() == true, let key = Self.keyInPreview(event.keyCode, flags) { return key }
         switch (event.keyCode, flags) {
+        case (124, []) where isAtEnd: return .stepIn
         case (53, []): return .close
         case (36, []), (76, []): return .run
         case (36, .command), (76, .command): return .finder
@@ -199,11 +247,13 @@ final class LauncherPanel: NSPanel {
         }
         switch (Self.letter(event), flags) {
         case ("l", .command): return .editPath
-        case ("a", .command), ("a", .control): return .selectAll(again: isAllSelected)
+        case ("a", .command) where isInPreview?() != true, ("a", .control): return .selectAll(again: isAllSelected)
         case ("k", .command): return .actions
         case (",", .command): return .settings
-        case ("y", .command): return .quickLook
+        case ("y", .command): return .preview
+        case ("y", [.command, .shift]): return .quickLook
         // With text selected, Command-C copies that text.
+        case ("c", .command) where isInPreview?() == true && hasPreviewSelection: return nil
         case ("c", .command): return hasSelection && !isSelectedOnOpening ? nil : .copyPath(isOther: false)
         case ("c", [.command, .option]): return .copyPath(isOther: true)
         case ("p", .command): return .keepOpen
@@ -215,6 +265,8 @@ final class LauncherPanel: NSPanel {
         else { return nil }
         return .text(text)
     }
+
+    private var hasPreviewSelection: Bool { (firstResponder as? PDFPages)?.currentSelection != nil || hasSelection }
 
     private var isAllSelected: Bool {
         guard let editor = firstResponder as? NSTextView else { return false }

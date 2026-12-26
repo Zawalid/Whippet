@@ -10,13 +10,13 @@ final class LauncherController: NSObject, NSWindowDelegate {
     /// Off in checks, where another program takes the picture.
     var closesOnFocusLoss = true
     private let usage: UsageStore
-    private let preview = PreviewPanel()
-    private let layout: PanelLayout
+    private let large = PreviewPanel()
+    private var layout: PanelLayout { model.layout }
     private let guides = SnapGuides()
     private var wasSnapped = false
 
-    init(model: LauncherModel, usage: UsageStore, layout: PanelLayout) {
-        (self.model, self.usage, self.layout) = (model, usage, layout)
+    init(model: LauncherModel, usage: UsageStore) {
+        (self.model, self.usage) = (model, usage)
         super.init()
         panel.delegate = self
         panel.contentView = content()
@@ -28,9 +28,18 @@ final class LauncherController: NSObject, NSWindowDelegate {
         model.close = { [weak self] in self?.close() }
         model.reopen = { [weak self] in self?.show() }
         layout.changed = { [weak self] in self?.follow() }
-        model.showPreview = { [weak self] path in
+        model.showLarge = { [weak self] path in
             guard let self else { return }
-            preview.show(path, over: panel)
+            large.show(path, over: panel)
+        }
+        panel.isInPreview = { [weak model] in model?.preview.isFocused == true }
+        panel.focusMoved = { [weak model] isInField in
+            // The field takes the focus while it is drawn, when nothing may change that did not.
+            if let model, model.preview.isFocused == isInField { model.preview.isFocused = !isInField }
+        }
+        model.focusField = { [weak self] in self?.panel.focusField() }
+        model.focusPreview = { [weak self] in
+            if let self, let view = self.model.preview.scroller?.responder { _ = self.panel.makeFirstResponder(view) }
         }
         warmUp()
     }
@@ -98,7 +107,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     /// The edges lie over everything else.
     private func content() -> NSView {
         let content = NSView(frame: NSRect(origin: .zero, size: layout.size))
-        let host = NSHostingView(rootView: LauncherView(model: model, layout: layout))
+        let host = NSHostingView(rootView: LauncherView(model: model))
         // The panel decides its size, not what is in it.
         host.sizingOptions = []
         let edges = PanelEdges()
