@@ -247,6 +247,7 @@ extension LauncherModel {
         if !isCopy, let row = rows.first(where: { ProtectedPlaces.mustStay($0.path, home: home) }) {
             return setNotice(Notice(text: "macOS needs \(row.name) where it is."))
         }
+        show(only: nil)
         choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id)
         go(to: Navigator(home: home), highlight: nil)
     }

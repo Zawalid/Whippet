@@ -1,29 +1,31 @@
 import PathbarCore
 import SwiftUI
 
-/// Settings at the left, what the keys do at the right, and a short message between them when there is one.
+/// Where you are at the left, what the keys do at the right, and a short message between them when there is one.
 struct FooterView: View {
     let model: LauncherModel
 
     var body: some View {
         HStack(spacing: 10) {
-            SettingsButton(model: model)
+            WherePill(model: model)
             if let notice = model.notice {
                 NoticeView(notice: notice)
             } else if let work = model.work, work.isShown {
                 WorkView(work: work) { model.stopWork?() }
             }
             Spacer(minLength: 0)
-            if model.renaming != nil {
-                hints([("Rename", ["↩"], .run), ("Cancel", ["esc"], .close)])
-            } else if model.preview.isFocused {
-                ReadingKeysView(model: model).fixedSize()
-            } else if model.choosing != nil {
-                hints([(model.choosing?.isCopy == true ? "Copy here" : "Move here", ["↩"], .run), ("Look inside", ["⇥"], .enter), ("Cancel", ["esc"], .close)])
-            } else if model.marks.count > 1 {
-                hints([("Open \(model.marks.count)", ["↩"], .run), ("Move to", ["⌘", "M"], .moveTo), ("Actions", ["⌘", "K"], .actions)])
-            } else if let row = model.selected {
-                KeysView(row: row, model: model).equatable().fixedSize()
+            let hints = hints
+            if !hints.isEmpty {
+                HStack(spacing: 0) {
+                    ForEach(Array(hints.enumerated()), id: \.offset) { index, hint in
+                        KeyHint(title: hint.title, keys: hint.keys, isMain: index == 0, action: hint.action)
+                    }
+                }
+                .font(.system(size: 13.5))
+                .padding(.leading, 7)
+                .padding(.trailing, 1)
+                .modifier(FloatingPill())
+                .fixedSize()
             }
         }
         .padding(.horizontal, 14)
@@ -31,17 +33,77 @@ struct FooterView: View {
         .frame(maxHeight: .infinity, alignment: .bottom)
     }
 
-    /// The first one is what Return does.
-    private func hints(_ hints: [(title: String, keys: [String], key: LauncherKey)]) -> some View {
-        HStack(spacing: 4) {
-            ForEach(Array(hints.enumerated()), id: \.offset) { index, hint in
-                if index > 0 { Theme.divider.frame(width: 1, height: 18) }
-                KeyHint(title: hint.title, keys: hint.keys, isMain: index == 0) { _ = model.handle(hint.key) }
-            }
-        }
-        .modifier(KeysPill())
-        .fixedSize()
+    private struct Hint {
+        var title: String
+        var keys: [String]
+        var action: () -> Void
     }
+
+    private func hint(_ title: String, _ keys: [String], _ key: LauncherKey) -> Hint { Hint(title: title, keys: keys) { _ = model.handle(key) } }
+    private var actions: Hint { hint("Actions", ["⌘", "K"], .actions) }
+
+    /// The first one is what Return does.
+    private var hints: [Hint] {
+        if model.renaming != nil { return [hint("Rename", ["↩"], .run), hint("Cancel", ["esc"], .close)] }
+        if model.preview.isFocused {
+            return [
+                hint("Back to list", ["←"], .stepOut),
+                Hint(title: "Copy text", keys: ["⌘", "C"]) { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) },
+            ]
+        }
+        if let choosing = model.choosing {
+            let here = hint(choosing.isCopy ? "Copy here" : "Move here", ["↩"], .run)
+            return model.isOnFolder ? [here, hint("Cancel", ["esc"], .close)] : [here, hint("Look inside", ["⇥"], .enter)]
+        }
+        if model.marks.count > 1 { return [hint("Open \(model.marks.count)", ["↩"], .run), actions] }
+        guard let row = model.selected else { return [] }
+        let title = switch row.kind {
+        case .thisFolder: "Open in Finder"
+        case .command: "Run"
+        case .newKind: "Name it"
+        case .create: "Create"
+        case .item: row.isFolder ? "Go in" : "Open"
+        }
+        return [hint(title, ["↩"], .run)] + (row.exists ? [actions] : [])
+    }
+}
+
+/// Says where you are, or how many files are marked, and opens the panel's own menu. It is lit while the actions are for
+/// the folder itself.
+private struct WherePill: View {
+    let model: LauncherModel
+    @State private var isHovered = false
+
+    var body: some View {
+        let isLit = model.isOnFolder && model.marks.isEmpty
+        Button { model.toggle(.panel) } label: {
+            HStack(spacing: 9) {
+                if !model.marks.isEmpty {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).frame(width: 20)
+                    Text("\(model.marks.count) marked")
+                } else {
+                    let folder = model.nav.listed ?? model.home
+                    ItemIcon(path: folder, name: name(folder), isFolder: true, size: 20)
+                    Text(model.nav.listed == nil ? "Everywhere" : name(folder)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170).fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .font(.system(size: 13.5))
+            .foregroundStyle(isLit || !model.marks.isEmpty ? Theme.accentText : Theme.text2)
+            .padding(.leading, 9)
+            .padding(.trailing, 14)
+            .frame(height: Theme.footerHeight)
+            .background(isLit ? Theme.accentSoft : isHovered ? Theme.highlight : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .modifier(FloatingPill())
+        .overlay { if isLit { RoundedRectangle(cornerRadius: Theme.footerHeight / 2, style: .circular).inset(by: 0.75).stroke(Theme.accentText, lineWidth: 1.5) } }
+        .onHover { isHovered = $0 }
+        .help("Keep open, preview and settings")
+        .accessibilityAddTraits(isLit ? .isSelected : [])
+    }
+
+    private func name(_ folder: String) -> String { folder == model.home ? "Home" : folder == "/" ? "Macintosh HD" : (folder as NSString).lastPathComponent }
 }
 
 /// How far a long copy is.
@@ -65,81 +127,6 @@ private struct WorkView: View {
     }
 }
 
-private struct SettingsButton: View {
-    let model: LauncherModel
-
-    var body: some View {
-        Button { model.openSettings() } label: {
-            Image(systemName: "gearshape").font(.system(size: 14.5)).foregroundStyle(Theme.text2)
-        }
-        .buttonStyle(RoundGlassButtonStyle())
-        .help("Settings (⌘,)")
-        .accessibilityLabel("Settings")
-    }
-}
-
-/// While the preview has the keyboard.
-private struct ReadingKeysView: View {
-    let model: LauncherModel
-
-    var body: some View {
-        HStack(spacing: 4) {
-            KeyHint(title: "Scroll", keys: ["↑", "↓"]) { _ = model.handle(.scroll(1)) }
-            Theme.divider.frame(width: 1, height: 18)
-            KeyHint(title: "Copy text", keys: ["⌘", "C"]) { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) }
-            Theme.divider.frame(width: 1, height: 18)
-            KeyHint(title: "Back to the list", keys: ["←"], isMain: true) { _ = model.handle(.stepOut) }
-        }
-        .modifier(KeysPill())
-    }
-}
-
-/// Drawn again only when its words change, not on every key press.
-private struct KeysView: View, Equatable {
-    let row: LauncherRow
-    let model: LauncherModel
-
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.words == b.words }
-
-    nonisolated private var words: [Bool] {
-        switch row.kind {
-        case .item: [true, row.isFolder]
-        case .thisFolder: [false, true]
-        case .command: [false, false]
-        case .newKind: [false]
-        case .create: [true]
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            switch row.kind {
-            case .thisFolder: hint("Open in Finder", ["↩"], .run, isMain: true)
-            case .command: hint("Run", ["↩"], .run, isMain: true)
-            case .newKind: hint("Name it", ["↩"], .run, isMain: true)
-            case .create: hint("Create", ["↩"], .run, isMain: true)
-            case .item:
-                hint(row.isFolder ? "Go in" : "Open", ["↩"], .run, isMain: true)
-                divider
-                hint(row.isFolder ? "Open in Finder" : "Show in Finder", ["⌘", "↩"], .finder)
-            }
-            if row.exists {
-                divider
-                hint("Actions", ["⌘", "K"], .actions)
-            }
-        }
-        .modifier(KeysPill())
-    }
-
-    private var divider: some View {
-        Theme.divider.frame(width: 1, height: 18)
-    }
-
-    private func hint(_ title: String, _ keys: [String], _ key: LauncherKey, isMain: Bool = false) -> some View {
-        KeyHint(title: title, keys: keys, isMain: isMain) { _ = model.handle(key) }
-    }
-}
-
 /// What a key does, which a click does too.
 private struct KeyHint: View {
     let title: String
@@ -149,24 +136,12 @@ private struct KeyHint: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Text(title).foregroundStyle(isMain ? Theme.text : Theme.text2).padding(.trailing, 2)
-                ForEach(keys, id: \.self) { KeyCap(text: $0, small: true) }
+            HStack(spacing: 3) {
+                Text(title).fontWeight(isMain ? .medium : .regular).foregroundStyle(isMain ? Theme.text : Theme.text2).padding(.trailing, 6)
+                ForEach(keys, id: \.self) { KeyCap(text: $0) }
             }
         }
         .buttonStyle(CapsuleButtonStyle())
-    }
-}
-
-private struct KeysPill: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.system(size: 12.5))
-            .padding(.horizontal, 6)
-            .frame(height: Theme.footerHeight)
-            .background(Theme.floatFill, in: Capsule())
-            .glassSurface(in: Capsule(), tinted: false)
-            .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
     }
 }
 

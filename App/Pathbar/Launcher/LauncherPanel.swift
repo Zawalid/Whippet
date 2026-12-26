@@ -38,7 +38,7 @@ extension LauncherKey {
 /// The floating window. Non-activating, so the app the person was in stays active and gets its focus back on close.
 final class LauncherPanel: NSPanel {
     /// The strip at the top, for dragging.
-    static let stripHeight: CGFloat = 52
+    static let stripHeight: CGFloat = 62
 
     /// Returns true when the key was used.
     var keyHandler: ((LauncherKey) -> Bool)?
@@ -180,7 +180,7 @@ final class LauncherPanel: NSPanel {
             }
             view = current.superview
         }
-        return point.x < 50 ? .bare : .strip
+        return .strip
     }
 
     /// AppKit offers Command keys here before `sendEvent`. An app with no menu bar also has no Edit menu to carry

@@ -108,6 +108,9 @@ final class CodeView: NSScrollView, PreviewScroller {
         }
         text.textStorage?.setAttributedString(new)
         numbers.starts = starts
+        // A page to read has no numbers, and more room around it.
+        rulersVisible = !starts.isEmpty
+        text.textContainerInset = starts.isEmpty ? NSSize(width: 14, height: 16) : NSSize(width: 6, height: 12)
         text.setSelectedRange(NSRange(location: 0, length: 0))
         contentView.scroll(to: .zero)
         reflectScrolledClipView(contentView)

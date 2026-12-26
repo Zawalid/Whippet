@@ -3,6 +3,8 @@ import SwiftUI
 /// The text field: AppKit's, for exact control of the selection.
 struct PathField: NSViewRepresentable {
     let text: String
+    /// Grows with every edit. Text typed and cleared again before a redraw would otherwise look unchanged, and stay.
+    let edits: Int
     let focusToken: Int
     let selection: NSRange?
     /// Words that narrow the search, shown in the accent colour.
@@ -17,7 +19,7 @@ struct PathField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 18)
+        field.font = .systemFont(ofSize: 19)
         field.textColor = NSColor(Theme.text)
         field.cell?.usesSingleLineMode = true
         field.cell?.isScrollable = true

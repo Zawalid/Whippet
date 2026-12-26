@@ -10,11 +10,11 @@ struct KeyCap: View {
         Text(text)
             .font(.system(size: small ? 10.5 : 11.5, weight: .medium))
             .foregroundStyle(onAccent ? Theme.accentInk.opacity(0.8) : Theme.text2)
-            .frame(minWidth: small ? 17 : 20, minHeight: small ? 17 : 20)
+            .frame(minWidth: small ? 17 : 21, minHeight: small ? 17 : 21)
             .padding(.horizontal, text.count > 1 ? 4 : 0)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(onAccent ? Theme.accentInk.opacity(0.1) : Theme.keyFill)
+                    .fill(onAccent ? Theme.accentInk.opacity(0.1) : .clear)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -41,18 +41,14 @@ struct CapsuleButtonStyle: ButtonStyle {
     }
 }
 
-/// The round glass button at the bottom left.
-struct RoundGlassButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(width: Theme.footerHeight, height: Theme.footerHeight)
-            .background(Theme.floatFill, in: Circle())
-            .glassSurface(in: Circle(), tinted: false)
+/// The glass under what floats at the bottom.
+struct FloatingPill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(height: Theme.footerHeight)
+            .background(Theme.floatFill, in: Capsule())
+            .glassSurface(in: Capsule(), tinted: false)
             .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            .animation(Motion.easeOut(0.12), value: configuration.isPressed)
-            .contentShape(Circle())
-            .focusRing(Circle())
     }
 }
 

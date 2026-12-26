@@ -5,9 +5,8 @@ import SwiftUI
 struct ActionsView: View {
     let model: LauncherModel
     let menu: ActionMenu
-
-    private static let rowHeight: CGFloat = 34
-    private static let most: CGFloat = 9.5
+    /// How high it can be.
+    let room: CGFloat
 
     var body: some View {
         let shown = menu.shown
@@ -21,30 +20,28 @@ struct ActionsView: View {
                 Spacer(minLength: 0)
                 if !menu.filter.isEmpty || menu.isOpenWith { KeyCap(text: "esc", small: true) }
             }
-            .font(.system(size: 12.5))
+            .font(.system(size: 12, weight: .semibold))
             .padding(.horizontal, 10)
             .frame(height: 28)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
+                            if startsGroup(index, shown) { MenuLine() }
                             row(entry, isSelected: index == menu.highlighted)
                                 .onHover { if $0 { model.highlightInMenu(index) } }
                         }
                         if shown.isEmpty {
-                            Text("No action matches.").font(.system(size: 13)).foregroundStyle(Theme.text3).frame(height: Self.rowHeight)
+                            Text("No action matches.").font(.system(size: 13)).foregroundStyle(Theme.text3).frame(height: MenuRow.height)
                         }
                     }
                 }
-                .frame(height: min(CGFloat(max(shown.count, 1)), Self.most) * Self.rowHeight)
+                .frame(height: height(shown))
                 .onChange(of: menu.highlighted) { if let id = menu.selected?.id { proxy.scrollTo(id) } }
             }
         }
-        .padding(6)
-        .frame(width: 268)
-        .background(Theme.menuFill)
-        .glassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+        .frame(width: 278)
+        .modifier(MenuSurface())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Actions for \(menu.name)")
     }
@@ -59,20 +56,34 @@ struct ActionsView: View {
                 icon(entry).frame(width: 18, height: 18)
                 Text(title(entry)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                HStack(spacing: 4) { ForEach(keys(entry), id: \.self) { KeyCap(text: $0, small: true) } }
+                HStack(spacing: 3) { ForEach(keys(entry), id: \.self) { Text($0) } }.font(.system(size: 12.5)).foregroundStyle(Theme.text3)
                 if case .action(.openWith) = entry.kind {
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text3)
                 }
             }
-            .font(.system(size: 13.5))
-            .foregroundStyle(isTrash(entry) && menu.isConfirming ? Theme.cautionText : Theme.text)
-            .padding(.horizontal, 10)
-            .frame(height: Self.rowHeight)
-            .background(isSelected ? Theme.highlight : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .contentShape(Rectangle())
+            .fontWeight(isTrash(entry) && menu.isConfirming ? .semibold : .regular)
+            .foregroundStyle(isTrash(entry) ? Theme.dangerText : Theme.text)
+            .modifier(MenuRow(isSelected: isSelected))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// All of it when there is room. Otherwise it ends halfway a row, which says that there is more.
+    private func height(_ shown: [ActionMenu.Entry]) -> CGFloat {
+        let most = room - 40
+        var (all, cut): (CGFloat, CGFloat) = (0, 0)
+        for index in shown.indices {
+            if startsGroup(index, shown) { all += MenuLine.height }
+            if all + MenuRow.height / 2 <= most { cut = all + MenuRow.height / 2 }
+            all += MenuRow.height
+        }
+        return shown.isEmpty ? MenuRow.height : all <= most ? all : cut
+    }
+
+    private func startsGroup(_ index: Int, _ shown: [ActionMenu.Entry]) -> Bool {
+        guard index > 0, case .action(let before) = shown[index - 1].kind, case .action(let action) = shown[index].kind else { return false }
+        return before.group != action.group
     }
 
     private func isTrash(_ entry: ActionMenu.Entry) -> Bool {
@@ -104,10 +115,8 @@ struct ActionsView: View {
         switch entry.kind {
         case .app(let url): ItemIcon(path: url.path(percentEncoded: false), name: url.lastPathComponent, isFolder: false, size: 18)
         case .action(.run(let command)): CommandIcon(command: command, size: 18)
-        case .action(.openInFinder), .action(.showInFinder):
-            if let icon = Icons.app("com.apple.finder") { Image(nsImage: icon).resizable().interpolation(.high) }
         case .action(let action):
-            Image(systemName: symbol(action)).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2)
+            Image(systemName: symbol(action)).font(.system(size: 13, weight: .medium)).foregroundStyle(isTrash(entry) ? Theme.dangerText : Theme.text2)
         }
     }
 
@@ -126,7 +135,8 @@ struct ActionsView: View {
         case .moveTo: "folder"
         case .copyTo: "folder.badge.plus"
         case .trash: "trash"
-        case .openInFinder, .showInFinder, .run: "circle"
+        case .openInFinder, .showInFinder: "macwindow"
+        case .run: "circle"
         }
     }
 }

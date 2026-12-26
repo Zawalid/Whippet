@@ -5,15 +5,14 @@ import SwiftUI
 /// Colours and sizes, taken from Apropos so the two apps read as one family: green-tinted glass, neutral selection and
 /// one mint accent (deep emerald in light mode) used sparingly.
 enum Theme {
-    static let panelRadius: CGFloat = 22
-    static let rowRadius: CGFloat = 12
+    static let panelRadius: CGFloat = 24
+    static let rowRadius: CGFloat = 10
     static let iconSize: CGFloat = 24
     static let rowHeight: CGFloat = 38
     static let sectionHeight: CGFloat = 30
-    /// The list stops this far above the panel's bottom edge so the floating footer has its own strip.
-    static let footerInset: CGFloat = 54
-    static let listFade: CGFloat = 24
-    static let footerHeight: CGFloat = 34
+    /// What is free at the end of the list, so its last row can stand clear of the footer that floats over it.
+    static let footerInset: CGFloat = 66
+    static let footerHeight: CGFloat = 36
 
     private static func adaptive(light: NSColor, dark: NSColor) -> Color {
         Color(
@@ -29,8 +28,8 @@ enum Theme {
     // MARK: Text
 
     static let text = adaptive(light: rgba(18, 28, 24, 1), dark: rgba(242, 245, 243, 1))
-    static let text2 = adaptive(light: rgba(18, 28, 24, 0.66), dark: rgba(242, 245, 243, 0.64))
-    static let text3 = adaptive(light: rgba(18, 28, 24, 0.5), dark: rgba(242, 245, 243, 0.44))
+    static let text2 = adaptive(light: rgba(18, 28, 24, 0.68), dark: rgba(242, 245, 243, 0.64))
+    static let text3 = adaptive(light: rgba(18, 28, 24, 0.54), dark: rgba(242, 245, 243, 0.46))
 
     // MARK: Accent
 
@@ -42,6 +41,8 @@ enum Theme {
     static let accentSoft = adaptive(light: rgba(10, 107, 80, 0.13), dark: rgba(140, 242, 204, 0.16))
 
     static let cautionText = adaptive(light: rgba(160, 74, 8, 1), dark: NSColor.systemOrange)
+    /// Throwing away.
+    static let dangerText = adaptive(light: rgba(179, 48, 28, 1), dark: rgba(255, 138, 122, 1))
 
     // MARK: Code
 
@@ -64,7 +65,7 @@ enum Theme {
     /// A whisper of fill for the small glass controls floating over the list, so they read as glass and not as pills.
     static let floatFill = adaptive(light: rgba(255, 255, 255, 0.18), dark: rgba(255, 255, 255, 0.04))
     /// Under the action list, which lies over text.
-    static let menuFill = adaptive(light: rgba(247, 249, 248, 0.86), dark: rgba(24, 29, 27, 0.86))
+    static let menuFill = adaptive(light: rgba(250, 252, 251, 0.98), dark: rgba(30, 35, 33, 0.98))
     /// The rim of a glass surface: a lit edge at the top left that fades along the sides and catches a little light again
     /// at the bottom, so the panel looks cut from glass and not drawn with a line.
     static let rimLit = adaptive(light: rgba(255, 255, 255, 0.95), dark: rgba(255, 255, 255, 0.42))
@@ -73,7 +74,11 @@ enum Theme {
     static let rimInner = adaptive(light: rgba(255, 255, 255, 0.8), dark: rgba(255, 255, 255, 0.05))
     static let highlight = adaptive(light: rgba(0, 0, 0, 0.06), dark: rgba(255, 255, 255, 0.09))
     static let chip = adaptive(light: rgba(0, 0, 0, 0.05), dark: rgba(255, 255, 255, 0.07))
-    static let keyFill = adaptive(light: rgba(0, 0, 0, 0.04), dark: rgba(255, 255, 255, 0.07))
-    static let keyEdge = adaptive(light: rgba(0, 0, 0, 0.14), dark: rgba(255, 255, 255, 0.15))
+    static let keyEdge = adaptive(light: rgba(0, 0, 0, 0.18), dark: rgba(255, 255, 255, 0.2))
+    /// Under text and pages in the preview.
+    static let well = adaptive(light: rgba(0, 0, 0, 0.045), dark: rgba(0, 0, 0, 0.24))
+    /// Every other line of a table.
+    static let stripe = adaptive(light: rgba(0, 0, 0, 0.03), dark: rgba(255, 255, 255, 0.035))
+    static let hairline = adaptive(light: rgba(0, 0, 0, 0.11), dark: rgba(255, 255, 255, 0.11))
     static let divider = adaptive(light: rgba(0, 0, 0, 0.07), dark: rgba(255, 255, 255, 0.07))
 }

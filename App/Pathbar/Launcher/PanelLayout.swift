@@ -26,7 +26,7 @@ final class PanelLayout {
     @ObservationIgnored private let store: UserDefaults
     /// By screen.
     @ObservationIgnored private var anchors: [String: PanelPlacement.Anchor]
-    private static let normalList: CGFloat = 412
+    private static let normalList: CGFloat = 334
 
     /// The list takes the whole width when there is no preview.
     var list: CGFloat { isPreviewShown ? PanelPlacement.listWidth(wantedList, in: size.width) : size.width }

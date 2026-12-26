@@ -28,7 +28,6 @@ final class RowDrawing: NSView {
     private static let detailFont = NSFont.systemFont(ofSize: 12)
     private static let dateFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     private static let (text, dim, accent) = (NSColor(Theme.text), NSColor(Theme.text3), NSColor(Theme.accentText))
-    private static let chevron = symbol("chevron.right", 11, .semibold, dim)
     private static let terminal = symbol("terminal", 15, .regular, text)
 
     override var isFlipped: Bool { true }
@@ -70,27 +69,20 @@ final class RowDrawing: NSView {
             respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         x += side + 12
         if isRenaming { return }
-        if row.kind == .item, row.isFolder, let chevron = Self.chevron {
-            let size = chevron.size
-            chevron.draw(
-                in: NSRect(x: end - size.width, y: (bounds.height - size.height) / 2, width: size.width, height: size.height),
-                from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
-        // In one column, whether or not there is an arrow after it.
-        var edge = end - 20
+        var edge = end
         if let date = row.date {
             let label = NSAttributedString(string: DateGroups.label(date), attributes: [.font: Self.dateFont, .foregroundColor: Self.dim])
             let width = label.size().width.rounded(.up)
             put(label, at: edge - width, room: width + 1)
             edge -= width + 12
         }
-        x += put(title(row), at: x, room: edge - x) + 12
+        x += put(title(row), at: x, room: edge - x) + 14
         if !row.detail.isEmpty {
-            put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: edge - x)
+            put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: edge - x, isAtEnd: true)
         }
     }
 
-    static let markSize: CGFloat = 16
+    static let markSize: CGFloat = 17
 
     private func draw(_ isOn: Bool, at x: CGFloat) {
         let circle = NSRect(x: x, y: (bounds.height - Self.markSize) / 2, width: Self.markSize, height: Self.markSize)
@@ -113,7 +105,7 @@ final class RowDrawing: NSView {
 
     /// Returns the width used. Core Text lays the text out once, for both its width and its drawing.
     @discardableResult
-    private func put(_ text: NSAttributedString, at x: CGFloat, room: CGFloat) -> CGFloat {
+    private func put(_ text: NSAttributedString, at x: CGFloat, room: CGFloat, isAtEnd: Bool = false) -> CGFloat {
         guard room > 8, let context = NSGraphicsContext.current?.cgContext else { return 0 }
         var line = CTLineCreateWithAttributedString(text)
         var (ascent, descent): (CGFloat, CGFloat) = (0, 0)
@@ -125,7 +117,7 @@ final class RowDrawing: NSView {
             width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
         }
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        context.textPosition = CGPoint(x: x, y: ((bounds.height + ascent - descent) / 2).rounded())
+        context.textPosition = CGPoint(x: isAtEnd ? x + max(room - width, 0) : x, y: ((bounds.height + ascent - descent) / 2).rounded())
         CTLineDraw(line, context)
         return width
     }

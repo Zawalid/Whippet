@@ -10,21 +10,32 @@ final class PreviewModel {
     enum Content {
         case nothing
         /// Until it is read, and for what cannot be shown.
-        case icon
+        case icon(CGImage?)
         case text(NSAttributedString, lineStarts: [Int], wraps: Bool)
         case picture(CGImage)
         case pdf(PDFDocument)
-        case folder([FolderContents.Item], more: Int)
+        case folder([FolderContents.Item], count: Int, icon: CGImage?)
         case quickLook(URL)
         /// Only in the cloud, with its size.
         case cloud(Int64)
         /// The marked items together.
-        case several([LauncherRow])
+        case several([LauncherRow], icons: [CGImage])
+    }
+
+    struct Detail: Equatable, Identifiable {
+        var label: String
+        var value: String
+        var id: String { label }
+
+        init(_ label: String, _ value: String) { (self.label, self.value) = (label, value) }
     }
 
     private(set) var row: LauncherRow?
     private(set) var content = Content.nothing
-    private(set) var facts = ""
+    /// The table under it.
+    private(set) var details: [Detail] = []
+    /// What went wrong, under its icon.
+    private(set) var problem: String?
     /// Names of the marked items; one alone is named by its row.
     private(set) var title = ""
     /// "1 of 6", in a document of several pages.
@@ -68,17 +79,13 @@ final class PreviewModel {
         generation += 1
         (waiting, wanted, together, isDownloading, page) = (nil, nil, marks, false, nil)
         dropFocus()
-        (row, content, facts, title) = (nil, .several(marks), "", marks.map(\.name).joined(separator: ", "))
-        let (asked, files, isWhole) = (generation, marks.filter { !$0.isFolder }.map(\.path), marks.allSatisfy { !$0.isFolder })
-        let count = "\(marks.count) items"
-        facts = count
-        // The size of a folder would take counting, so with one among them it is not said.
-        guard isWhole else { return }
+        (row, content, details, problem, title) = (nil, .several(marks, icons: []), [Detail("Marked", "\(marks.count) items")], nil, marks.map(\.name).joined(separator: ", "))
+        let asked = generation
         PreviewReader.queue.async { [weak self] in
-            let size = files.reduce(Int64(0)) { $0 + (ItemFacts.read($1)?.size ?? 0) }
+            let answer = PreviewReader.together(marks)
             DispatchQueue.main.async {
                 guard let self, asked == self.generation else { return }
-                self.facts = "\(count), \(size.formatted(.byteCount(style: .file, spellsOutZero: false)))"
+                (self.content, self.details) = (answer.content, answer.details)
             }
         }
     }
@@ -87,7 +94,7 @@ final class PreviewModel {
         waiting?.cancel()
         (waiting, wanted, together, title, page) = (nil, nil, [], "", nil)
         generation += 1
-        (row, content, facts, isDownloading) = (nil, .nothing, "", false)
+        (row, content, details, problem, isDownloading) = (nil, .nothing, [], nil, false)
         dropFocus()
     }
 
@@ -104,7 +111,7 @@ final class PreviewModel {
         generation += 1
         isDownloading = false
         guard let new, new.exists, !new.isCommand else {
-            (row, content, facts, title, page) = (nil, .nothing, "", "", nil)
+            (row, content, details, problem, title, page) = (nil, .nothing, [], nil, "", nil)
             dropFocus()
             return
         }
@@ -114,7 +121,7 @@ final class PreviewModel {
         let late = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self, asked == self.generation else { return }
-            (self.row, self.content, self.facts, self.title, self.page) = (new, .icon, "", new.name, nil)
+            (self.row, self.content, self.details, self.problem, self.title, self.page) = (new, .icon(nil), [], nil, new.name, nil)
             self.dropFocus()
         }
         PreviewReader.queue.async { [weak self] in
@@ -123,7 +130,7 @@ final class PreviewModel {
                 late.cancel()
                 guard let self, asked == self.generation else { return }
                 if self.row?.path != new.path { self.dropFocus() }
-                (self.row, self.content, self.facts, self.title, self.page) = (new, answer.content, answer.facts, new.name, nil)
+                (self.row, self.content, self.details, self.problem, self.title, self.page) = (new, answer.content, answer.details, answer.problem, new.name, nil)
             }
         }
     }
@@ -138,7 +145,7 @@ final class PreviewModel {
             DispatchQueue.main.async {
                 guard let self, asked == self.generation else { return }
                 self.isDownloading = false
-                if isDone { self.readAgain() } else { self.facts = "It could not be downloaded." }
+                if isDone { self.readAgain() } else { self.problem = "It could not be downloaded." }
             }
         }
     }
@@ -161,7 +168,8 @@ struct PreviewReader: Sendable {
     /// Made on the reading thread and handed over once.
     struct Answer: @unchecked Sendable {
         var content: PreviewModel.Content
-        var facts: String
+        var details: [PreviewModel.Detail] = []
+        var problem: String?
     }
 
     let row: LauncherRow
@@ -190,34 +198,65 @@ struct PreviewReader: Sendable {
 
     private func answer() -> Answer {
         // Without Full Disk Access, looking inside would make macOS ask.
-        guard hasAccess || !ProtectedPlaces.asksPermission(row.path, home: home) else { return Answer(content: .icon, facts: "") }
-        guard let facts = ItemFacts.read(row.path) else { return Answer(content: .icon, facts: "No longer there") }
-        let size = facts.size.formatted(.byteCount(style: .file, spellsOutZero: false))
-        let date = DateGroups.phrase(facts.changed)
+        guard hasAccess || !ProtectedPlaces.asksPermission(row.path, home: home) else { return Answer(content: .icon(Self.icon(row.path))) }
+        guard let facts = ItemFacts.read(row.path) else { return Answer(content: .icon(nil), problem: "No longer there") }
+        let isPackage = !row.isFolder && facts.isFolder
+        func answer(_ content: PreviewModel.Content, _ own: [PreviewModel.Detail] = [], problem: String? = nil) -> Answer {
+            var details = [PreviewModel.Detail("Where", PathForms.display(PathForms.parent(row.path) ?? "/", home: home))]
+            if !row.isFolder { details.append(.init("Kind", PreviewKind.words(row.name))) }
+            details += own
+            if !facts.isFolder { details.append(.init("Size", Self.size(facts.size))) }
+            details.append(.init("Changed", DateGroups.sentence(facts.changed)))
+            // Some disks do not keep it.
+            if facts.created.timeIntervalSince1970 > 0 { details.append(.init("Created", DateGroups.sentence(facts.created))) }
+            return Answer(content: content, details: details, problem: problem)
+        }
+        func icon(_ problem: String? = nil) -> Answer { answer(.icon(Self.icon(row.path)), problem: problem) }
         if row.isFolder {
-            guard let contents = try? FolderContents.read(row.path, downloads: false) else { return Answer(content: .icon, facts: "Changed \(date)") }
+            guard let contents = try? FolderContents.read(row.path, downloads: false) else { return icon() }
             let items = contents.items.filter { !$0.isHidden }
-            let count = items.count == 1 ? "1 item" : "\(items.count.formatted()) items"
-            return Answer(content: .folder(Array(items.prefix(Self.shownItems)), more: items.count - Self.shownItems), facts: "\(count), changed \(date)")
+            return answer(
+                .folder(Array(items.prefix(Self.shownItems)), count: items.count, icon: Self.icon(row.path)),
+                [.init("Holds", items.isEmpty ? "Nothing" : items.count == 1 ? "1 item" : "\(items.count.formatted()) items")])
         }
-        let isPackage = facts.isFolder
-        if facts.isCloudOnly { return Answer(content: .cloud(facts.size), facts: "\(size), \(date)") }
-        func plain(_ content: PreviewModel.Content) -> Answer { Answer(content: content, facts: isPackage ? "Changed \(date)" : "\(size), \(date)") }
+        if facts.isCloudOnly { return answer(.cloud(facts.size)) }
         switch PreviewKind.of(row.name) {
-        case .icon: return plain(.icon)
-        case .quickLook: return plain(.quickLook(URL(filePath: row.path)))
+        case .icon: return icon()
+        case .quickLook: return answer(.quickLook(URL(filePath: row.path)))
         case .pdf:
-            guard let document = PDFDocument(url: URL(filePath: row.path)) else { return plain(.icon) }
-            if document.isLocked { return Answer(content: .icon, facts: "Locked with a password, \(size), \(date)") }
-            return Answer(content: .pdf(document), facts: "\(document.pageCount == 1 ? "1 page" : "\(document.pageCount.formatted()) pages"), \(size), \(date)")
+            guard let document = PDFDocument(url: URL(filePath: row.path)) else { return icon() }
+            if document.isLocked { return icon("Locked with a password") }
+            return answer(.pdf(document), [.init("Pages", document.pageCount.formatted())])
         case .picture:
-            guard let (image, width, height) = picture() else { return plain(.icon) }
-            return Answer(content: .picture(image), facts: "\(width) \u{D7} \(height), \(size), \(date)")
+            guard let (image, width, height) = picture() else { return icon() }
+            return answer(.picture(image), [.init("Dimensions", "\(width) \u{D7} \(height)")])
         case .text:
-            guard !isPackage, let file = TextFile.read(row.path) else { return plain(.icon) }
-            let lines = file.isCut ? "First 2 MB of \(size)" : "\(file.lines == 1 ? "1 line" : "\(file.lines.formatted()) lines"), \(size)"
-            return Answer(content: text(file), facts: "\(lines), \(date)\(file.isShortened ? ", long lines shortened" : "")")
+            guard !isPackage, let file = TextFile.read(row.path) else { return icon() }
+            let lines = file.isCut ? "The first 2 MB are shown" : file.lines.formatted() + (file.isShortened ? ", long ones shortened" : "")
+            return answer(text(file), [.init("Lines", lines)])
         }
+    }
+
+    /// What several items are together.
+    static func together(_ rows: [LauncherRow]) -> Answer {
+        let facts = rows.compactMap { row in ItemFacts.read(row.path).map { (row, $0) } }.sorted { $0.1.changed > $1.1.changed }
+        var details = [PreviewModel.Detail("Marked", "\(rows.count) items")]
+        // The size of a folder would take counting, so with one among them it is not said.
+        if facts.count == rows.count, !facts.contains(where: \.1.isFolder) { details.append(.init("Size together", size(facts.reduce(0) { $0 + $1.1.size }))) }
+        for (label, one) in [("Newest", facts.first), ("Oldest", facts.last)] {
+            guard let (row, facts) = one else { continue }
+            let date = DateGroups.sentence(facts.changed)
+            details.append(.init(label, "\(row.name), \(date.prefix(1).lowercased() + date.dropFirst())"))
+        }
+        return Answer(content: .several(rows, icons: rows.prefix(4).compactMap { icon($0.path) }), details: details)
+    }
+
+    private static func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
+
+    /// Large, and sharp on every screen.
+    private static func icon(_ path: String) -> CGImage? {
+        var frame = NSRect(x: 0, y: 0, width: 400, height: 400)
+        return NSWorkspace.shared.icon(forFile: path).cgImage(forProposedRect: &frame, context: nil, hints: nil)
     }
 
     private func picture() -> (CGImage, Int, Int)? {
@@ -237,6 +276,7 @@ struct PreviewReader: Sendable {
     private func text(_ file: TextFile) -> PreviewModel.Content {
         let ending = (row.name as NSString).pathExtension
         let full = file.text as NSString
+        if ["md", "markdown"].contains(ending.lowercased()), full.length <= MarkdownPage.longest { return .text(MarkdownPage.make(file.text), lineStarts: [], wraps: true) }
         let start = full.length > Self.coloured ? full.substring(to: full.rangeOfComposedCharacterSequence(at: Self.coloured).location) : file.text
         let spans = CodeColors.spans(start, ending: ending)
         let isCode = !spans.isEmpty

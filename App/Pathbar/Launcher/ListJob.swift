@@ -30,6 +30,8 @@ struct ListJob: Sendable {
     var isNewest: Bool
     /// The person is choosing where to put something.
     var onlyFolders: Bool
+    /// Chosen in the All types menu.
+    var kind: KindFilter?
 
     func run() -> Outcome {
         var outcome = Outcome(contents: known)
@@ -52,12 +54,14 @@ struct ListJob: Sendable {
             }
         }
         let query = nav.query
-        if !query.isEmpty {
+        if !query.isEmpty || kind != nil && !nav.isPath {
             search(query, &outcome)
         } else if var contents = outcome.contents {
             if onlyFolders { contents = FolderContents(path: contents.path, items: contents.items.filter(\.isFolder)) }
             outcome.list = nav.typedPath.map { builder.typedPath(contents, name: $0.name) }
                 ?? builder.browse(contents, reveal: nav.reveal, searched: index.searches(contents.path) || !isReady, newest: isNewest ? .now : nil)
+            // Looking into a folder to put something there: Return puts it in this one.
+            if onlyFolders, nav.reveal == nil, outcome.list.this != nil { outcome.list.initial = LauncherList.folderItself }
         }
         if let problem, outcome.list.rows.isEmpty { outcome.list.note = problem }
         return outcome
@@ -73,18 +77,20 @@ struct ListJob: Sendable {
         func find(_ words: String, _ filter: SearchFilter?) -> SearchResults {
             index.search(Query(words), in: folder, contents: outcome.contents, limit: ListBuilder.limit, usage: usage, filter: filter, newestFirst: isNewest)
         }
-        let results = find(typed?.words ?? query, onlyFolders ? SearchFilter(isFolder: true) : typed?.filter)
+        // A file to make is not looked for.
+        let kind = nav.asksForFile && NewFile.request(query) != nil ? nil : kind
+        let results = find(typed?.words ?? query, onlyFolders ? SearchFilter(isFolder: true) : kind?.filter(with: typed?.filter) ?? typed?.filter)
         let plain = typed?.filter == nil ? nil : find(query, nil)
         // The Templates folder is only read once `new` was typed.
         let asksForFile = nav.asksForFile && !onlyFolders && NewFile.request(query) != nil
         outcome.list = builder.search(
             query, in: folder, contents: outcome.contents, results: results, command: command,
             searched: folder.map(index.searches) ?? true || !isReady,
-            new: asksForFile ? NewFile.Offer(query, templates: NewFile.templates(in: templatesFolder), chosen: chosen) : nil, plain: plain, dated: isNewest)
+            new: asksForFile ? NewFile.Offer(query, templates: NewFile.templates(in: templatesFolder), chosen: chosen) : nil, plain: plain, dated: isNewest || kind != nil && query.isEmpty, kind: kind)
         func say(_ reason: String, _ help: Help) {
             if outcome.list.rows.isEmpty {
                 outcome.help = help
-                outcome.list.note = "Nothing named \u{201C}\(query)\u{201D} where Pathbar can look.\n" + reason
+                outcome.list.note = (query.isEmpty ? "Nothing found" : "Nothing named \u{201C}\(query)\u{201D}") + " where Pathbar can look.\n" + reason
             } else {
                 outcome.list.note = reason
             }

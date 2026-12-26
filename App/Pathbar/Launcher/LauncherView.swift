@@ -1,8 +1,8 @@
 import PathbarCore
 import SwiftUI
 
-/// The panel: where you are and what you type on top, the list below, and a floating footer. It only draws;
-/// `LauncherModel` decides everything.
+/// The panel: where you are and what you type on top, the list below with the preview beside it, and a floating footer.
+/// It only draws; `LauncherModel` decides everything.
 struct LauncherView: View {
     let model: LauncherModel
     private var layout: PanelLayout { model.layout }
@@ -16,31 +16,47 @@ struct LauncherView: View {
                         if let note = model.emptyNote {
                             EmptyNote(text: note, help: model.help, openSettings: model.openSettings)
                         } else {
-                            ListView(model: model, visible: layout.size.height - LauncherPanel.stripHeight - Theme.footerInset)
+                            ListView(model: model, visible: height)
                         }
                     }
                     .frame(width: layout.list)
                     if layout.isPreviewShown {
-                        PreviewView(model: model.preview)
-                            .padding(.top, 4)
-                            .padding(.bottom, Theme.footerInset + 6)
-                            .padding(.trailing, 14)
+                        PreviewView(model: model.preview, height: height)
                             .overlay(alignment: .leading) { ListDivider(layout: layout) }
                     }
                 }
             }
             FooterView(model: model)
-            if let menu = model.menu {
-                ActionsView(model: model, menu: menu)
-                    .padding(.trailing, 14)
-                    .padding(.bottom, 56)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            }
+            menus
         }
         .frame(width: layout.size.width, height: layout.size.height)
         .foregroundStyle(Theme.text)
         .glassSurface(in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
         .tint(Theme.accentText)
+    }
+
+    /// Below the strip.
+    private var height: CGFloat { layout.size.height - LauncherPanel.stripHeight }
+
+    @ViewBuilder
+    private var menus: some View {
+        if model.menu != nil || model.dropMenu != nil {
+            // A click beside a menu only closes it.
+            Color.clear.contentShape(Rectangle()).onTapGesture { model.closeMenus() }.accessibilityHidden(true)
+        }
+        if let menu = model.menu {
+            ActionsView(model: model, menu: menu, room: height - 58)
+                .padding(.trailing, 14)
+                .padding(.bottom, 58)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        if let menu = model.dropMenu {
+            let isAtBottom = menu.which == .panel
+            DropMenuView(model: model, menu: menu)
+                .padding(isAtBottom ? .leading : .trailing, menu.which == .kinds && model.orderedFolder != nil ? 70 : 14)
+                .padding(isAtBottom ? .bottom : .top, isAtBottom ? 58 : 54)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isAtBottom ? .bottomLeading : .topTrailing)
+        }
     }
 }
 
@@ -49,11 +65,14 @@ private struct HeaderView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            BrandGlyph()
-                .foregroundStyle(Theme.text2)
-                .frame(width: 19, height: 19)
-                .padding(.trailing, 13)
-                .accessibilityHidden(true)
+            Group {
+                if model.nav.listed == nil {
+                    Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 32, height: 32).accessibilityHidden(true)
+                } else {
+                    BackButton { _ = model.handle(.up) }
+                }
+            }
+            .padding(.trailing, 6)
             if let choosing = model.choosing {
                 Text(choosing.title).foregroundStyle(Theme.accentText).lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 280, alignment: .leading).fixedSize(horizontal: true, vertical: false).padding(.trailing, 10)
@@ -62,7 +81,7 @@ private struct HeaderView: View {
                 PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: { model.editPath() })
             }
             PathField(
-                text: model.nav.text, focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
+                text: model.nav.text, edits: model.edits, focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
                 .frame(minWidth: 60, maxWidth: .infinity)
                 .overlay(alignment: .leading) {
                     // The field's own would keep its first text for as long as it is edited.
@@ -71,21 +90,65 @@ private struct HeaderView: View {
                             .padding(.leading, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-            WhereChip(folder: model.nav.listed, home: model.home, marked: model.marks.count)
-                .padding(.leading, 10)
-            HeaderButton(symbol: "clock", title: "Newest first", keys: "⌘D", isOn: model.isNewestFirst) { model.toggleNewest() }
-                .disabled(model.orderedFolder == nil)
-                .opacity(model.orderedFolder == nil ? 0.4 : 1)
-                .padding(.leading, 6)
-            HeaderButton(symbol: "sidebar.right", title: "Preview", keys: "⌘Y", isOn: model.layout.isPreviewShown) { model.togglePreview() }
-                .padding(.leading, 2)
-            HeaderButton(symbol: "pin", title: "Keep open", keys: "⌘P", isOn: model.isKept) { model.toggleKept() }
-                .padding(.leading, 2)
+            if model.canFilter {
+                HeaderMenuButton(symbol: "list.bullet", title: model.kind?.title ?? "All types", help: "Show only one kind", isOn: model.kind != nil) { model.toggle(.kinds) }
+                    .padding(.leading, 8)
+            }
+            if model.orderedFolder != nil, model.choosing == nil {
+                HeaderMenuButton(symbol: model.isNewestFirst ? "clock" : "arrow.up.arrow.down", title: nil, help: "Order: \(model.isNewestFirst ? "newest first" : "by name") (⌘D)", isOn: false) { model.toggle(.order) }
+            }
         }
-        .font(.system(size: 18))
-        .padding(.leading, 22)
+        .font(.system(size: 19))
+        .padding(.leading, 12)
         .padding(.trailing, 14)
         .frame(height: LauncherPanel.stripHeight)
+    }
+}
+
+private struct BackButton: View {
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text2)
+                .frame(width: 32, height: 32)
+                .background(isHovered ? Theme.highlight : .clear, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("Up one folder (⌘↑)")
+        .accessibilityLabel("Up one folder")
+    }
+}
+
+/// Opens one of the small menus of the top bar.
+private struct HeaderMenuButton: View {
+    let symbol: String
+    let title: String?
+    let help: String
+    let isOn: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+                if let title { Text(title).font(.system(size: 14)).lineLimit(1).fixedSize() }
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(isOn ? Theme.accentText : Theme.text2)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(isHovered ? Theme.highlight : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(help)
+        .accessibilityLabel(title ?? help)
     }
 }
 
@@ -109,82 +172,29 @@ private struct PathPrefix: View {
     }
 
     private var label: some View {
-        Text(text).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.head)
+        Text(text).foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.head)
     }
 }
 
-/// The line between the list and the preview, which can be dragged.
+/// The line between the list and the preview, which fades at both ends and can be dragged.
 private struct ListDivider: View {
     let layout: PanelLayout
     @State private var isHovered = false
 
     var body: some View {
-        Capsule().fill(Theme.text3).frame(width: 3, height: 36)
-            .opacity(isHovered ? 0.8 : 0)
-            .frame(width: 10)
-            .frame(maxHeight: .infinity)
-            .padding(.bottom, Theme.footerInset)
+        LinearGradient(
+            stops: [.init(color: .clear, location: 0), .init(color: Theme.hairline, location: 0.08), .init(color: Theme.hairline, location: 0.88), .init(color: .clear, location: 1)],
+            startPoint: .top, endPoint: .bottom)
+            .frame(width: 1)
+            .overlay { Capsule().fill(Theme.text3).frame(width: 3, height: 36).opacity(isHovered ? 0.8 : 0) }
+            .frame(width: 11)
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
             .pointerStyle(.columnResize)
             // From the panel's edge, since this line moves along.
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { layout.wantedList = PanelPlacement.listWidth($0.location.x, in: layout.size.width) })
-            .offset(x: -7)
+            .offset(x: -5)
             .accessibilityHidden(true)
-    }
-}
-
-/// A small round button in the strip, mint while it is on.
-private struct HeaderButton: View {
-    let symbol: String
-    let title: String
-    let keys: String
-    let isOn: Bool
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .symbolVariant(isOn ? .fill : .none)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(isOn ? Theme.accentText : Theme.text3)
-                .frame(width: 26, height: 26)
-                .background(isOn ? Theme.accentSoft : isHovered ? Theme.highlight : .clear, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help("\(title) (\(keys))")
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-private struct WhereChip: View {
-    let folder: String?
-    let home: String
-    let marked: Int
-
-    var body: some View {
-        HStack(spacing: 7) {
-            if marked > 0 {
-                Text("\(marked) marked").foregroundStyle(Theme.accentText)
-            } else if let folder {
-                let name = folder == home ? "Home" : folder == "/" ? "Macintosh HD" : (folder as NSString).lastPathComponent
-                ItemIcon(path: folder, name: name, isFolder: true, size: 14)
-                Text(name).lineLimit(1).truncationMode(.middle)
-            } else {
-                Text("Everywhere")
-            }
-        }
-        .font(.system(size: 12.5, weight: .medium))
-        .padding(.leading, folder == nil || marked > 0 ? 10 : 8)
-        .padding(.trailing, 10)
-        .frame(height: 22)
-        .frame(maxWidth: 140)
-        .background(Theme.chip, in: Capsule())
-        .fixedSize()
     }
 }
 
@@ -199,10 +209,11 @@ private struct ListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let margin: CGFloat = Theme.rowHeight
+    private static let top: CGFloat = 4
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            LinesLayout(height: model.height + Theme.listFade) {
+            LinesLayout(height: model.height + Theme.footerInset) {
                 if let line = model.line(of: model.highlighted) {
                     RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
                         .fill(Theme.highlight)
@@ -233,7 +244,9 @@ private struct ListView: View {
                         .disabled(renaming.isBusy)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.top, Self.top)
+            .padding(.leading, 12)
+            .padding(.trailing, model.layout.isPreviewShown ? 8 : 12)
         }
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, new in
@@ -241,13 +254,7 @@ private struct ListView: View {
             let row = (new / Theme.rowHeight).rounded() * Theme.rowHeight
             if top != row { top = row }
         }
-        .mask {
-            VStack(spacing: 0) {
-                Rectangle()
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Theme.listFade)
-            }
-        }
-        .padding(.bottom, Theme.footerInset)
+        .mask { FooterFade() }
         // A pointer that already rests where the panel opens has not chosen anything.
         .onChange(of: model.focusToken) { pointer.location = NSEvent.mouseLocation }
         .onChange(of: model.revision, initial: true) { show(model.highlighted, fresh: true) }
@@ -272,7 +279,16 @@ private struct ListView: View {
     @ViewBuilder
     private func content(_ line: LauncherModel.Line) -> some View {
         switch line.content {
-        case .header(let title, let count): SectionHeader(title: title, count: count)
+        case .header(let title, let count):
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .accessibilityLabel(count.isEmpty ? title : "\(title), \(count)")
+                .accessibilityAddTraits(.isHeader)
         case .note(let text):
             Text(text)
                 .font(.system(size: 12))
@@ -293,7 +309,7 @@ private struct ListView: View {
     /// Moves as little as needed, and all the way up when the first rows are reached so their header shows.
     private func show(_ index: Int, fresh: Bool) {
         guard let line = model.line(of: index) else { return }
-        let room = visible - Theme.listFade
+        let room = visible - Theme.footerInset - Self.top
         var target = fresh ? 0 : pointer.offset
         if index <= 1, line.y + line.height <= room {
             target = 0
@@ -350,21 +366,16 @@ private struct LinesLayout: Layout {
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
 }
 
-private struct SectionHeader: View {
-    let title: String
-    let count: String
+/// What runs under the footer fades out before it.
+struct FooterFade: View {
+    var isOn = true
 
     var body: some View {
-        HStack(spacing: 7) {
-            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            Text(count).font(.system(size: 11.5)).opacity(0.75)
+        VStack(spacing: 0) {
+            Rectangle()
+            LinearGradient(colors: [.black, isOn ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 54)
+            Rectangle().opacity(isOn ? 0 : 1).frame(height: 44)
         }
-        .foregroundStyle(Theme.text3)
-        .padding(.horizontal, 10)
-        .padding(.bottom, 5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -405,22 +416,8 @@ private struct EmptyNote: View {
             }
         }
         .font(.system(size: 13))
-        .padding(.horizontal, 60)
+        .padding(.horizontal, 32)
         .padding(.top, 70)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-}
-
-/// A prompt and a slash. A placeholder until Pathbar has its own mark.
-struct BrandGlyph: View {
-    var body: some View {
-        Path { path in
-            path.move(to: CGPoint(x: 3.5, y: 4.5))
-            path.addLine(to: CGPoint(x: 8.5, y: 9.5))
-            path.addLine(to: CGPoint(x: 3.5, y: 14.5))
-            path.move(to: CGPoint(x: 11.8, y: 15.5))
-            path.addLine(to: CGPoint(x: 15.2, y: 3.5))
-        }
-        .stroke(style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round))
     }
 }

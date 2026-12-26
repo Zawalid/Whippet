@@ -1,0 +1,130 @@
+import PathbarCore
+import SwiftUI
+
+/// A small menu that hangs from a button of the panel: All types, the order, or the panel's own.
+struct DropMenu: Equatable {
+    enum Which { case kinds, order, panel }
+
+    var which: Which
+    var highlighted: Int
+}
+
+/// One line of it.
+struct DropEntry: Identifiable {
+    var title: String
+    var symbol: String?
+    /// What to type or press for the same.
+    var hint = ""
+    var isOn = false
+    /// A line is drawn above it.
+    var isApart = false
+    var act: @MainActor (LauncherModel) -> Void
+
+    var id: String { title }
+}
+
+extension LauncherModel {
+    func entries(_ which: DropMenu.Which) -> [DropEntry] {
+        switch which {
+        case .kinds:
+            [DropEntry(title: "All types", isOn: kind == nil) { $0.show(only: nil) }] + KindFilter.allCases.map { kind in
+                DropEntry(title: kind.title, hint: kind.word, isOn: self.kind == kind, isApart: kind == .folders || kind == .today) { $0.show(only: kind) }
+            }
+        case .order:
+            [
+                DropEntry(title: "Newest first", hint: "⌘ D", isOn: isNewestFirst) { $0.order(newest: true) },
+                DropEntry(title: "By name", isOn: !isNewestFirst) { $0.order(newest: false) },
+            ]
+        case .panel:
+            (this.map { this in [DropEntry(title: "Actions for \(this.name)", symbol: "folder") { $0.openFolderMenu() }] } ?? []) + [
+                DropEntry(title: "Keep open", symbol: "pin", hint: "⌘ P", isOn: isKept, isApart: this != nil) { $0.toggleKept() },
+                DropEntry(title: layout.isPreviewShown ? "Hide preview" : "Show preview", symbol: "sidebar.right", hint: "⌘ Y") { $0.togglePreview() },
+                DropEntry(title: "Settings", symbol: "gearshape", hint: "⌘ ,", isApart: true) { $0.openSettings() },
+            ]
+        }
+    }
+
+    func toggle(_ which: DropMenu.Which) {
+        if renaming != nil { return }
+        let isShown = dropMenu?.which == which
+        closeMenus()
+        if !isShown { dropMenu = DropMenu(which: which, highlighted: which == .panel ? 0 : entries(which).firstIndex(where: \.isOn) ?? 0) }
+    }
+
+    func choose(_ entry: DropEntry) {
+        dropMenu = nil
+        entry.act(self)
+    }
+
+    /// False when the key goes on to what is behind the menu, which it closes.
+    func handleInDropMenu(_ key: LauncherKey) -> Bool {
+        guard let menu = dropMenu else { return false }
+        let entries = entries(menu.which)
+        switch key {
+        case .close: dropMenu = nil
+        case .move(let step): dropMenu?.highlighted = min(max(abs(step) == 1 ? (menu.highlighted + step + entries.count) % entries.count : menu.highlighted + step, 0), entries.count - 1)
+        case .run: if entries.indices.contains(menu.highlighted) { choose(entries[menu.highlighted]) }
+        default:
+            dropMenu = nil
+            return false
+        }
+        return true
+    }
+}
+
+struct DropMenuView: View {
+    let model: LauncherModel
+    let menu: DropMenu
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(model.entries(menu.which).enumerated()), id: \.element.id) { index, entry in
+                if entry.isApart { MenuLine() }
+                Button { model.choose(entry) } label: {
+                    HStack(spacing: 10) {
+                        if let symbol = entry.symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 18) }
+                        Text(entry.title).lineLimit(1).truncationMode(.middle).foregroundStyle(entry.isOn ? Theme.accentText : Theme.text)
+                        Spacer(minLength: 18)
+                        Text(entry.hint).font(.system(size: 12.5)).foregroundStyle(Theme.text3)
+                    }
+                    .modifier(MenuRow(isSelected: index == menu.highlighted))
+                }
+                .buttonStyle(.plain)
+                .onHover { if $0 { model.dropMenu?.highlighted = index } }
+                .accessibilityAddTraits(entry.isOn ? .isSelected : [])
+            }
+        }
+        .frame(width: menu.which == .panel ? 236 : 204)
+        .modifier(MenuSurface())
+    }
+}
+
+struct MenuRow: ViewModifier {
+    static let height: CGFloat = 33
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 13.5))
+            .padding(.horizontal, 10)
+            .frame(height: Self.height)
+            .background(isSelected ? Theme.highlight : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+
+struct MenuLine: View {
+    static let height: CGFloat = 11
+
+    var body: some View { Theme.divider.frame(height: 1).padding(.horizontal, 10).frame(height: Self.height).accessibilityHidden(true) }
+}
+
+struct MenuSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(6)
+            .background(Theme.menuFill)
+            .glassSurface(in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+    }
+}

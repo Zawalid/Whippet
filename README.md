@@ -22,6 +22,7 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Return, on a file | Open it |
 | Command-Return | Open the folder in Finder, or show the file there |
 | Backspace with nothing typed, Command-Up | Up one folder |
+| Up arrow from the first item | The folder you are in: Return opens it in Finder, Command-K has its actions |
 | Tab, `/` | Go into the highlighted folder |
 | Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
 | Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
@@ -36,10 +37,13 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Command-M | Move to another folder. Copy to is in the actions |
 | Command-Z, with nothing typed | Undo the last rename or move, until the panel closes |
 | Command-P | Keep the panel open |
-| Escape | Take the marks away, then close |
+| Escape | Take the marks away, then the chosen type, then close |
 
 Command-A selects the path too. The panel reopens where you left it. Drag its top to move it: lines show where it catches.
 Drag its edges to resize it, and the line beside the preview to divide it. A double-click on the top puts it all back.
+
+All types, at the top, shows only folders, pictures, documents, code, films, or what changed today or this week. The button
+at the bottom left says where you are, and has Keep open, the preview and settings.
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.

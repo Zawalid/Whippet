@@ -210,6 +210,10 @@ final class Check {
             let window = value == "menubar" ? menuBar?.window ?? launcher.panel : value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
             print("FRAME \(window.windowNumber)")
         case "preview": preview(launcher)
+        // Opens one of the small menus, as a click on its button does.
+        case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "order" ? .order : .panel)
+        // A picture of the panel, made without the screen. The glass is left out.
+        case "picture": picture(launcher.panel, value)
         case "sections":
             for case .header(let title, let count) in launcher.model.lines.map(\.content) { print("  SECTION \(title) \(count)") }
             print("  DATES \(launcher.model.rows.compactMap { row in row.date.map { row.name + " " + DateGroups.label($0) } }) filters \(launcher.model.filterRanges.count)")
@@ -229,6 +233,14 @@ final class Check {
 
     private func say(_ step: String, _ time: Double) { print(String(format: "%@  %.1f ms", step, time)) }
 
+    private func picture(_ window: NSWindow, _ path: String) {
+        guard let view = window.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.layoutSubtreeIfNeeded()
+        view.cacheDisplay(in: view.bounds, to: image)
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+        print("PICTURE \(path)")
+    }
+
     private func preview(_ launcher: LauncherController) {
         let model = launcher.model.preview
         let shown = switch model.content {
@@ -237,13 +249,13 @@ final class Check {
         case .text(let text, let starts, let wraps): "text \(text.length) letters \(starts.count) lines \(wraps ? "wrapped" : "code")"
         case .picture(let image): "picture \(image.width)x\(image.height)"
         case .pdf(let document): "pdf \(document.pageCount)"
-        case .folder(let items, let more): "folder \(items.prefix(5).map(\.name)) more \(max(more, 0))"
+        case .folder(let items, let count, _): "folder \(items.prefix(5).map(\.name)) of \(count)"
         case .quickLook: "quick look"
         case .cloud: "cloud"
-        case .several(let rows): "several \(rows.map(\.name))"
+        case .several(let rows, _): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
-        print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.facts)\"\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
+        print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.details.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
     }
 
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
@@ -254,6 +266,9 @@ final class Check {
         if let renaming = model.renaming { print("  renaming \(renaming.row.name)") }
         if let large = model.large { print("  large \((large as NSString).lastPathComponent)") }
         if let choosing = model.choosing { print("  choosing \(choosing.title)") }
+        if model.isOnFolder { print("  on the folder itself") }
+        if let kind = model.kind { print("  only \(kind.title)") }
+        if let menu = model.dropMenu { print("  small menu \(model.entries(menu.which).map { ($0.isOn ? "*" : "") + $0.title }) highlight \(menu.highlighted)") }
         if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"") }
         if let editor = (NSApp.windows.first { $0 is LauncherPanel }?.firstResponder as? NSTextView) {
             print("  field \"\(editor.string)\" selection \(editor.selectedRange())")

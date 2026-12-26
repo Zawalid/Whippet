@@ -113,10 +113,10 @@ run() {
   check menubar-gone "" "$two;vanish:Documents/Contract.pdf;menubar;wait:200;menubar-state" 'recent ["Embers"]'
 
   # The preview beside the list.
-  check preview-code "" "open;type:code;wait:400;preview" 'shown of "code.swift" text' '3 lines code' '3 lines, '
+  check preview-code "" "open;type:code;wait:400;preview" 'shown of "code.swift" text' '3 lines code' 'Kind Swift Source Code, Lines 3, Size'
   check preview-picture "" "open;type:dot;wait:400;preview" 'picture 1x1'
-  check preview-pdf "" "open;type:pages;wait:400;preview" 'pdf 2 facts "2 pages'
-  check preview-folder "" "open;type:documents;wait:400;preview" 'folder ["Studies", "Contract.pdf", "Invoice.pdf"]' '3 items'
+  check preview-pdf "" "open;type:pages;wait:400;preview" 'pdf 2 facts' 'Pages 2,'
+  check preview-folder "" "open;type:documents;wait:400;preview" 'folder ["Studies", "Contract.pdf", "Invoice.pdf"] of 3' 'Holds 3 items'
   check preview-step-in "" "open;type:long;wait:400;key:right;wait:100;preview;key:space;wait:100;preview;key:left;preview;type:x;state" 'focused' 'focused scrolled' 'text "longx"'
   check preview-type-back "" "open;type:long;wait:400;key:right;wait:100;type:er;state;preview" 'text "longer"' 'no:focused'
   check preview-hide "" "open;type:long;wait:400;key:cmd-y;preview;key:cmd-y;wait:400;preview" 'PREVIEW hidden of "" nothing' 'PREVIEW shown of "long.txt" text'
@@ -124,25 +124,25 @@ run() {
   check preview-changes "" "open;type:long;wait:400;key:cmd-a;type:dot;wait:1200;preview" 'of "dot.png" picture' 'no:text'
 
   # Order and filters.
-  check newest-downloads "" "open;paste:~/Downloads;key:return;sections;key:cmd-d;sections" 'SECTION Today 5 items' 'SECTION In Downloads 5 items'
+  check newest-downloads "" "open;paste:~/Downloads;key:return;sections;key:cmd-d;sections" 'SECTION Today 5 items' 'DATES []'
   check newest-remembered "" "open;paste:~/Documents;key:return;key:cmd-d;key:esc;open;wait:100;sections" 'SECTION Today 3 items'
   check arrived "" "open;wait:300;sections" 'SECTION Just arrived' 'SECTION Pinned 4 items'
   check filter-ending "" "open;type:.pdf;wait:100;sections;state" 'filters 1' '"Contract.pdf"' '"Invoice.pdf"' '"pages.pdf"' 'no:todo.txt'
   check filter-words "" "open;type:folder doc today;wait:100;sections;state" 'filters 2' '"Documents"' '"docs"'
   check filter-only-name "" "open;type:today;wait:100;sections" 'filters 0'
 
-  # Several files. The first row of a folder is the folder itself, and Studies comes after it.
+  # Several files. In Documents, Studies comes before the two files.
   local docs="open;paste:~/Documents;key:return"
   check mark "" "$docs;key:down;key:shift-down;key:shift-down;state;key:cmd-c;key:shift-cmd-c;key:esc;state" 'marked ["Contract.pdf", "Invoice.pdf"]' 'Documents/Contract.pdf\n' 'COPY items([' 'STATE open'
   check mark-stays "" "$docs;key:down;key:shift-down;key:cmd-up;type:todo;key:shift-down;state" 'marked ["Contract.pdf", "todo.txt"]'
   check mark-off "" "$docs;key:down;key:shift-down;key:up;key:shift-down;state" 'no:marked'
   check mark-open "" "$docs;key:down;key:shift-down;key:shift-down;key:return;wait:200;state" 'Documents/Contract.pdf' 'Documents/Invoice.pdf' 'STATE closed'
   check mark-menu "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;state" '"Open 2 items"' '"Copy paths"' '"Move to Trash"' 'no:"Rename"' 'no:"Quick Look"'
-  check mark-trash "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;type:trash;key:return;state;key:return;wait:300;state" 'Documents/Contract.pdf' 'Documents/Invoice.pdf' 'Moved 2 items to the Trash.' 'rows ["Documents", "Studies"]'
+  check mark-trash "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;type:trash;key:return;state;key:return;wait:300;state" 'Documents/Contract.pdf' 'Documents/Invoice.pdf' 'Moved 2 items to the Trash.' 'rows ["Studies"]'
   check mark-preview "" "$docs;key:down;key:shift-down;key:shift-down;key:up;wait:200;preview" 'several ["Contract.pdf", "Invoice.pdf"]'
   check large "" "$docs;key:down;key:shift-cmd-y;wait:300;state;key:down;wait:300;state;key:esc;state" 'large Contract.pdf' 'large Invoice.pdf' 'STATE open'
-  # Rows are 38 points high: the folder itself from 52, then a heading of 30.
-  check mark-clicks "" "$docs;cmd-click:100,139;point:3;shift-click:100,215;state;cmd-click:100,177;state" 'marked ["Studies", "Contract.pdf", "Invoice.pdf"]' 'marked ["Studies", "Invoice.pdf"]' 'no:OPEN'
+  # Rows are 38 points high, the first from 66.
+  check mark-clicks "" "$docs;cmd-click:100,85;point:2;shift-click:100,161;state;cmd-click:100,123;state" 'marked ["Studies", "Contract.pdf", "Invoice.pdf"]' 'marked ["Studies", "Invoice.pdf"]' 'no:OPEN'
   check mark-held-at-end "" "$docs;key:down;key:shift-down;held:shift-down;held:shift-down;held:shift-down;held:shift-down;state" 'marked ["Contract.pdf", "Invoice.pdf"]'
   check preview-pointed-away "" "open;paste:~/Downloads;key:return;key:down;key:right;wait:100;wait:400;key:right;wait:100;preview;point:2;wait:400;type:lon;state" 'focused' 'at ~/Downloads text "lon"'
   check preview-menu "" "open;type:long;wait:400;key:right;wait:100;key:cmd-k;key:down;state;key:esc;state" 'menu [' 'text "long"'
@@ -159,15 +159,29 @@ run() {
   check rename-undo "" "$docs;key:down;key:cmd-r;wait:100;type:Offer;key:return;wait:200;key:cmd-z;wait:200;state" 'Named Contract.pdf again.' 'highlight "Contract.pdf"'
   check rename-closed "" "$contract;key:cmd-r;wait:100;type:Offer;key:esc;key:esc;open;wait:100;state" 'no:renaming' 'highlight "Contract.pdf"' 'no:RENAME'
   check move "" "$contract;key:cmd-m;wait:100;state;type:emb;state;key:return;wait:300;state;read:Personal/Projects/Embers/Contract.pdf" 'choosing Move Contract.pdf to' 'highlight "Embers"' 'at start text "contr"' 'Moved Contract.pdf to Embers.' 'READ kept'
-  check move-inside "" "$contract;key:cmd-m;type:emb;key:tab;wait:100;state;key:return;wait:300;state" 'rows ["Embers", "docs"]' 'highlight "docs"' 'Moved Contract.pdf to docs.'
+  check move-inside "" "$contract;key:cmd-m;type:emb;key:tab;wait:100;state;key:down;state;key:return;wait:300;state" 'rows ["docs"]' 'on the folder itself' 'highlight "docs"' 'Moved Contract.pdf to docs.'
+  check move-looked-into "" "$contract;key:cmd-m;type:emb;key:tab;wait:100;key:return;wait:300;state" 'Moved Contract.pdf to Embers.'
   check move-escape "" "$docs;key:down;key:cmd-m;type:emb;key:esc;wait:100;state" 'at ~/Documents text "" highlight "Contract.pdf"' 'no:MOVE TO'
   check move-taken "" "$contract;put:Personal/Projects/Embers/Contract.pdf;key:cmd-m;type:emb;key:return;wait:300;state" 'already there. Nothing was moved.'
   check move-only-folders "" "$contract;key:cmd-m;type:contr;wait:100;state" 'no:highlight "Contract.pdf"' 'choosing'
   check move-close "" "$docs;key:down;key:cmd-m;type:emb;key:cmd-z;key:cmd-r;key:cmd-k;state;key:esc;key:esc;open;wait:100;state" 'no:renaming' 'no:menu [' 'at ~/Documents'
-  check move-several-undo "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-m;type:emb;key:return;wait:300;state;key:cmd-z;wait:300;state" 'Moved 2 items to Embers.' 'rows ["Documents", "Studies"]' 'Put back 2 items.' 'rows ["Documents", "Studies", "Contract.pdf", "Invoice.pdf"]'
+  check move-several-undo "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-m;type:emb;key:return;wait:300;state;key:cmd-z;wait:300;state" 'Moved 2 items to Embers.' 'rows ["Studies"]' 'Put back 2 items.' 'rows ["Studies", "Contract.pdf", "Invoice.pdf"]'
   check move-stays "" "open;paste:~;key:return;key:cmd-m;state" 'macOS needs Desktop where it is.' 'no:choosing'
   check copy-to "" "$contract;key:cmd-k;type:copy to;key:return;wait:100;type:emb;key:return;wait:300;state;read:Personal/Projects/Embers/Contract.pdf;read:Documents/Contract.pdf" 'Copied Contract.pdf to Embers.' 'READ kept' 'no:READ nothing'
   check undo-text "" "open;type:contr;key:cmd-z;state" 'no:Named' 'no:Put back'
+
+  # The folder shown, and the small menus.
+  check folder-itself "" "$docs;key:up;wait:400;state;preview;key:return;wait:200" 'on the folder itself' 'folder ["Studies"' 'FINDER ' 'no:OPEN'
+  check folder-itself-around "" "$docs;key:down;key:down;key:down;state;key:down;state" 'on the folder itself' 'highlight "Studies"'
+  check folder-empty "" "$docs;key:return;wait:100;state;key:cmd-k;state;key:esc;key:cmd-up;state" 'at ~/Documents/Studies text "" highlight "Studies"' 'on the folder itself' 'menu [' 'at ~/Documents text "" highlight "Studies"'
+  check folder-actions "" "$docs;menu:panel;state;key:return;wait:100;state;key:cmd-c;wait:100" 'small menu ["Actions for Documents", "Keep open", "Hide preview", "Settings"] highlight 0' 'menu [' 'COPY text('
+  check field-cleared "" "open;paste:~/Personal/Projects/Embers;key:return;wait:300;state" 'at ~/Personal/Projects/Embers text ""' 'field "" selection'
+  check kinds "" "open;menu:kinds;state;key:down;key:down;key:return;wait:200;state;key:esc;state" 'small menu ["*All types", "Folders", "Pictures"' 'only Pictures' '"dot.png"' 'STATE open at start'
+  check kinds-with-text "" "open;menu:kinds;key:down;key:return;type:do;wait:100;state;key:esc;wait:100;state;key:esc;state" 'only Folders' 'highlight "Documents"' 'text "do"' 'STATE closed'
+  check kinds-nothing "" "open;menu:kinds;key:down;key:down;key:down;key:down;key:down;key:return;wait:200;state" 'only Films' 'Only films are shown.'
+  check kinds-typing-goes-on "" "open;menu:kinds;type:contr;state;key:return;wait:100" 'text "contr" highlight "Contract.pdf"' 'no:small menu' 'OPEN '
+  check kinds-not-when-moving "" "open;menu:kinds;key:down;key:down;key:return;wait:200;key:cmd-m;wait:100;state" 'choosing Move dot.png to' 'no:only Pictures'
+  check order "" "open;paste:~/Downloads;key:return;menu:order;state;key:down;key:return;wait:100;sections" 'small menu ["*Newest first", "By name"] highlight 0' 'DATES []'
 
   # Staying open, and the other form of the path.
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'

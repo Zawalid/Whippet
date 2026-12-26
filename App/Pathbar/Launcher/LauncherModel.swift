@@ -43,10 +43,18 @@ final class LauncherModel {
     private(set) var revision = 0
     private(set) var notice: Notice?
     private(set) var menu: ActionMenu?
+    /// One of the small menus of the top bar and the footer.
+    var dropMenu: DropMenu?
+    /// Chosen in the All types menu. Only for this showing.
+    private(set) var kind: KindFilter?
+    /// The folder shown, highlighted when `highlighted` is `LauncherList.folderItself`.
+    private(set) var this: LauncherRow?
     /// Clicking elsewhere and opening files leave the panel open. Only for this showing.
     private(set) var isKept = false
     /// Changes when the field should take focus; `selection` says with what selected, and nil means nothing.
     var focusToken = 0
+    /// How often the field was typed in.
+    private(set) var edits = 0
     var selection: NSRange?
 
     // Several files, renaming and moving: see LauncherModel+Files.
@@ -143,7 +151,7 @@ final class LauncherModel {
         // The start screen lists the last thing used first, so there it begins at the top.
         left = folder != nil || nav.listed == nil && nav.text.isEmpty ? nil : selected?.id
         isReopening = true
-        (contents, menu, finder, waiting) = (nil, nil, nil, [])
+        (contents, menu, dropMenu, finder, waiting) = (nil, nil, nil, nil, [])
         setNotice(nil)
         large = nil
         hasFullDiskAccess = checksAccess()
@@ -168,7 +176,7 @@ final class LauncherModel {
         isAskingFinder = false
         isOpen = false
         forgetFiles()
-        menu = nil
+        (menu, dropMenu, kind) = (nil, nil, nil)
         large = nil
         isKept = false
         preview.clear()
@@ -221,7 +229,7 @@ final class LauncherModel {
             isSettled = false
             return
         }
-        if nav.listed == nil, nav.query.isEmpty {
+        if nav.listed == nil, nav.query.isEmpty, kind == nil {
             contents = nil
             if choosing != nil {
                 let places = usage.value.folders()
@@ -234,7 +242,7 @@ final class LauncherModel {
         if contents?.folder != folder { contents = nil }
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
-            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased, isNewest: isNewestFirst && choosing == nil, onlyFolders: choosing != nil)
+            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased, isNewest: isNewestFirst && choosing == nil, onlyFolders: choosing != nil, kind: choosing == nil ? kind : nil)
         let current = generation
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
@@ -247,7 +255,7 @@ final class LauncherModel {
     }
 
     private func clear() {
-        (rows, lines, height, emptyNote, help, highlighted) = ([], [], 0, nil, nil, 0)
+        (rows, lines, height, emptyNote, help, highlighted, this) = ([], [], 0, nil, nil, 0, nil)
     }
 
     private func apply(_ outcome: ListJob.Outcome, keepsHighlight: Bool) {
@@ -262,13 +270,13 @@ final class LauncherModel {
         let old = keepsHighlight ? selected?.id : left
         (isReopening, left) = (false, nil)
         let list = outcome.list
-        rows = list.rows
+        (rows, this) = (list.rows, list.this)
         shown = list
         help = outcome.help
         emptyNote = rows.isEmpty ? list.note : nil
         lay(out: list)
         // When the highlighted item is gone, the next one takes its place.
-        highlighted = old.flatMap { id in rows.firstIndex { $0.id == id } } ?? min(old == nil ? list.initial : highlighted, max(rows.count - 1, 0))
+        highlighted = place(of: old, or: old == nil ? list.initial : highlighted)
         if !keepsHighlight || old == nil {
             revision += 1
             anchor = selected?.id
@@ -306,11 +314,22 @@ final class LauncherModel {
         guard shown.rows != rows else { return }
         rows = shown.rows
         lay(out: shown)
-        highlighted = old.flatMap { id in rows.firstIndex { $0.id == id } } ?? min(index, max(rows.count - 1, 0))
+        highlighted = place(of: old, or: index)
         followHighlight()
     }
 
-    var selected: LauncherRow? { rows.indices.contains(highlighted) ? rows[highlighted] : nil }
+    /// Where an item is in the list now, or else the nearest there is to a number.
+    private func place(of id: String?, or index: Int) -> Int {
+        if let id {
+            if id == this?.id { return LauncherList.folderItself }
+            if let row = rows.firstIndex(where: { $0.id == id }) { return row }
+        }
+        if this != nil, rows.isEmpty || index == LauncherList.folderItself { return LauncherList.folderItself }
+        return max(min(index, rows.count - 1), 0)
+    }
+
+    var selected: LauncherRow? { isOnFolder ? this : rows.indices.contains(highlighted) ? rows[highlighted] : nil }
+    var isOnFolder: Bool { highlighted == LauncherList.folderItself }
 
     /// The highlighted item, for actions that need one on the disk.
     var item: LauncherRow? { selected.flatMap { $0.exists ? $0 : nil } }
@@ -340,7 +359,7 @@ final class LauncherModel {
 
     /// The index changed while the panel is open. Only a search shows it.
     func indexChanged() {
-        if !nav.query.isEmpty, isSettled { refresh(background: true) }
+        if !nav.query.isEmpty || kind != nil, isSettled { refresh(background: true) }
     }
 
     /// Recent items that no longer exist are left out. Other drives are not asked: they may not answer.
@@ -377,14 +396,30 @@ final class LauncherModel {
         refresh()
     }
 
+    func order(newest: Bool) { if newest != isNewestFirst { toggleNewest() } }
+
+    // MARK: One kind only
+
+    func show(only new: KindFilter?) {
+        guard new != kind else { return }
+        kind = new
+        (left, isReopening) = (nil, false)
+        setNotice(nil)
+        refresh()
+    }
+
+    /// Whether the menu has any use here: not among folders to move to, nor in a path being written.
+    var canFilter: Bool { choosing == nil && !nav.isPath }
+
     // MARK: Typing and moving
 
     /// Returns the text the field should hold, which is not always what was typed.
     func edited(_ new: String) -> String {
+        edits += 1
         guard new != nav.text else { return new }
         setNotice(nil)
         waiting = []
-        (menu, left, isReopening) = (nil, nil, false)
+        (menu, dropMenu, left, isReopening) = (nil, nil, nil, false)
         asksToOpen = false
         let edit = nav.edit(new)
         if NewFile.request(nav.query) == nil { template = nil }
@@ -440,8 +475,8 @@ final class LauncherModel {
     }
 
     func highlight(_ index: Int, isPointer: Bool = false) {
-        guard menu == nil, rows.indices.contains(index) else { return }
-        if !isPointer { anchor = rows[index].id }
+        guard menu == nil, dropMenu == nil, rows.indices.contains(index) || index == LauncherList.folderItself && this != nil else { return }
+        if !isPointer { anchor = rows.indices.contains(index) ? rows[index].id : nil }
         guard index != highlighted else { return }
         highlighted = index
         followHighlight()
@@ -456,12 +491,13 @@ final class LauncherModel {
             handleInMenu(key, menu.rows)
             return true
         }
+        if dropMenu != nil, handleInDropMenu(key) { return true }
         if choosing != nil, let isUsed = handleChoosing(key) { return isUsed }
         let isConfirmed = asksToOpen
         asksToOpen = false
         switch key {
         case .close:
-            if large != nil { large = nil } else if !marks.isEmpty { clearMarks() } else { close() }
+            if large != nil { large = nil } else if !marks.isEmpty { clearMarks() } else if kind != nil { show(only: nil) } else { close() }
         case .run: whenSettled { $0.run(isConfirmed: isConfirmed) }
         case .finder: whenSettled { $0.showInFinder($0.targets) }
         case .mark(let step, let isHeld): whenSettled { $0.mark(step, isHeld: isHeld) }
@@ -511,9 +547,11 @@ final class LauncherModel {
     private func move(_ step: Int) {
         setNotice(nil)
         guard !rows.isEmpty else { return }
-        // One step wraps around; a page stops at the end.
+        // One step goes around, by way of the folder itself; a page stops at the end.
         let next = highlighted + step
-        highlight(abs(step) == 1 ? (next + rows.count) % rows.count : min(max(next, 0), rows.count - 1))
+        guard abs(step) == 1 else { return highlight(min(max(next, 0), rows.count - 1)) }
+        let first = this == nil ? 0 : LauncherList.folderItself
+        highlight(next < first ? rows.count - 1 : next >= rows.count ? first : next)
     }
 
     /// While the action list is open every key is for it, and acts on the item it was opened for.
@@ -555,7 +593,7 @@ final class LauncherModel {
 
     func click(_ index: Int, flags: NSEvent.ModifierFlags = []) {
         // A click beside the action list only closes it, and one beside a name being written leaves that as it was.
-        if menu != nil { return menu = nil }
+        if menu != nil || dropMenu != nil { return (menu, dropMenu) = (nil, nil) }
         if renaming != nil { return cancelRenaming() }
         guard isSettled, rows.indices.contains(index) else { return }
         asksToOpen = false
@@ -563,8 +601,8 @@ final class LauncherModel {
         (highlighted, anchor) = (index, rows[index].id)
         followHighlight()
         let row = rows[index]
-        // A click must not move files at once, except on the folder being looked into.
-        if choosing != nil { row.kind == .thisFolder ? choose() : enter(row) } else { run(row) }
+        // A click must not move files at once.
+        if choosing != nil { enter(row) } else { run(row) }
     }
 
     // MARK: New files
@@ -802,6 +840,7 @@ final class LauncherModel {
 
     private func openMenu(for rows: [LauncherRow]) {
         if preview.isFocused { stepOut() }
+        dropMenu = nil
         large = nil
         setNotice(nil)
         let canChange = rows.allSatisfy { !ProtectedPlaces.mustStay($0.path, home: home) }
@@ -809,6 +848,17 @@ final class LauncherModel {
             ? ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange)
             : ItemAction.available(for: rows[0], commands: commands(), isPinned: usage.value.isPinned(rows[0].path), canChange: canChange))
     }
+
+    /// For the mouse, which cannot reach the folder shown with the arrow keys.
+    func openFolderMenu() {
+        whenSettled { model in
+            guard let this = model.this else { return }
+            model.highlight(LauncherList.folderItself)
+            model.openMenu(for: [this])
+        }
+    }
+
+    func closeMenus() { (menu, dropMenu) = (nil, nil) }
 
     private func closeMenu() {
         if let menu, menu.isOpenWith { openMenu(for: menu.rows) } else { menu = nil }
