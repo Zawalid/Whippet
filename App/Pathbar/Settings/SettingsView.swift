@@ -1,5 +1,6 @@
 import AppKit
 import FileIndex
+import FinderSync
 import PathbarCore
 import SwiftUI
 
@@ -48,6 +49,7 @@ struct SettingsView: View {
     let templates: String
     @State private var newFolder = ""
     @State private var fullDiskAccess = FullDiskAccess.isGranted
+    @State private var finderMenu = FIFinderSyncController.isExtensionEnabled
 
     var body: some View {
         ScrollView {
@@ -122,6 +124,18 @@ struct SettingsView: View {
                         }
                     }
                 }
+                section("Right-click menu in Finder")
+                card {
+                    line("In Finder", finderMenu ? "On, while Pathbar is running." : "Off. Turn on Pathbar in the list of Finder extensions.") {
+                        Button("Open Settings") { FIFinderSyncController.showExtensionManagementInterface() }
+                    }
+                    separator
+                    line("New file", "Text, Markdown and your templates.") { menuSwitch("New file", .newFile) }
+                    separator
+                    line("Open in", "The commands above.") { menuSwitch("Open in", .openIn) }
+                    separator
+                    line("Copy path", "Plain, for the shell or from the project.") { menuSwitch("Copy path", .copyPath) }
+                }
                 section("Access")
                 card {
                     line("Full Disk Access", fullDiskAccess ? "On." : "Off. Reopen Pathbar after turning it on.") {
@@ -138,6 +152,7 @@ struct SettingsView: View {
         .scrollIndicators(.never)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             fullDiskAccess = FullDiskAccess.isGranted
+            finderMenu = FIFinderSyncController.isExtensionEnabled
         }
     }
 
@@ -191,6 +206,13 @@ struct SettingsView: View {
         panel.allowedContentTypes = [.application]
         guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
         add(url.deletingPathExtension().lastPathComponent, id)
+    }
+
+    private func menuSwitch(_ title: String, _ part: FinderMenu.Parts) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { preferences.menuParts.contains(part) },
+            set: { if $0 { preferences.menuParts.insert(part) } else { preferences.menuParts.remove(part) } }))
+            .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Theme.accent)
     }
 
     private func section(_ title: String) -> some View {

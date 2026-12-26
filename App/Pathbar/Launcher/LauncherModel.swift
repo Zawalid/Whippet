@@ -443,7 +443,7 @@ final class LauncherModel {
         }
     }
 
-    private static func reason(_ failure: NewFile.Failure, _ name: String) -> String {
+    static func reason(_ failure: NewFile.Failure, _ name: String) -> String {
         switch failure {
         case .taken: "\(name) is already there. Nothing was changed."
         case .notAllowed: "macOS does not allow a new file in this folder."

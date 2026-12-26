@@ -12,6 +12,7 @@ settings:
     SWIFT_VERSION: "6.0"
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
+    PATHBAR_ID: com.zawalid.pathbar
 targets:
   Pathbar:
     type: application
@@ -23,14 +24,46 @@ targets:
         product: PathbarCore
       - package: PathbarCore
         product: FileIndex
+      - package: PathbarCore
+        product: FinderLink
+      - target: PathbarFinder
     info:
       path: Pathbar/Info.plist
       properties:
         LSUIElement: true
+        PathbarPort: $(PATHBAR_ID).finder-menu
         NSAppleEventsUsageDescription: Pathbar opens in the folder your Finder window shows, and takes that window where you ask.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zawalid.pathbar
+        PRODUCT_BUNDLE_IDENTIFIER: $(PATHBAR_ID)
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        ENABLE_DEBUG_DYLIB: NO
+  # Finder's right-click menu.
+  PathbarFinder:
+    type: app-extension
+    platform: macOS
+    sources:
+      - PathbarFinder
+    dependencies:
+      - package: PathbarCore
+        product: FinderLink
+      - sdk: FinderSync.framework
+    info:
+      path: PathbarFinder/Info.plist
+      properties:
+        CFBundleDisplayName: Pathbar
+        LSUIElement: true
+        PathbarPort: $(PATHBAR_ID).finder-menu
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.FinderSync
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FinderMenuExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PATHBAR_ID).finder
+        CODE_SIGN_ENTITLEMENTS: PathbarFinder/PathbarFinder.entitlements
+        # Without this the build adds the right to be debugged.
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         ENABLE_DEBUG_DYLIB: NO

@@ -22,6 +22,13 @@ enum Opener {
         }
     }
 
+    static func open(_ paths: [String], bundleID: String) async throws {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            throw OpenError("That app is not installed.")
+        }
+        _ = try await NSWorkspace.shared.open(paths.map { URL(filePath: $0) }, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     static func run(_ command: Command, path: String, isFolder: Bool) async throws {
         switch command.target {
         case .warp:
@@ -33,10 +40,7 @@ enum Opener {
         case .shell(let line):
             try runInWarp(line, folder: isFolder ? path : PathForms.parent(path) ?? "/", title: command.word)
         case .app(let bundleID):
-            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-                throw OpenError("That app is not installed.")
-            }
-            try await open(path, with: app)
+            try await open([path], bundleID: bundleID)
         }
     }
 

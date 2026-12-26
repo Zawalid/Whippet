@@ -1,5 +1,6 @@
 import AppKit
 import FileIndex
+import FinderLink
 import PathbarCore
 
 /// Runs the real app on a given folder with scripted keys and prints what happens, for tests and measurements:
@@ -18,6 +19,8 @@ final class Check {
     private weak var search: SearchService?
     private var makeMenuBar: (() -> StatusItemController)?
     private var menuBar: StatusItemController?
+    private var desk: MenuDesk?
+    private var finderMenu: MenuAnswer?
     /// The part of each timing before drawing: finding and listing.
     private var deciding: [Double] = []
     private var layout: [Double] = []
@@ -36,8 +39,9 @@ final class Check {
         defaults.removePersistentDomain(forName: "com.zawalid.pathbar.scripted")
     }
 
-    func run(_ launcher: LauncherController, _ search: SearchService, showSettings: @escaping () -> Void, menuBar: @escaping () -> StatusItemController) {
+    func run(_ launcher: LauncherController, _ search: SearchService, _ desk: MenuDesk, showSettings: @escaping () -> Void, menuBar: @escaping () -> StatusItemController) {
         self.search = search
+        self.desk = desk
         makeMenuBar = menuBar
         launcher.model.checksAccess = { [hasAccess] in hasAccess }
         NSApp.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
@@ -52,6 +56,13 @@ final class Check {
                 print("  MAKE \(path)\(template.map { " FROM " + $0.title } ?? "")")
                 if isOurs(path) { try NewFile.make(path, from: template) }
             },
+            makeUntitled: { [isOurs] folder, ending, template throws(NewFile.Failure) in
+                let path = isOurs(folder + "/") ? try NewFile.makeUntitled(in: folder, ending: ending, from: template) : folder
+                print("  MADE \(path)\(template.map { " FROM " + $0.title } ?? "")")
+                return path
+            },
+            select: { path in print("  SELECT \(path)") },
+            openAll: { paths, bundleID in print("  OPEN ALL \(paths.map { ($0 as NSString).lastPathComponent }) WITH \(bundleID)") },
             trash: { [isOurs] path in 
                 print("  TRASH \(path)")
                 if isOurs(path) { try FileManager.default.removeItem(atPath: path) }
@@ -112,6 +123,20 @@ final class Check {
         case "menubar-state":
             guard let bar = menuBar else { break }
             print("MENUBAR \(bar.window == nil ? "closed" : "open") finder \(bar.model.finder) recent \(bar.model.recent.map { ($0.path as NSString).lastPathComponent })")
+        // A right-click in Finder: `finder-menu:<folder shown>` beside the items, or `finder-menu:<folder shown>|<item>|...` on them.
+        case "finder-menu":
+            let paths = value.split(separator: "|").map { home + "/" + $0 }
+            let question = MenuQuestion(isBackground: paths.count == 1, folder: paths[0], items: Array(paths.dropFirst()))
+            let answer = (try? JSONEncoder().encode(MenuMessage.ask(question))).flatMap { desk?.answer($0) }
+            finderMenu = answer.flatMap { try? JSONDecoder().decode(MenuAnswer.self, from: $0) }
+            print("FINDER MENU \(finderMenu?.entries.map { "\($0.title) \($0.entries.map(\.title))" }.joined(separator: " ") ?? "nothing")")
+        // `finder-choose:New file/Text file`.
+        case "finder-choose":
+            let names = value.split(separator: "/").map(String.init)
+            guard let menu = finderMenu, let choice = menu.entries.first(where: { $0.title.hasPrefix(names[0]) })?.entries.first(where: { $0.title == names[1] })?.choice,
+                let message = try? JSONEncoder().encode(MenuMessage.choose(menu: menu.menu, choice: choice)) else { return print("? \(step)") }
+            _ = desk?.answer(message)
+            try? await Task.sleep(for: .milliseconds(150))
         case "erase": search?.erase()
         case "template":
             let folder = store.appending(path: "Templates")

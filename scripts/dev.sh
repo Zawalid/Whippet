@@ -16,8 +16,12 @@ if ! xcodebuild build -project App/Pathbar.xcodeproj -scheme Pathbar -configurat
   grep -E "error:" build/build.log | head -20
   exit 1
 fi
+# The Finder extension first: the app's signature covers it. It keeps the sandbox rights the build gave it.
+codesign --force --sign "$IDENTITY" --preserve-metadata=entitlements "$APP/Contents/PlugIns/PathbarFinder.appex"
 codesign --force --sign "$IDENTITY" "$APP"
 [ "${1:-}" = "--build" ] && exit 0
 pkill -f "$PWD/build/Build/Products/[A-Za-z]*/Pathbar.app/Contents/MacOS/Pathbar" || true
+# macOS starts the new extension when it is next needed.
+pkill -f "$PWD/build/Build/Products/[A-Za-z]*/Pathbar.app/Contents/PlugIns/PathbarFinder.appex" || true
 sleep 0.3
 open "$APP"

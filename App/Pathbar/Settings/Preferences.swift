@@ -7,6 +7,8 @@ import PathbarCore
 final class Preferences {
     @ObservationIgnored private let store: UserDefaults
     @ObservationIgnored var changed: () -> Void = {}
+    /// What Finder's right-click menu offers is another now.
+    @ObservationIgnored var menuChanged: () -> Void = {}
 
     var launcherShortcut: Shortcut { didSet { save(launcherShortcut, "barShortcut") } }
     var warpShortcut: Shortcut { didSet { save(warpShortcut, "warpShortcut") } }
@@ -15,10 +17,18 @@ final class Preferences {
         didSet {
             store.set(try? JSONEncoder().encode(savedCommands), forKey: "commands")
             commands = Self.offered(savedCommands)
+            menuChanged()
         }
     }
     /// The ones that can be used.
     private(set) var commands: [Command]
+    /// What is in Finder's right-click menu.
+    var menuParts: FinderMenu.Parts {
+        didSet {
+            store.set(menuParts.rawValue, forKey: "menuParts")
+            menuChanged()
+        }
+    }
     /// Folder names left out of searches.
     var skipped: [String] {
         didSet {
@@ -48,6 +58,7 @@ final class Preferences {
                 editors: store.stringArray(forKey: "editors") ?? ["com.microsoft.VSCode", "dev.zed.Zed"].first { Opener.appName($0) != nil }.map { [$0] } ?? [],
                 name: Opener.appName)
         (savedCommands, commands) = (saved, Self.offered(saved))
+        menuParts = (store.object(forKey: "menuParts") as? Int).map(FinderMenu.Parts.init) ?? .all
         skipped = store.stringArray(forKey: "skipped") ?? IndexRules.defaultSkipped.sorted()
     }
 

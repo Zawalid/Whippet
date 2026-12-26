@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launcher: LauncherController
     private let templates: String
     private let check: Check?
+    private let finderMenu: FinderMenuService
     private var statusItem: StatusItemController?
     private var settings: SettingsWindow?
     private var welcome: SettingsWindow?
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         usage = UsageStore(home: home, folder: folder)
         templates = folder.appending(path: "Templates").path(percentEncoded: false)
         launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates), usage: usage)
+        finderMenu = FinderMenuService(launcher: launcher, templatesFolder: templates)
         super.init()
     }
 
@@ -36,7 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.openSettings = { [weak self] in self?.showSettings() }
         search.changed = { [weak model] in model?.indexChanged() }
         preferences.changed = { [weak self] in self?.preferencesChanged() }
-        if let check { return check.run(launcher, search, showSettings: { [weak self] in self?.showSettings() }, menuBar: makeStatusItem) }
+        preferences.menuChanged = { [finderMenu, preferences] in finderMenu.use(commands: preferences.commands, parts: preferences.menuParts) }
+        preferences.menuChanged()
+        if let check { return check.run(launcher, search, finderMenu.desk, showSettings: { [weak self] in self?.showSettings() }, menuBar: makeStatusItem) }
 
         model.checksAccess = { FullDiskAccess.isGranted }
         statusItem = makeStatusItem()
@@ -51,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.updateHotKeys() }
         }
         updateHotKeys()
+        finderMenu.start()
         if !preferences.askedFullDiskAccess, !FullDiskAccess.isGranted {
             preferences.askedFullDiskAccess = true
             showWelcome()

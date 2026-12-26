@@ -44,6 +44,17 @@ Control-Option-W opens Warp in the folder of the Finder window in front.
 The menu bar icon opens a small panel: Finder's folder with Warp and copy path, Pathbar itself, and what you opened last.
 Right-click it for a plain menu.
 
+## Right-click menu in Finder
+
+Turn on Pathbar once in System Settings, under Login Items & Extensions, Finder (settings has a button for it). Then
+right-clicking a file, a folder or the background of a window offers:
+
+- New file: text, Markdown or one of your templates. It is made at once, named `untitled`, and selected.
+- Open in: your commands. With several items, only apps.
+- Copy path: plain, for the shell, or in the project.
+
+The entries are there while Pathbar is running. Finder may leave them out in folders that iCloud Drive looks after.
+
 ## Permissions
 
 - Full Disk Access: optional. Without it, Desktop, Documents, Downloads, cloud folders and other disks are left out.
@@ -56,6 +67,8 @@ Right-click it for a plain menu.
   and build folders are left out. Browsing always reads the disk itself.
 - `Sources/PathbarCore`: moving around, ranking by use, the actions. No interface.
 - `App/Pathbar`: the panel, settings, Finder.
+- `App/PathbarFinder`: the entries in Finder's right-click menu. macOS keeps it in a sandbox, so it only asks the app what to
+  offer and says what was chosen, over `Sources/FinderLink`.
 
 Data stays in `~/Library/Application Support/Pathbar`. The app uses no network.
 

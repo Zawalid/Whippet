@@ -87,6 +87,12 @@ run() {
   check new-no-ending "" "template:Makefile;$embers;type:new;key:down;key:down;key:return;state;key:return;wait:100;read:Personal/Projects/Embers/Makefile" 'text "new Makefile" highlight "Create Makefile"' 'FROM Makefile' 'READ from Makefile'
   check new-reopen "" "template:Letter.md;$embers;type:new;key:down;key:down;key:return;type:plan;key:esc;open;wait:100;key:return;wait:100" 'FROM Letter'
   check remove-command "" "settings;wait:300;press:Remove warp;wait:200;press:Remove warp;close-settings;wait:200;$embers;type:warp;state" 'PRESS Remove warp found' 'PRESS Remove warp not found' 'no:Open in Warp' 'STATE open'
+  # A right-click in Finder. The first four open no window.
+  check right-click-new "" "template:Letter.docx;finder-menu:Documents;finder-choose:New file/Text file;finder-choose:New file/Text file;finder-menu:Documents;finder-choose:New file/Text file;finder-menu:Documents;finder-choose:New file/Letter" 'FINDER MENU New file ["Text file", "Markdown file", "Letter"] Open in ["Warp"' 'Copy path ["Plain", "For the shell"]' 'SELECT ' 'Documents/untitled.txt' 'Documents/untitled 2.txt' 'no:untitled 3.txt' 'untitled.docx FROM Letter'
+  check right-click-in-folder "" "finder-menu:Personal/Projects|Personal/Projects/Embers;finder-choose:New file/Markdown file;finder-menu:Personal/Projects|Personal/Projects/Embers;finder-choose:Open in/Warp" 'New file in Embers' 'Projects/Embers/untitled.md' 'RUN warp /'
+  check right-click-several "" "finder-menu:Documents|Documents/Contract.pdf|Documents/Studies;finder-choose:Copy path/Plain" 'Contract.pdf' 'Documents/Studies")' 'no:"Warp"'
+  check right-click-trash "" "finder-menu:.Trash" 'FINDER MENU nothing'
+  check gone-after-right-click "" "finder-menu:Personal/Projects|Personal/Projects/Embers;vanish:Personal/Projects/Embers;finder-choose:New file/Text file;state" 'no longer there' 'no:SELECT'
   local two="open;type:contract;key:return;open;key:cmd-a;type:emb;key:cmd-return;wait:200"
   check menubar "" "$two;menubar:Documents;wait:200;menubar-state;menubar-press:copy;menubar-press:warp;wait:100;menubar-state" 'MENUBAR open finder folder(' 'recent ["Embers", "Contract.pdf"]' 'COPY text(' 'RUN warp /' 'MENUBAR closed'
   check menubar-pinned "" "open;type:documents;key:cmd-return;wait:200;menubar;wait:100;menubar-state" 'MENUBAR open finder none recent ["Documents"]'

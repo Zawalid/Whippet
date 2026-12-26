@@ -30,6 +30,13 @@ struct Outside {
     var make: @Sendable (_ path: String, _ template: NewFile.Template?) throws(NewFile.Failure) -> Void = { path, template throws(NewFile.Failure) in
         try NewFile.make(path, from: template)
     }
+    /// Makes a file with a free name and returns its path. Never on the main thread.
+    var makeUntitled: @Sendable (_ folder: String, _ ending: String, _ template: NewFile.Template?) throws(NewFile.Failure) -> String = {
+        folder, ending, template throws(NewFile.Failure) in try NewFile.makeUntitled(in: folder, ending: ending, from: template)
+    }
+    /// Selects an item in the Finder window that shows it.
+    var select: (_ path: String) -> Void = { path in NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)]) }
+    var openAll: (_ paths: [String], _ bundleID: String) async throws -> Void = { paths, bundleID in try await Opener.open(paths, bundleID: bundleID) }
     var trash: (_ path: String) async throws -> Void = { path in
         try await Task.detached { try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil) }.value
     }
