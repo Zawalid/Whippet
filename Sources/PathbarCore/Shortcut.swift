@@ -23,6 +23,11 @@ public struct Shortcut: Codable, Equatable, Sendable {
 
     public var display: String { keys.joined() }
 
-    public static let bar = Shortcut(keyCode: 37, modifiers: control | option, key: "L")
+    /// The same keys, whatever is written on them.
+    public func isSame(as other: Shortcut) -> Bool { keyCode == other.keyCode && modifiers == other.modifiers }
+
+    public static let openPathbar = Shortcut(keyCode: 49, modifiers: option, key: "Space")
+    /// What opened Pathbar before it had Option-Space.
+    static let oldOpen = Shortcut(keyCode: 37, modifiers: control | option, key: "L")
     public static let warp = Shortcut(keyCode: 13, modifiers: control | option, key: "W")
 }

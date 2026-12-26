@@ -10,8 +10,19 @@ final class Preferences {
     /// What Finder's right-click menu offers is another now.
     @ObservationIgnored var menuChanged: () -> Void = {}
 
-    var launcherShortcut: Shortcut { didSet { save(launcherShortcut, "barShortcut") } }
-    var warpShortcut: Shortcut { didSet { save(warpShortcut, "warpShortcut") } }
+    var shortcuts: [SavedShortcut] {
+        didSet {
+            guard shortcuts != oldValue else { return }
+            store.set(try? JSONEncoder().encode(shortcuts), forKey: "shortcuts")
+            shortcutsChanged()
+        }
+    }
+    var refusedShortcuts: Set<SavedShortcut.ID> = []
+    /// The line waiting for new keys. Meanwhile no shortcut may answer them.
+    var recordingShortcut: SavedShortcut.ID? { didSet { if recordingShortcut != oldValue { shortcutsChanged() } } }
+    @ObservationIgnored var shortcutsChanged: () -> Void = {}
+    /// Command-C copies the path from the project, and Option-Command-C the whole one.
+    var copiesFromProject: Bool { didSet { store.set(copiesFromProject, forKey: "copiesFromProject") } }
     /// As written in settings, finished or not.
     var savedCommands: [SavedCommand] {
         didSet {
@@ -37,8 +48,9 @@ final class Preferences {
             changed()
         }
     }
-    var launcherShortcutRefused = false
-    var warpShortcutRefused = false
+
+    /// The one shown beside Open Pathbar.
+    var openShortcut: Shortcut? { shortcuts.first { $0.action == .open }?.keys }
 
     var askedFullDiskAccess: Bool {
         get { store.bool(forKey: "askedFullDiskAccess") }
@@ -50,8 +62,10 @@ final class Preferences {
         func shortcut(_ key: String) -> Shortcut? {
             store.data(forKey: key).flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
         }
-        launcherShortcut = shortcut("barShortcut") ?? .bar
-        warpShortcut = shortcut("warpShortcut") ?? .warp
+        // Before there was a list, these were the two.
+        shortcuts = store.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode([SavedShortcut].self, from: $0) }
+            ?? ShortcutList.first(open: shortcut("barShortcut"), warp: shortcut("warpShortcut"))
+        copiesFromProject = store.bool(forKey: "copiesFromProject")
         let saved = store.data(forKey: "commands").flatMap { try? JSONDecoder().decode([SavedCommand].self, from: $0) }
             ?? CommandList.first(
                 // Before commands could be edited, only editors were chosen.
@@ -64,12 +78,5 @@ final class Preferences {
 
     private static func offered(_ saved: [SavedCommand]) -> [Command] {
         CommandList.commands(saved, name: Opener.appName)
-    }
-
-    private func save(_ shortcut: Shortcut, _ key: String) {
-        store.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        launcherShortcutRefused = false
-        warpShortcutRefused = false
-        changed()
     }
 }

@@ -69,7 +69,7 @@ struct MenuBarView: View {
             HStack(spacing: 4) {
                 Text("Open Pathbar")
                 Spacer()
-                ForEach(Array(model.shortcut().keys.enumerated()), id: \.offset) { KeyCap(text: $0.element, onAccent: true) }
+                ForEach(Array((model.shortcut()?.keys ?? []).enumerated()), id: \.offset) { KeyCap(text: $0.element, onAccent: true) }
             }
         }
         .buttonStyle(AccentButtonStyle())

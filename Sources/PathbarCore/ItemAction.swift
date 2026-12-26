@@ -29,7 +29,7 @@ public enum ItemAction: Equatable, Sendable {
         case .folderSize: "Folder size"
         case .copyPath(.plain): "Copy path"
         case .copyPath(.quoted): "Copy path for the shell"
-        case .copyPath(.fromProject): "Copy path in the project"
+        case .copyPath(.fromProject): "Copy path from the project"
         case .copyItem(let isFolder): isFolder ? "Copy folder" : "Copy file"
         case .pin(let on): on ? "Pin" : "Unpin"
         case .trash: "Move to Trash"

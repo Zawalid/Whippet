@@ -5,6 +5,7 @@ import SwiftUI
 /// `LauncherModel` decides everything.
 struct LauncherView: View {
     let model: LauncherModel
+    let layout: PanelLayout
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -13,7 +14,7 @@ struct LauncherView: View {
                 if let note = model.emptyNote {
                     EmptyNote(text: note, help: model.help, openSettings: model.openSettings)
                 } else {
-                    ListView(model: model)
+                    ListView(model: model, visible: layout.size.height - LauncherPanel.stripHeight - Theme.footerInset)
                 }
             }
             FooterView(model: model)
@@ -24,7 +25,7 @@ struct LauncherView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
-        .frame(width: LauncherPanel.size.width, height: LauncherPanel.size.height)
+        .frame(width: layout.size.width, height: layout.size.height)
         .foregroundStyle(Theme.text)
         .glassSurface(in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
         .tint(Theme.accentText)
@@ -50,11 +51,13 @@ private struct HeaderView: View {
                 .frame(minWidth: 60, maxWidth: .infinity)
             WhereChip(folder: model.nav.listed, home: model.home)
                 .padding(.leading, 10)
+            HeaderButton(symbol: "pin", title: "Keep open", keys: "⌘P", isOn: model.isKept) { model.toggleKept() }
+                .padding(.leading, 6)
         }
         .font(.system(size: 18))
         .padding(.leading, 22)
-        .padding(.trailing, 20)
-        .frame(height: 52)
+        .padding(.trailing, 14)
+        .frame(height: LauncherPanel.stripHeight)
     }
 }
 
@@ -79,6 +82,32 @@ private struct PathPrefix: View {
 
     private var label: some View {
         Text(text).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.head)
+    }
+}
+
+/// A small round button in the strip, mint while it is on.
+private struct HeaderButton: View {
+    let symbol: String
+    let title: String
+    let keys: String
+    let isOn: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isOn ? symbol + ".fill" : symbol)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(isOn ? Theme.accentText : Theme.text3)
+                .frame(width: 26, height: 26)
+                .background(isOn ? Theme.accentSoft : isHovered ? Theme.highlight : .clear, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("\(title) (\(keys))")
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -109,12 +138,13 @@ private struct WhereChip: View {
 /// Only the lines in view exist as views, so a folder of thousands costs the same as a folder of ten.
 private struct ListView: View {
     let model: LauncherModel
+    /// How much of the list is in view.
+    let visible: CGFloat
     @State private var position = ScrollPosition(edge: .top)
     @State private var top: CGFloat = 0
     @State private var pointer = Pointer()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let visible = LauncherPanel.size.height - 52 - Theme.footerInset
     private static let margin: CGFloat = Theme.rowHeight
 
     var body: some View {
@@ -163,6 +193,7 @@ private struct ListView: View {
         // A pointer that already rests where the panel opens has not chosen anything.
         .onChange(of: model.focusToken) { pointer.location = NSEvent.mouseLocation }
         .onChange(of: model.revision, initial: true) { show(model.highlighted, fresh: true) }
+        .onChange(of: visible) { show(model.highlighted, fresh: false) }
         .onChange(of: model.highlighted) { show(model.highlighted, fresh: false) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Results")
@@ -174,8 +205,10 @@ private struct ListView: View {
     }
 
     private var slots: [Slot] {
-        let lines = model.lines(from: top - Self.margin, to: top + Self.visible + Self.margin)
-        return zip(lines.indices, lines).map { Slot(id: $0 % 24, line: $1) }
+        let lines = model.lines(from: top - Self.margin, to: top + visible + Self.margin)
+        // More places than lines can be in view, in steps so that resizing does not make all of them anew.
+        let places = (Int((visible + 2 * Self.margin) / Theme.sectionHeight) / 8 + 2) * 8
+        return zip(lines.indices, lines).map { Slot(id: $0 % places, line: $1) }
     }
 
     @ViewBuilder
@@ -201,7 +234,7 @@ private struct ListView: View {
     /// Moves as little as needed, and all the way up when the first rows are reached so their header shows.
     private func show(_ index: Int, fresh: Bool) {
         guard let line = model.line(of: index) else { return }
-        let room = Self.visible - Theme.listFade
+        let room = visible - Theme.listFade
         var target = fresh ? 0 : pointer.offset
         if index <= 1, line.y + line.height <= room {
             target = 0

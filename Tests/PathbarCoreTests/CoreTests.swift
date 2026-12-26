@@ -121,9 +121,9 @@ private let folder = "/Users/w/Projects"
 
 @Suite struct Settings {
     @Test func shortcuts() throws {
-        #expect(Shortcut.bar.display == "⌃⌥L")
+        #expect(Shortcut.oldOpen.display == "⌃⌥L")
         #expect(Shortcut.warp.display == "⌃⌥W" && Shortcut.warp.keys == ["⌃", "⌥", "W"])
-        #expect(try JSONDecoder().decode(Shortcut.self, from: JSONEncoder().encode(Shortcut.bar)) == .bar)
+        #expect(try JSONDecoder().decode(Shortcut.self, from: JSONEncoder().encode(Shortcut.oldOpen)) == .oldOpen)
     }
 
     private static let names = ["com.microsoft.VSCode": "Visual Studio Code", "dev.zed.Zed": "Zed"]

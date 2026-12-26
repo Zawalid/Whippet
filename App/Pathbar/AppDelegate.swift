@@ -8,26 +8,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let search: SearchService
     private let usage: UsageStore
     private let launcher: LauncherController
+    private let layout: PanelLayout
     private let templates: String
     private let check: Check?
     private let finderMenu: FinderMenuService
     private var statusItem: StatusItemController?
     private var settings: SettingsWindow?
     private var welcome: SettingsWindow?
-    private var launcherHotKey: HotKey?
-    private var warpHotKey: HotKey?
+    private var hotKeys: HotKeys?
 
     override init() {
         check = Check(arguments: CommandLine.arguments)
         let home = IndexRules(home: check?.home ?? NSHomeDirectory()).home
         let folder = check?.store ?? URL.applicationSupportDirectory.appending(path: "Pathbar")
         preferences = Preferences(store: check?.defaults ?? .standard)
+        layout = PanelLayout(store: check?.defaults ?? .standard)
         // Without Full Disk Access the folders macOS would ask about are left alone.
         let access = check?.hasAccess ?? FullDiskAccess.isGranted
         search = SearchService(rules: IndexRules(home: home, skipped: Set(preferences.skipped), cloud: check == nil, protected: access), folder: folder)
         usage = UsageStore(home: home, folder: folder)
         templates = folder.appending(path: "Templates").path(percentEncoded: false)
-        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates), usage: usage)
+        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates), usage: usage, layout: layout)
         finderMenu = FinderMenuService(launcher: launcher, templatesFolder: templates)
         super.init()
     }
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = launcher.model
         model.commands = { [preferences] in preferences.commands }
+        model.copiesFromProject = { [preferences] in preferences.copiesFromProject }
         model.openSettings = { [weak self] in self?.showSettings() }
         search.changed = { [weak model] in model?.indexChanged() }
         preferences.changed = { [weak self] in self?.preferencesChanged() }
@@ -44,16 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         model.checksAccess = { FullDiskAccess.isGranted }
         statusItem = makeStatusItem()
-        launcherHotKey = HotKey { [weak self] in
-            self?.statusItem?.close()
-            self?.launcher.toggle()
-        }
-        warpHotKey = HotKey { [weak self] in self?.openWarp() }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateHotKeys() }
-        }
+        hotKeys = HotKeys { [weak self] in self?.pressed($0) }
+        preferences.shortcutsChanged = { [weak self] in self?.updateHotKeys() }
         updateHotKeys()
         finderMenu.start()
         if !preferences.askedFullDiskAccess, !FullDiskAccess.isGranted {
@@ -73,18 +67,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// The launcher answers everywhere. The Warp shortcut needs a Finder window, so no other app loses it.
     private func updateHotKeys() {
-        preferences.launcherShortcutRefused = launcherHotKey?.register(preferences.launcherShortcut) == false
-        if FinderBridge.isInFront {
-            preferences.warpShortcutRefused = warpHotKey?.register(preferences.warpShortcut) == false
-        } else {
-            warpHotKey?.unregister()
+        let isRecording = preferences.recordingShortcut != nil
+        let refused = hotKeys?.use(isRecording ? [] : ShortcutList.usable(preferences.shortcuts)) ?? []
+        if !isRecording { preferences.refusedShortcuts = refused }
+    }
+
+    // MARK: Shortcuts
+
+    private func pressed(_ action: SavedShortcut.Action) {
+        statusItem?.close()
+        switch action {
+        case .open: launcher.toggle()
+        case .folder(let path): launcher.open(in: path)
+        case .warp: onFinder { _, item in .run(CommandList.warp, [item]) }
+        case .command(let id):
+            guard let saved = preferences.savedCommands.first(where: { $0.id == id }),
+                let command = CommandList.commands(preferences.savedCommands, name: Opener.appName).first(where: { $0.word == saved.word.trimmingCharacters(in: .whitespaces) })
+            else { return say("This command is not finished. Open Settings to change it.") }
+            onFinder { _, item in .run(command, [item]) }
+        case .newFile:
+            onFinder { folder, item in .new(folder: ActedOn.newFile(folder: folder, selection: item.path, isFolder: item.isFolder), template: nil, ending: "txt") }
+        case .copyPath:
+            let (fromProject, home) = (preferences.copiesFromProject, launcher.model.home)
+            onFinder { _, item in .copy(PathForms.copied(item.path, fromProject: fromProject, home: home) { exists($0 + "/.git") }) }
         }
     }
 
+    /// Acts on what is selected in Finder, or on the folder its front window shows.
+    private func onFinder(_ action: @escaping @Sendable (_ folder: String, _ item: FinderMenu.Item) -> FinderMenu.Action) {
+        guard FinderBridge.isInFront else { return say("This shortcut acts on what Finder shows, and Finder is not in front.") }
+        Task {
+            do {
+                let context = try await FinderBridge.context()
+                guard let folder = context.folder else { throw OpenError("This Finder window does not show a folder.") }
+                // Asking the disk can take a while, and so can looking for .git.
+                let chosen = await Task.detached { action(folder, context.selection.map { FinderMenu.Item(path: $0, isFolder: isFolder($0)) } ?? .init(path: folder, isFolder: true)) }.value
+                launcher.close()
+                finderMenu.perform(chosen)
+            } catch {
+                launcher.open(overFinder: false)
+                launcher.model.report(error)
+            }
+        }
+    }
+
+    private func say(_ text: String) {
+        launcher.open(overFinder: false)
+        launcher.model.setNotice(Notice(text: text))
+    }
+
     private func preferencesChanged() {
-        updateHotKeys()
         let old = search.rules
         search.use(IndexRules(home: old.home, skipped: Set(preferences.skipped), cloud: old.cloud, protected: old.protected))
     }
@@ -98,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(entry("Settings…", #selector(showSettings)))
         menu.addItem(entry("Quit Pathbar", #selector(quit)))
-        let model = MenuBarModel(launcher: launcher, search: search, shortcut: { [preferences] in preferences.launcherShortcut })
+        let model = MenuBarModel(launcher: launcher, search: search, shortcut: { [preferences] in preferences.openShortcut })
         model.openSettings = { [weak self] in self?.showSettings() }
         return StatusItemController(model: model, menu: menu)
     }
@@ -129,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         launcher.close()
         if settings == nil {
-            settings = SettingsWindow(size: NSSize(width: 560, height: 680), view: SettingsView(preferences: preferences, search: search, templates: templates))
+            settings = SettingsWindow(size: NSSize(width: 560, height: 680), view: SettingsView(preferences: preferences, layout: layout, search: search, templates: templates, home: launcher.model.home))
         }
         settings?.present()
     }

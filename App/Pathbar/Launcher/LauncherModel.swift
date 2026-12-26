@@ -43,6 +43,8 @@ final class LauncherModel {
     private(set) var revision = 0
     private(set) var notice: Notice?
     private(set) var menu: ActionMenu?
+    /// Clicking elsewhere and opening files leave the panel open. Only for this showing.
+    private(set) var isKept = false
     /// Changes when the field should take focus; `selection` says with what selected, and nil means nothing.
     private(set) var focusToken = 0
     private(set) var selection: NSRange?
@@ -72,6 +74,8 @@ final class LauncherModel {
     @ObservationIgnored let search: SearchService
     @ObservationIgnored let usage: UsageStore
     @ObservationIgnored var commands: () -> [Command] = { [] }
+    /// What Command-C copies: the path from the project, or the whole one.
+    @ObservationIgnored var copiesFromProject: () -> Bool = { false }
     /// Where the owner keeps files to start new ones from.
     @ObservationIgnored let templatesFolder: String
     @ObservationIgnored var checksAccess: () -> Bool = { true }
@@ -122,8 +126,11 @@ final class LauncherModel {
         isAskingFinder = false
         menu = nil
         preview = nil
+        isKept = false
         setNotice(nil)
     }
+
+    func toggleKept() { isKept.toggle() }
 
     func finderAnswered(_ result: Result<FinderContext, any Error>, session asked: Int) {
         guard isAskingFinder, asked == session else { return }
@@ -184,9 +191,11 @@ final class LauncherModel {
     private func apply(_ outcome: ListJob.Outcome, keepsHighlight: Bool) {
         if isReopening, outcome.isMissing, !nav.isPath {
             // The folder is gone since last time.
+            let gone = nav.folder.map { PathForms.display($0, home: home) }
             nav = Navigator(home: home)
             (left, waiting) = (nil, [])
-            return refresh()
+            refresh()
+            return setNotice(gone.map { Notice(text: "\($0) is no longer there.") })
         }
         let old = keepsHighlight ? selected?.id : left
         (isReopening, left) = (false, nil)
@@ -354,8 +363,9 @@ final class LauncherModel {
             editPath(withText: true)
         case .actions: whenSettled { model in model.item.map(model.openMenu) }
         case .settings: openSettings()
+        case .keepOpen: toggleKept()
         case .quickLook: whenSettled { model in model.item.map(model.togglePreview) }
-        case .copyPath: whenSettled { model in model.item.map { model.copy(.plain, $0) } }
+        case .copyPath(let isOther): whenSettled { model in model.item.map { model.copy(model.form(isOther: isOther), $0) } }
         case .copyItem: whenSettled { model in model.item.map(model.copyItem) }
         case .text, .other: return false
         }
@@ -380,9 +390,10 @@ final class LauncherModel {
         case .text(let text): menu?.type(text)
         case .enter, .up, .editPath, .selectAll, .other: break
         case .settings: openSettings()
+        case .keepOpen: toggleKept()
         case .finder: perform(.showInFinder, row)
         case .quickLook: if row.kind == .item, !row.isFolder { perform(.quickLook, row) }
-        case .copyPath: perform(.copyPath(.plain), row)
+        case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), row)
         case .copyItem: perform(.copyItem(isFolder: row.isFolder), row)
         }
     }
@@ -473,11 +484,11 @@ final class LauncherModel {
         goneFromRecent.remove(row.path)
     }
 
-    /// Closes the panel at once and, if it goes wrong, brings it back saying why.
+    /// Closes the panel at once, unless it is kept open, and says what goes wrong in it.
     private func leave(_ row: LauncherRow, _ work: @escaping @MainActor (Outside) async throws -> Void) {
         act(on: row) { model in
             model.record(row, opened: true)
-            model.close()
+            if !model.isKept { model.close() }
             let (outside, closed) = (model.outside, model.session)
             Task {
                 do {
@@ -524,17 +535,16 @@ final class LauncherModel {
         }
     }
 
+    /// What Command-C copies, or Option-Command-C, which is the other one.
+    func form(isOther: Bool) -> CopyForm { copiesFromProject() != isOther ? .fromProject : .plain }
+
     private func copy(_ form: CopyForm, _ row: LauncherRow) {
+        let home = home
         act(on: row) { model in
-            let value: String
-            switch form {
-            case .plain: value = row.path
-            case .quoted: value = PathForms.shellQuoted(row.path)
-            case .fromProject:
-                guard let relative = PathForms.projectRelative(row.path, hasGit: { exists($0 + "/.git") }) else {
-                    return model.setNotice(Notice(text: "No project here: no folder above has .git."))
-                }
-                value = relative
+            let value = switch form {
+            case .plain: row.path
+            case .quoted: PathForms.shellQuoted(row.path)
+            case .fromProject: PathForms.copied(row.path, fromProject: true, home: home) { exists($0 + "/.git") }
             }
             model.record(row, opened: true)
             model.outside.copy(.text(value))
@@ -677,4 +687,10 @@ private final class Flag: Sendable {
 func exists(_ path: String) -> Bool {
     var info = stat()
     return lstat(path, &info) == 0
+}
+
+/// Whether there is something to go into. Apps and other packages are not.
+func isFolder(_ path: String) -> Bool {
+    var info = stat()
+    return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR && !IndexRules.isPackage((path as NSString).lastPathComponent)
 }

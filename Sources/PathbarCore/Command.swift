@@ -65,13 +65,16 @@ public enum CommandList {
     /// The ones that can be offered, in the owner's order.
     public static func commands(_ saved: [SavedCommand], name: (String) -> String?) -> [Command] {
         saved.filter { problem(with: $0, in: saved, name: name) == nil }.map { command in
-            let word = command.word.trimmingCharacters(in: .whitespaces)
-            let title = switch command.target {
-            case .warp: warp.title
-            case .app(let bundleID): "Open in \(name(bundleID) ?? word)"
-            case .shell(let line): "Run \(line.count <= 24 ? line : word) in Warp"
-            }
-            return Command(word: word, title: title, target: command.target)
+            Command(word: command.word.trimmingCharacters(in: .whitespaces), title: title(of: command, name: name), target: command.target)
+        }
+    }
+
+    public static func title(of command: SavedCommand, name: (String) -> String?) -> String {
+        let word = command.word.trimmingCharacters(in: .whitespaces)
+        return switch command.target {
+        case .warp: warp.title
+        case .app(let bundleID): "Open in \(name(bundleID) ?? word)"
+        case .shell(let line): "Run \(line.count <= 24 ? line : word) in Warp"
         }
     }
 

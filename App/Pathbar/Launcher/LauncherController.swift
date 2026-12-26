@@ -11,16 +11,23 @@ final class LauncherController: NSObject, NSWindowDelegate {
     var closesOnFocusLoss = true
     private let usage: UsageStore
     private let preview = PreviewPanel()
+    private let layout: PanelLayout
+    private let guides = SnapGuides()
+    private var wasSnapped = false
 
-    init(model: LauncherModel, usage: UsageStore) {
-        (self.model, self.usage) = (model, usage)
+    init(model: LauncherModel, usage: UsageStore, layout: PanelLayout) {
+        (self.model, self.usage, self.layout) = (model, usage, layout)
         super.init()
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView: LauncherView(model: model))
+        panel.contentView = content()
+        panel.dragAdjust = { [weak self] in self?.adjust($0) ?? $0 }
+        panel.dragEnded = { [weak self] in self?.finishDrag($0) }
+        panel.stripDoubleClicked = { [weak self] in self?.resetPlace() }
         panel.keyHandler = { [weak model] in model?.handle($0) ?? false }
         panel.text = { [weak model] in model?.nav.text ?? "" }
         model.close = { [weak self] in self?.close() }
         model.reopen = { [weak self] in self?.show() }
+        layout.changed = { [weak self] in self?.follow() }
         model.showPreview = { [weak self] path in
             guard let self else { return }
             preview.show(path, over: panel)
@@ -40,7 +47,9 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
 
     func toggle() {
-        if panel.isVisible { close() } else { open() }
+        if !panel.isVisible { return open() }
+        // Kept open while another app has the keyboard: the shortcut brings the keyboard back.
+        if panel.isKeyWindow { close() } else { panel.makeKeyAndOrderFront(nil) }
     }
 
     func open(overFinder: Bool? = nil) {
@@ -63,7 +72,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        place()
+        // One that is kept open stays where it is.
+        if !panel.isVisible { place() }
         // The field takes focus while it is laid out, so the first letter is not lost.
         panel.contentView?.layoutSubtreeIfNeeded()
         // Closing Settings hides the app, to give the keyboard back to the one before it.
@@ -73,20 +83,88 @@ final class LauncherController: NSObject, NSWindowDelegate {
 
     func close() {
         guard panel.isVisible else { return }
+        guides.hide()
         panel.orderOut(nil)
         model.closed()
         usage.save()
     }
 
-    /// The middle of the screen in use, a little high.
-    private func place() {
-        let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
-        let size = LauncherPanel.size
-        let y = visible.maxY - max(visible.height * 0.46 - size.height / 2, 40) - size.height
-        panel.setFrame(NSRect(x: (visible.midX - size.width / 2).rounded(), y: max(y, visible.minY).rounded(), width: size.width, height: size.height), display: false)
+    func windowDidResignKey(_ notification: Notification) {
+        if closesOnFocusLoss, !model.isKept { close() }
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        if closesOnFocusLoss { close() }
+    // MARK: Place and size
+
+    /// The edges lie over everything else.
+    private func content() -> NSView {
+        let content = NSView(frame: NSRect(origin: .zero, size: layout.size))
+        let host = NSHostingView(rootView: LauncherView(model: model, layout: layout))
+        // The panel decides its size, not what is in it.
+        host.sizingOptions = []
+        let edges = PanelEdges()
+        edges.resize = { [weak self] in self?.resize(from: $0, $1, by: $2) }
+        edges.ended = { [weak self] in self?.finishResize() }
+        for view in [host, edges] {
+            view.frame = content.bounds
+            view.autoresizingMask = [.width, .height]
+            content.addSubview(view)
+        }
+        return content
+    }
+
+    private func set(_ frame: NSRect, display: Bool) {
+        if layout.size != frame.size { layout.size = frame.size }
+        panel.setFrame(frame, display: display)
+    }
+
+    private func place() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        set(layout.frame(on: screen.visibleFrame, screen.displayKey), display: false)
+    }
+
+    /// The size, the place or the preview changed while the panel may be open.
+    private func follow() {
+        guard panel.isVisible, let screen = panel.screen ?? NSScreen.main else { return }
+        set(layout.frame(on: screen.visibleFrame, screen.displayKey), display: true)
+    }
+
+    private func resetPlace() {
+        layout.reset()
+        follow()
+    }
+
+    private func screen(under frame: NSRect) -> NSScreen? {
+        func shared(_ screen: NSScreen) -> CGFloat {
+            let part = screen.frame.intersection(frame)
+            return part.isNull ? 0 : part.width * part.height
+        }
+        return NSScreen.screens.max { shared($0) < shared($1) }
+    }
+
+    private func adjust(_ wanted: NSRect) -> NSRect {
+        guard let screen = screen(under: wanted) else { return wanted }
+        let snapped = PanelPlacement.snap(wanted, in: screen.visibleFrame)
+        guides.show(snapped.guides, in: screen.visibleFrame)
+        // A tick on the trackpad each time the panel catches a line, as when aligning things in other Mac apps.
+        let isSnapped = snapped.guides.contains(where: \.isActive)
+        if isSnapped, !wasSnapped { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        wasSnapped = isSnapped
+        return PanelPlacement.clamp(snapped.frame, to: screen.visibleFrame)
+    }
+
+    private func finishDrag(_ frame: NSRect) {
+        guides.hide()
+        wasSnapped = false
+        if let screen = screen(under: frame) { layout.rememberPlace(frame, on: screen.visibleFrame, screen.displayKey) }
+    }
+
+    private func resize(from start: NSRect, _ edges: PanelPlacement.Edges, by change: NSSize) {
+        guard let screen = screen(under: start) else { return }
+        set(PanelPlacement.resize(start, edges: edges, by: change, in: screen.visibleFrame, preview: layout.isPreviewShown), display: true)
+    }
+
+    private func finishResize() {
+        layout.rememberSize(panel.frame.size)
+        finishDrag(panel.frame)
     }
 }

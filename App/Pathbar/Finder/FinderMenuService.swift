@@ -34,7 +34,7 @@ final class FinderMenuService {
         Task.detached(priority: .utility) { desk.drawIcons(for: commands) }
     }
 
-    private func perform(_ action: FinderMenu.Action) {
+    func perform(_ action: FinderMenu.Action) {
         let model = launcher.model, outside = model.outside
         func record(_ path: String, isFolder: Bool) {
             model.usage.value.record(path, isFolder: isFolder, opened: true, typed: "")

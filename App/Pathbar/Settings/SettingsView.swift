@@ -45,8 +45,10 @@ final class SettingsWindow {
 
 struct SettingsView: View {
     @Bindable var preferences: Preferences
+    @Bindable var layout: PanelLayout
     let search: SearchService
     let templates: String
+    let home: String
     @State private var newFolder = ""
     @State private var fullDiskAccess = FullDiskAccess.isGranted
     @State private var login = LoginItem.state
@@ -69,13 +71,28 @@ struct SettingsView: View {
                     }
                 }
                 section("Shortcuts")
+                card { ShortcutsCard(preferences: preferences, home: home) }
+                section("Panel")
                 card {
-                    line("Open Pathbar", problem(preferences.launcherShortcutRefused) ?? "From any app. Over Finder it starts in that folder.") {
-                        ShortcutRecorder(shortcut: $preferences.launcherShortcut)
+                    line("Opens", "Drag it by the top, and resize it at any edge.") {
+                        Picker("Opens", selection: $layout.mode) {
+                            Text("Where I left it").tag(PanelPlacement.Mode.remember)
+                            Text("Centered").tag(PanelPlacement.Mode.centered)
+                            Text("Under the menu bar").tag(PanelPlacement.Mode.underMenuBar)
+                        }
+                        .labelsHidden().fixedSize()
                     }
                     separator
-                    line("Open in Warp", problem(preferences.warpShortcutRefused) ?? "While Finder is in front: Warp in that folder, without the panel.") {
-                        ShortcutRecorder(shortcut: $preferences.warpShortcut)
+                    line("Size and place", "A double-click at the top of the panel does this too.") { Button("Reset") { layout.reset() } }
+                }
+                section("Paths")
+                card {
+                    line("⌘C copies", preferences.copiesFromProject ? "From the nearest folder with .git, or from home. ⌥⌘C copies the whole path." : "⌥⌘C copies the path from the project.") {
+                        Picker("⌘C copies", selection: $preferences.copiesFromProject) {
+                            Text("Whole path").tag(false)
+                            Text("From the project").tag(true)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
                     }
                 }
                 section("Search")
@@ -184,11 +201,6 @@ struct SettingsView: View {
         newFolder = ""
         guard !name.isEmpty, !name.contains("/"), name != "*", !preferences.skipped.contains(name) else { return }
         preferences.skipped = (preferences.skipped + [name]).sorted()
-    }
-
-    private func problem(_ refused: Bool) -> String? {
-        if preferences.launcherShortcut == preferences.warpShortcut { return "Both shortcuts use the same keys." }
-        return refused ? "macOS refused these keys." : nil
     }
 
     private var addMenu: some View {

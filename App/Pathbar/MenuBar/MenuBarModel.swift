@@ -19,7 +19,7 @@ final class MenuBarModel {
 
     let home: String
     let search: SearchService
-    @ObservationIgnored let shortcut: () -> Shortcut
+    @ObservationIgnored let shortcut: () -> Shortcut?
     @ObservationIgnored private let launcher: LauncherController
     /// Nil when no Finder window is open.
     @ObservationIgnored var askFinder: () async -> FinderContext? = {
@@ -33,7 +33,7 @@ final class MenuBarModel {
 
     private static let limit = 4
 
-    init(launcher: LauncherController, search: SearchService, shortcut: @escaping () -> Shortcut) {
+    init(launcher: LauncherController, search: SearchService, shortcut: @escaping () -> Shortcut?) {
         (self.launcher, self.search, self.shortcut) = (launcher, search, shortcut)
         home = launcher.model.home
     }

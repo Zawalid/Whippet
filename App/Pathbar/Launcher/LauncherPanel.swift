@@ -1,7 +1,10 @@
 import AppKit
+import PathbarCore
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, up, editPath, actions, settings, quickLook, copyPath, copyItem
+    case close, run, finder, enter, up, editPath, actions, settings, quickLook, copyItem, keepOpen
+    /// The form chosen in settings, or the other one.
+    case copyPath(isOther: Bool)
     case erase(isHeld: Bool)
     /// `again` when everything typed is selected already.
     case selectAll(again: Bool)
@@ -26,7 +29,8 @@ extension LauncherKey {
 
 /// The floating window. Non-activating, so the app the person was in stays active and gets its focus back on close.
 final class LauncherPanel: NSPanel {
-    static let size = NSSize(width: 680, height: 460)
+    /// The strip at the top, for dragging.
+    static let stripHeight: CGFloat = 52
 
     /// Returns true when the key was used.
     var keyHandler: ((LauncherKey) -> Bool)?
@@ -35,9 +39,16 @@ final class LauncherPanel: NSPanel {
     /// The text was selected on opening, for typing to replace. The person did not choose it, so Command-C is not for it.
     var isSelectedOnOpening = false
 
+    /// Where the panel should go while it is dragged to a frame, which snaps it and keeps it on the screen.
+    var dragAdjust: ((NSRect) -> NSRect)?
+    var dragEnded: ((NSRect) -> Void)?
+    var stripDoubleClicked: (() -> Void)?
+    private var press: (mouse: NSPoint, origin: NSPoint, isBare: Bool)?
+    private var isDragging = false
+
     init() {
         super.init(
-            contentRect: NSRect(origin: .zero, size: Self.size),
+            contentRect: NSRect(origin: .zero, size: PanelPlacement.normal(preview: false)),
             styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
         isFloatingPanel = true
         level = .popUpMenu
@@ -47,6 +58,8 @@ final class LauncherPanel: NSPanel {
         hasShadow = true
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
+        // Moved by our own drag, which snaps.
+        isMovable = false
         animationBehavior = .none
         title = "Pathbar"
     }
@@ -56,6 +69,7 @@ final class LauncherPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown { isSelectedOnOpening = false }
+        if drag(event) { return }
         if event.type == .keyDown {
             if use(event) { return }
             if let editor = firstResponder as? NSTextView, !editor.hasMarkedText(), let field = editor.delegate as AnyObject? as? FocusField, let text {
@@ -63,6 +77,72 @@ final class LauncherPanel: NSPanel {
             }
         }
         super.sendEvent(event)
+    }
+
+    // MARK: Dragging
+
+    private enum Spot {
+        case elsewhere
+        /// Text and buttons lie here, which still want the click.
+        case strip
+        /// Nothing lies here.
+        case bare
+    }
+
+    /// True when the event was used. Pressing and dragging the strip moves the panel; a click on it still does what it did.
+    private func drag(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .leftMouseDown:
+            (press, isDragging) = (nil, false)
+            let spot = spot(event)
+            guard spot != .elsewhere else { return false }
+            if spot == .bare, event.clickCount == 2 {
+                stripDoubleClicked?()
+                return true
+            }
+            press = (NSEvent.mouseLocation, frame.origin, spot == .bare)
+            return spot == .bare
+        case .leftMouseDragged:
+            guard let press else { return false }
+            let mouse = NSEvent.mouseLocation
+            let (dx, dy) = (mouse.x - press.mouse.x, mouse.y - press.mouse.y)
+            guard isDragging || hypot(dx, dy) > 4 else { return press.isBare }
+            isDragging = true
+            let wanted = NSRect(origin: NSPoint(x: press.origin.x + dx, y: press.origin.y + dy), size: frame.size)
+            setFrame(dragAdjust?(wanted) ?? wanted, display: true)
+            return true
+        case .leftMouseUp:
+            guard let press else { return false }
+            let wasDragging = isDragging
+            (self.press, isDragging) = (nil, false)
+            if wasDragging {
+                dragEnded?(frame)
+                // A button pressed at the start must not act: it is let go of far away.
+                if !press.isBare, let away = NSEvent.mouseEvent(
+                    with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000), modifierFlags: [], timestamp: event.timestamp,
+                    windowNumber: windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: 1, pressure: 0) { super.sendEvent(away) }
+                return true
+            }
+            if press.isBare, let editor = firstResponder as? NSTextView { editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0) }
+            return press.isBare
+        default: return false
+        }
+    }
+
+    private func spot(_ event: NSEvent) -> Spot {
+        let point = event.locationInWindow
+        guard point.y >= frame.height - Self.stripHeight, let content = contentView else { return .elsewhere }
+        var view = content.hitTest(point)
+        while let current = view {
+            if current is PanelEdges { return .elsewhere }
+            if let field = current as? FocusField ?? (current as? NSTextView)?.delegate as AnyObject? as? FocusField {
+                // The field takes all the room there is. Beside its text it is only space.
+                let end = field.attributedStringValue.size().width + 14
+                return field.convert(point, from: nil).x > end ? .bare : .elsewhere
+            }
+            view = current.superview
+        }
+        return point.x < 50 ? .bare : .strip
     }
 
     /// AppKit offers Command keys here before `sendEvent`. An app with no menu bar also has no Edit menu to carry
@@ -124,7 +204,9 @@ final class LauncherPanel: NSPanel {
         case (",", .command): return .settings
         case ("y", .command): return .quickLook
         // With text selected, Command-C copies that text.
-        case ("c", .command): return hasSelection && !isSelectedOnOpening ? nil : .copyPath
+        case ("c", .command): return hasSelection && !isSelectedOnOpening ? nil : .copyPath(isOther: false)
+        case ("c", [.command, .option]): return .copyPath(isOther: true)
+        case ("p", .command): return .keepOpen
         case ("c", [.command, .shift]): return .copyItem
         default: break
         }

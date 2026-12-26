@@ -27,6 +27,11 @@ public enum PathForms {
         return nil
     }
 
+    /// The whole path, or the one from the project; outside a project, from home.
+    public static func copied(_ path: String, fromProject: Bool, home: String, hasGit: (String) -> Bool) -> String {
+        fromProject ? projectRelative(path, hasGit: hasGit) ?? display(path, home: home) : path
+    }
+
     public static func parent(_ path: String) -> String? {
         guard path != "/" else { return nil }
         return (path as NSString).deletingLastPathComponent
