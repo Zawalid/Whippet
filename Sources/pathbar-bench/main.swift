@@ -78,6 +78,23 @@ func search(_ index: FileIndex) {
     }
 }
 
+/// Filters ask the disk for dates, which the names alone do not need.
+func filters(_ index: FileIndex) {
+    let week = Date.now.addingTimeInterval(-7 * 86_400)
+    let cases: [(String, String, SearchFilter)] = [
+        (".png", "", SearchFilter(endings: ["png"])), ("sun .png", "sun", SearchFilter(endings: ["png"])), (".js", "", SearchFilter(endings: ["js"])),
+        ("e week", "e", SearchFilter(since: week)), ("report week", "report", SearchFilter(since: week)), ("folder e", "e", SearchFilter(isFolder: true)),
+        ("image a", "a", SearchFilter(isImage: true)),
+    ]
+    for (title, words, filter) in cases {
+        let times = (0..<9).map { _ in
+            usleep(20_000)
+            return milliseconds(clock.measure { _ = index.search(Query(words), filter: filter) })
+        }.sorted()
+        line("Filter \"\(title)\"", String(format: "%.1f ms, slowest %.1f", times[4], times[8]))
+    }
+}
+
 let index = FileIndex()
 func readAndSave() {
     var snapshot: Snapshot?
@@ -96,6 +113,8 @@ readAndSave()
 let opened = clock.measure { index.replace(with: Snapshot.open(file, rules: rules)) }
 line("Opening the saved index", String(format: "%.1f ms", milliseconds(opened)))
 line("First search after opening", String(format: "%.1f ms", milliseconds(clock.measure { _ = index.search(Query("projects")) })))
+filters(index)
+if CommandLine.arguments.contains("filters") { exit(0) }
 search(index)
 line("Memory at the end", String(format: "%.0f MB", footprint()))
 

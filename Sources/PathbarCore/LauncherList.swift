@@ -19,12 +19,14 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     public var isFolder: Bool
     private var note: String
     private var size: Int64?
+    /// Shown at the end of the row where dates matter.
+    public var date: Date?
 
     /// A folder can hold thousands of files, so a size is only written out for the rows that are drawn.
     public var detail: String { size?.formatted(.byteCount(style: .file, spellsOutZero: false)) ?? note }
 
-    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", size: Int64? = nil) {
-        (self.kind, self.path, self.name, self.isFolder, note, self.size) = (kind, path, name, isFolder, detail, size)
+    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", size: Int64? = nil, date: Date? = nil) {
+        (self.kind, self.path, self.name, self.isFolder, note, self.size, self.date) = (kind, path, name, isFolder, detail, size, date)
     }
 
     /// False for a file that would still have to be made, which nothing else can act on.
@@ -57,6 +59,11 @@ public struct LauncherList: Equatable, Sendable {
             (self.title, self.rows) = (title, rows)
             count = !counted ? "" : rows.count >= limit ? "\(rows.count)+ items" : rows.count == 1 ? "1 item" : "\(rows.count) items"
         }
+
+        func without(_ paths: Set<String>, limit: Int) -> Section {
+            let kept = rows.filter { !paths.contains($0.path) }
+            return kept.count == rows.count ? self : Section(title, kept, limit: limit)
+        }
     }
 
     public var sections: [Section] = []
@@ -80,20 +87,27 @@ public struct ListBuilder: Sendable {
         (self.home, self.rules) = (home, rules)
     }
 
-    public func start(pinned: [Usage.Place], recent: [Usage.Place]) -> LauncherList {
+    public func start(pinned: [Usage.Place], recent: [Usage.Place], arrived: [LauncherRow] = []) -> LauncherList {
         var list = LauncherList()
-        list.sections = [LauncherList.Section("Pinned", pinned.map(row)), LauncherList.Section("Recent", recent.map(row))].filter { !$0.rows.isEmpty }
+        let new = Set(arrived.map(\.path))
+        list.sections = [
+            LauncherList.Section("Pinned", pinned.map(row)), LauncherList.Section("Just arrived", arrived, counted: false),
+            LauncherList.Section("Recent", recent.filter { !new.contains($0.path) }.map(row)),
+        ].filter { !$0.rows.isEmpty }
         if list.sections.isEmpty { list.note = "Type to find a file or folder." }
         return list
     }
 
-    /// `searched` is whether search looks below this folder.
-    public func browse(_ contents: FolderContents, reveal: String?, searched: Bool) -> LauncherList {
+    /// `searched` is whether search looks below this folder. With `newest`, which is now, the last changed come first.
+    public func browse(_ contents: FolderContents, reveal: String?, searched: Bool, newest: Date? = nil, calendar: Calendar = .current) -> LauncherList {
         var list = LauncherList()
         let this = LauncherRow(kind: .thisFolder, path: contents.path, name: title(contents.path), isFolder: true, detail: "This folder")
         // A hidden item stays out, unless it is the one just left.
-        let items = rows(contents) { !$0.isHidden || contents.path.appending("/" + $0.name) == reveal }
-        list.sections = [LauncherList.Section("", [this], counted: false), LauncherList.Section("In \(title(contents.path))", items)].filter { !$0.rows.isEmpty }
+        var items = rows(contents, dated: newest != nil) { !$0.isHidden || contents.path.appending("/" + $0.name) == reveal }
+        // The sort keeps the order by name for equal dates.
+        if newest != nil { items = items.enumerated().sorted { ($0.element.date ?? .distantPast, $1.offset) > ($1.element.date ?? .distantPast, $0.offset) }.map(\.element) }
+        let groups = newest.map { DateGroups.sections(items, now: $0, calendar: calendar) } ?? [LauncherList.Section("In \(title(contents.path))", items)]
+        list.sections = ([LauncherList.Section("", [this], counted: false)] + groups).filter { !$0.rows.isEmpty }
         list.initial = reveal.flatMap { reveal in items.firstIndex { same($0.path, reveal) } }.map { $0 + 1 } ?? min(1, items.count)
         list.note = items.isEmpty ? "This folder is empty." : searched ? unsearched(in: contents) : nil
         return list
@@ -120,7 +134,7 @@ public struct ListBuilder: Sendable {
 
     public func search(
         _ query: String, in folder: String?, contents: FolderContents?, results: SearchResults, command: Command?, searched: Bool,
-        new offer: NewFile.Offer? = nil
+        new offer: NewFile.Offer? = nil, plain: SearchResults? = nil
     ) -> LauncherList {
         var list = LauncherList()
         let made = offer.flatMap { offer in contents.map { newFile(offer, in: $0) } }
@@ -129,6 +143,8 @@ public struct ListBuilder: Sendable {
                 "Command", [LauncherRow(kind: .command(command), path: folder, name: command.title, isFolder: true, detail: PathForms.display(folder, home: home))],
                 counted: false))
         }
+        // Dates are said where they were asked for.
+        let showsDates = plain != nil
         var sizes: [String: Int64] = [:]
         if !results.here.isEmpty { for item in contents?.items ?? [] { sizes[item.name] = item.size } }
         for (group, hits) in results.groups {
@@ -136,7 +152,7 @@ public struct ListBuilder: Sendable {
                 let near = group == .here
                 return LauncherRow(
                     path: hit.path, name: hit.name, isFolder: hit.isFolder,
-                    detail: near ? "" : detail(hit.path), size: near && !hit.isFolder ? sizes[hit.name] : nil)
+                    detail: near ? "" : detail(hit.path), size: near && !hit.isFolder ? sizes[hit.name] : nil, date: showsDates ? hit.date : nil)
             }
             let title = switch group {
             case .here: "In \(folder.map(self.title) ?? "Home")"
@@ -145,6 +161,7 @@ public struct ListBuilder: Sendable {
             }
             if !rows.isEmpty { list.sections.append(LauncherList.Section(title, rows, limit: Self.limit)) }
         }
+        if let plain { add(plain, for: query, to: &list) }
         if let made, let offer {
             // Something really named like this is more likely wanted, and a name without an ending may be any search.
             func plain(_ name: String) -> String {
@@ -166,6 +183,24 @@ public struct ListBuilder: Sendable {
         return list
     }
 
+    /// Names that really contain what was taken for a filter.
+    private func add(_ plain: SearchResults, for query: String, to list: inout LauncherList) {
+        func row(_ hit: Hit) -> LauncherRow { LauncherRow(path: hit.path, name: hit.name, isFolder: hit.isFolder, detail: detail(hit.path)) }
+        let hits = plain.groups.flatMap(\.hits)
+        let title = "Named \u{201C}\(query)\u{201D}"
+        // A file called just like that, such as .env, is what is wanted.
+        let exact = query.hasPrefix(".") ? hits.filter { $0.kind == .exact && $0.name.hasPrefix(".") } : []
+        if !exact.isEmpty {
+            let first = Set(exact.map(\.path))
+            for index in list.sections.indices { list.sections[index] = list.sections[index].without(first, limit: Self.limit) }
+            list.sections.removeAll(where: \.rows.isEmpty)
+            return list.sections.insert(LauncherList.Section(title, exact.map(row)), at: 0)
+        }
+        let known = Set(list.rows.map(\.path))
+        let others = hits.filter { !known.contains($0.path) }
+        if !others.isEmpty { list.sections.append(LauncherList.Section(title, others.map(row), limit: Self.limit)) }
+    }
+
     // MARK: Parts
 
     /// Names what is in plain sight here but left out of searches.
@@ -179,10 +214,10 @@ public struct ListBuilder: Sendable {
         }
     }
 
-    private func rows(_ contents: FolderContents, where include: (FolderContents.Item) -> Bool) -> [LauncherRow] {
+    private func rows(_ contents: FolderContents, dated: Bool = false, where include: (FolderContents.Item) -> Bool) -> [LauncherRow] {
         let base = contents.path == "/" ? "/" : contents.path + "/"
         return contents.items.filter(include).map {
-            LauncherRow(path: base + $0.name, name: $0.name, isFolder: $0.isFolder, size: $0.size)
+            LauncherRow(path: base + $0.name, name: $0.name, isFolder: $0.isFolder, size: $0.size, date: dated ? $0.changed : nil)
         }
     }
 

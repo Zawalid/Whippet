@@ -8,11 +8,16 @@ public struct FolderContents: Sendable {
         public let isFolder: Bool
         /// For files.
         public let size: Int64?
+        public let modified: Date?
+        /// When it was put in this folder.
+        public let added: Date?
+        /// What sorting by date goes by: a file saved long ago but moved here now is new here.
+        public var changed: Date? { later((modified, added)) }
         let folded: [UInt8]
         let mask: UInt64
 
-        public init(name: String, isFolder: Bool, size: Int64? = nil) {
-            (self.name, self.isFolder, self.size) = (name, isFolder, size)
+        public init(name: String, isFolder: Bool, size: Int64? = nil, modified: Date? = nil, added: Date? = nil) {
+            (self.name, self.isFolder, self.size, self.modified, self.added) = (name, isFolder, size, modified, added)
             folded = Letters.fold(name)
             mask = Letters.mask(folded)
         }
@@ -56,6 +61,7 @@ public struct FolderContents: Sendable {
         var wanted = attrlist()
         wanted.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         wanted.commonattr = bit(ATTR_CMN_RETURNED_ATTRS) | bit(ATTR_CMN_NAME) | bit(ATTR_CMN_ERROR) | bit(ATTR_CMN_OBJTYPE)
+            | bit(ATTR_CMN_MODTIME) | bit(ATTR_CMN_ADDEDTIME)
         wanted.fileattr = bit(ATTR_FILE_DATALENGTH)
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 128 * 1024, alignment: 8)
         defer { buffer.deallocate() }
@@ -81,6 +87,7 @@ public struct FolderContents: Sendable {
                     type = field.loadUnaligned(as: UInt32.self)
                     field += 4
                 }
+                var (modified, added) = readDates(returned, &field)
                 var size: Int64?
                 if returned.fileattr & bit(ATTR_FILE_DATALENGTH) != 0 { size = field.loadUnaligned(as: Int64.self) }
                 var isDirectory = type == VDIR.rawValue
@@ -90,10 +97,11 @@ public struct FolderContents: Sendable {
                     size = nil
                     if fstatat(descriptor, name, &info, 0) == 0 {
                         isDirectory = info.st_mode & S_IFMT == S_IFDIR
+                        modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))
                         if !isDirectory { size = Int64(info.st_size) }
                     }
                 }
-                items.append(Item(name: name, isFolder: isDirectory && !IndexRules.isPackage(name), size: isDirectory ? nil : size))
+                items.append(Item(name: name, isFolder: isDirectory && !IndexRules.isPackage(name), size: isDirectory ? nil : size, modified: modified, added: added))
             }
         }
         return FolderContents(path: spelled(path, descriptor), items: items)

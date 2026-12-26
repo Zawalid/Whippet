@@ -7,10 +7,12 @@ public struct Hit: Equatable, Sendable {
     public var name: String
     public var isFolder: Bool
     public var kind: MatchKind
+    /// When it changed, for a search that asked about dates.
+    public var date: Date?
     var score: Int
 
-    public init(path: String, name: String, isFolder: Bool, kind: MatchKind, score: Int = 0) {
-        (self.path, self.name, self.isFolder, self.kind, self.score) = (path, name, isFolder, kind, score)
+    public init(path: String, name: String, isFolder: Bool, kind: MatchKind, score: Int = 0, date: Date? = nil) {
+        (self.path, self.name, self.isFolder, self.kind, self.score, self.date) = (path, name, isFolder, kind, score, date)
     }
 }
 
@@ -129,22 +131,37 @@ public final class FileIndex: Sendable {
 
     /// `folder` is where the person is: what is in it, and under it, comes back apart from the rest.
     /// With `contents`, what is directly in the folder comes from the disk and not from the index, which leaves some out.
+    /// With a filter the text may be empty; then the newest come first. `newestFirst` lets the date decide between
+    /// matches of the same kind in `contents`.
     public func search(
-        _ query: Query, in folder: String? = nil, contents: FolderContents? = nil, limit: Int = 50, usage: UsageSignal = UsageSignal()
+        _ query: Query, in folder: String? = nil, contents: FolderContents? = nil, limit: Int = 50, usage: UsageSignal = UsageSignal(),
+        filter: SearchFilter? = nil, newestFirst: Bool = false
     ) -> SearchResults {
-        guard !query.isEmpty else { return SearchResults() }
+        guard !query.isEmpty || filter != nil else { return SearchResults() }
+        let filter = filter.map(NameFilter.init)
         let state = state.withLock { $0 }
         // Before anything has been read, the folder itself can still be searched.
         let snapshot = state.snapshot ?? Self.nothing
         let place = Place(folder, state: state, snapshot: snapshot)
-        var tops = Self.scan([query], state: state, snapshot: snapshot, place: place, limit: limit)
-        if let contents { tops[0] = Self.matches([query], in: contents, home: snapshot.home, limit: limit) }
-        Self.merge(usage, query: query, state: state, snapshot: snapshot, place: place, into: &tops)
+        var tops = Self.scan([query], state: state, snapshot: snapshot, place: place, limit: limit, filter: filter)
+        if let contents { tops[0] = Self.matches([query], in: contents, home: snapshot.home, limit: limit, filter: filter, newestFirst: newestFirst) }
+        if !query.isEmpty { Self.merge(usage, query: query, state: state, snapshot: snapshot, place: place, filter: filter, into: &tops) }
         if tops.allSatisfy(\.isEmpty) {
-            tops = Self.scan(query.swaps, swapped: true, state: state, snapshot: snapshot, place: place, limit: limit)
-            if let contents { tops[0] = Self.matches(query.swaps, swapped: true, in: contents, home: snapshot.home, limit: limit) }
+            tops = Self.scan(query.swaps, swapped: true, state: state, snapshot: snapshot, place: place, limit: limit, filter: filter)
+            if let contents { tops[0] = Self.matches(query.swaps, swapped: true, in: contents, home: snapshot.home, limit: limit, filter: filter, newestFirst: newestFirst) }
         }
+        let isByDate = query.isEmpty
         for index in tops.indices {
+            if isByDate || index == 0 && newestFirst {
+                func isPicked(_ hit: Hit) -> Bool { hit.score >= Score.picked }
+                tops[index].sort {
+                    if !isByDate, isPicked($0) != isPicked($1) { return isPicked($0) }
+                    if !isByDate, $0.kind != $1.kind { return $0.kind > $1.kind }
+                    return ($0.date ?? .distantPast, $1.path) > ($1.date ?? .distantPast, $0.path)
+                }
+                tops[index].removeSubrange(min(limit, tops[index].count)...)
+                continue
+            }
             tops[index].sort { $0.score != $1.score ? $0.score > $1.score : $0.path.localizedStandardCompare($1.path) == .orderedAscending }
             tops[index].removeSubrange(min(limit, tops[index].count)...)
         }
@@ -166,20 +183,23 @@ public final class FileIndex: Sendable {
         return builder.snapshot(rules: IndexRules(home: NSHomeDirectory()), eventID: 0)
     }()
 
-    private static func matches(_ queries: [Query], swapped: Bool = false, in contents: FolderContents, home: String, limit: Int) -> [Hit] {
+    private static func matches(_ queries: [Query], swapped: Bool = false, in contents: FolderContents, home: String, limit: Int, filter: NameFilter?, newestFirst: Bool) -> [Hit] {
         guard let first = queries.first else { return [] }
         let base = contents.path == "/" ? "" : contents.path
         var hits: [Hit] = []
-        for item in contents.items where first.wantsDot || !item.isHidden {
+        for item in contents.items where first.wantsDot || !item.isHidden || filter?.isWhole(item.folded) == true {
+            if let filter, !filter.fits(item.folded) || !filter.fits(isFolder: item.isFolder) || !filter.filter.contains(item.changed ?? .distantPast) { continue }
             for query in queries {
-                guard let kind = match(query, item.name, item.folded, item.mask, folder: contents.path, home: home),
+                guard let kind = query.isEmpty ? .inside : match(query, item.name, item.folded, item.mask, folder: contents.path, home: home),
                     !swapped || kind >= .wordStart else { continue }
                 let shown = swapped ? .swapped : kind
                 let score = Score.name(shown, extra: item.folded.count - query.bytes.count) + Score.place(depth: 1, isFolder: item.isFolder)
-                hits.append(Hit(path: base + "/" + item.name, name: item.name, isFolder: item.isFolder, kind: shown, score: score))
+                hits.append(Hit(path: base + "/" + item.name, name: item.name, isFolder: item.isFolder, kind: shown, score: score, date: item.changed))
                 break
             }
         }
+        // Sorted by date later, when all of them are still needed.
+        if newestFirst || first.isEmpty { return hits }
         hits.sort { $0.score > $1.score }
         return Array(hits.prefix(limit))
     }
@@ -204,12 +224,15 @@ public final class FileIndex: Sendable {
     }
 
     private static func scan(
-        _ queries: [Query], swapped: Bool = false, state: State, snapshot: Snapshot, place: Place, limit: Int
+        _ queries: [Query], swapped: Bool = false, state: State, snapshot: Snapshot, place: Place, limit: Int, filter: NameFilter?
     ) -> [[Hit]] {
         var result: [[Hit]] = [[], [], []]
         guard let query = queries.first else { return result }
         let raw = queries.map(\.raw)
         let length = query.bytes.count
+        // Dates are not in the index. They are asked for once the names have left few enough.
+        let needsDates = filter.map { query.isEmpty || $0.filter.since != nil || $0.filter.before != nil } ?? false
+        let found = needsDates ? dateLimit : limit
         // Only with several words can a folder's name help.
         let several = query.raw.count > 1
         let names = Column<Int16>(snapshot.header.names)
@@ -232,13 +255,15 @@ public final class FileIndex: Sendable {
                             if !several, mask & query.whole.mask != query.whole.mask { continue }
                             let folded = snapshot.foldedName(id)
                             if folded.isEmpty { continue }
-                            let found = Matcher.match(query, folded, snapshot.originalName(id), mask: mask)
+                            // With only a filter every name matches. `held` may not be zero, which means no match.
+                            let found = query.whole.count == 0 ? Matcher.Found(kind: .inside, held: 1, starting: 0) : Matcher.match(query, folded, snapshot.originalName(id), mask: mask)
                             guard found.held != 0, !swapped || found.kind >= .wordStart else { continue }
                             names[id] = Int16(Score.name(swapped ? .swapped : found.kind, extra: folded.count - length))
                             if several {
                                 held[id] = found.held
                                 starting[id] = found.starting
                             }
+                            if let filter, !filter.fits(folded) { names[id] = 0 }
                             break
                         }
                     }
@@ -260,7 +285,7 @@ public final class FileIndex: Sendable {
         let hasDead = state.deadCount > 0
         let (here, under) = (place.number, place.range)
         parallel(snapshot.header.entries) { range in
-            var tops = (Top(limit: limit), Top(limit: limit), Top(limit: limit))
+            var tops = (Top(limit: found), Top(limit: found), Top(limit: found))
             for entry in range {
                 let id = Int(snapshot.nameID[entry])
                 let base = names[id]
@@ -268,7 +293,8 @@ public final class FileIndex: Sendable {
                 let parent = Int(snapshot.parent[entry])
                 if several, held[id] | inherited[parent] != everything { continue }
                 let flags = snapshot.itemFlags(entry)
-                if flags.contains(.dot), !wantsDot { continue }
+                if flags.contains(.dot), !wantsDot, filter?.isWhole(snapshot.foldedName(id)) != true { continue }
+                if let filter, !filter.fits(isFolder: flags.contains(.folder)) { continue }
                 if hasDead, state.isDead(entry) { continue }
                 let score = Int(base) + Score.place(depth: Int(snapshot.folderDepth[parent]) + 1, isFolder: flags.contains(.folder))
                 if parent == here { tops.0.insert(score, entry) } else if under.contains(entry) { tops.1.insert(score, entry) } else { tops.2.insert(score, entry) }
@@ -277,8 +303,15 @@ public final class FileIndex: Sendable {
         }
         let all = gathered.withLock { $0 }
         for group in 0..<3 {
-            var top = Top(limit: limit)
+            var top = Top(limit: found)
             for index in stride(from: group, to: all.count, by: 3) { all[index].items.forEach { top.insert($0.score, $0.entry) } }
+            if needsDates, let filter {
+                result[group] = dated(top.best, filter.filter, isByDate: query.isEmpty, limit: limit) { snapshot.path($0) }.map { item in
+                    Hit(path: item.path, name: snapshot.name(item.entry), isFolder: snapshot.itemFlags(item.entry).contains(.folder),
+                        kind: kind(ofScore: item.score), score: item.score, date: item.date)
+                }
+                continue
+            }
             result[group] = top.items.map { item in
                 Hit(path: snapshot.path(item.entry), name: snapshot.name(item.entry), isFolder: snapshot.itemFlags(item.entry).contains(.folder),
                     kind: kind(ofScore: item.score), score: item.score)
@@ -287,12 +320,13 @@ public final class FileIndex: Sendable {
 
         // Changes since the index was made. Like above, only the best become hits: building and sorting all of them is what costs.
         var changed: [(item: Added, kind: MatchKind)] = []
-        var tops = [Top(limit: limit), Top(limit: limit), Top(limit: limit)]
+        var tops = [Top(limit: found), Top(limit: found), Top(limit: found)]
         for (folder, items) in state.added {
             let group = place.group(ofItemIn: folder)
-            for item in items.values where wantsDot || !item.flags.contains(.dot) {
+            for item in items.values where wantsDot || !item.flags.contains(.dot) || filter?.isWhole(item.folded) == true {
+                if let filter, !filter.fits(item.folded) || !filter.fits(isFolder: item.flags.contains(.folder)) { continue }
                 for query in queries where several || item.mask & query.raw.whole.mask == query.raw.whole.mask {
-                    guard let kind = match(query, item.name, item.folded, item.mask, folder: folder, home: snapshot.home),
+                    guard let kind = query.isEmpty ? .inside : match(query, item.name, item.folded, item.mask, folder: folder, home: snapshot.home),
                         !swapped || kind >= .wordStart else { continue }
                     let score = Score.name(swapped ? .swapped : kind, extra: item.folded.count - length)
                         + Score.place(depth: item.depth, isFolder: item.flags.contains(.folder))
@@ -303,12 +337,41 @@ public final class FileIndex: Sendable {
             }
         }
         for group in 0..<3 {
+            if needsDates, let filter {
+                let changed = changed
+                result[group] += dated(tops[group].best, filter.filter, isByDate: query.isEmpty, limit: limit) { changed[$0].item.path }.map { found in
+                    let (item, kind) = changed[found.entry]
+                    return Hit(path: found.path, name: item.name, isFolder: item.flags.contains(.folder), kind: kind, score: found.score, date: found.date)
+                }
+                continue
+            }
             result[group] += tops[group].items.map { found in
                 let (item, kind) = changed[found.entry]
                 return Hit(path: item.path, name: item.name, isFolder: item.flags.contains(.folder), kind: kind, score: found.score)
             }
         }
         return result
+    }
+
+    /// More than this many names are not asked for their dates; the best of them are.
+    private static let dateLimit = 20_000
+
+    /// Asks the disk when each one changed and keeps the best few in time.
+    private static func dated(
+        _ items: [(score: Int, entry: Int)], _ filter: SearchFilter, isByDate: Bool, limit: Int, path: @Sendable (Int) -> String
+    ) -> [(score: Int, entry: Int, path: String, date: Date)] {
+        let gathered = Mutex<[(score: Int, entry: Int, path: String, date: Date)]>([])
+        let size = max(256, (items.count + 31) / 32)
+        DispatchQueue.concurrentPerform(iterations: (items.count + size - 1) / size) { part in
+            var kept: [(score: Int, entry: Int, path: String, date: Date)] = []
+            for item in items[part * size..<min((part + 1) * size, items.count)] {
+                let path = path(item.entry)
+                if let date = changedDate(path), filter.contains(date) { kept.append((item.score, item.entry, path, date)) }
+            }
+            gathered.withLock { $0 += kept }
+        }
+        let all = gathered.withLock { $0 }
+        return Array((isByDate ? all.sorted { $0.date > $1.date } : all.sorted { $0.score > $1.score }).prefix(limit))
     }
 
     private static func kind(ofScore score: Int) -> MatchKind {
@@ -333,7 +396,7 @@ public final class FileIndex: Sendable {
 
     /// Used items are few, so they are matched one by one, whether or not they made the lists.
     private static func merge(
-        _ usage: UsageSignal, query: Query, state: State, snapshot: Snapshot, place: Place, into tops: inout [[Hit]]
+        _ usage: UsageSignal, query: Query, state: State, snapshot: Snapshot, place: Place, filter: NameFilter?, into tops: inout [[Hit]]
     ) {
         var items = usage.items
         if let picked = usage.picked, items[picked] == nil { items[picked] = 0 }
@@ -343,13 +406,22 @@ public final class FileIndex: Sendable {
             let folded = Letters.fold(name)
             guard let kind = match(query, name, folded, Letters.mask(folded), folder: folder, home: snapshot.home) else { continue }
             guard let flags = state.flags(path) ?? flagsOnDisk(path, home: snapshot.home) else { continue }
+            var date: Date?
+            if let filter {
+                guard filter.fits(folded), filter.fits(isFolder: flags.contains(.folder)) else { continue }
+                if filter.filter.since != nil || filter.filter.before != nil {
+                    date = changedDate(path)
+                    guard let date, filter.filter.contains(date) else { continue }
+                }
+            }
             let depth = folder.utf8.dropFirst(folder.hasPrefix(snapshot.home) ? snapshot.home.utf8.count : 0).count { $0 == 0x2F } + 1
             var score = Score.name(kind, extra: folded.count - query.bytes.count)
                 + Score.place(depth: depth, isFolder: flags.contains(.folder)) + Int(Score.usage * min(max(use, 0), 1))
             if path == usage.picked { score += Score.picked }
             let group = place.group(ofItemIn: folder)
+            date = date ?? tops[group].first { $0.path == path }?.date
             tops[group].removeAll { $0.path == path }
-            tops[group].append(Hit(path: path, name: name, isFolder: flags.contains(.folder), kind: kind, score: score))
+            tops[group].append(Hit(path: path, name: name, isFolder: flags.contains(.folder), kind: kind, score: score, date: date))
         }
     }
 
@@ -394,15 +466,42 @@ private struct Column<Element: BitwiseCopyable>: @unchecked Sendable {
     }
 }
 
-/// The best few, best first.
-private struct Top: Sendable {
+/// The best few, best first. When many are wanted, keeping them in order would cost more than the search, so they are
+/// only collected, and `best` sorts them.
+struct Top: Sendable {
     let limit: Int
     private(set) var items: [(score: Int, entry: Int)] = []
+    private let isMany: Bool
 
-    init(limit: Int) { self.limit = limit }
+    init(limit: Int) { (self.limit, isMany) = (limit, limit > 1000) }
+
+    /// Counts how often each score occurs, since sorting a million matches takes longer than finding them.
+    var best: [(score: Int, entry: Int)] {
+        if items.count <= limit { return items }
+        let highest = Score.step * 10
+        func place(_ score: Int) -> Int { min(max(score, 0), highest) }
+        var counts = [Int](repeating: 0, count: highest + 1)
+        for item in items { counts[place(item.score)] += 1 }
+        var (lowest, room) = (highest, limit)
+        while lowest > 0, counts[lowest] <= room {
+            room -= counts[lowest]
+            lowest -= 1
+        }
+        var kept: [(score: Int, entry: Int)] = []
+        kept.reserveCapacity(limit)
+        for item in items {
+            let score = place(item.score)
+            if score > lowest { kept.append(item) } else if score == lowest, room > 0 {
+                kept.append(item)
+                room -= 1
+            }
+        }
+        return kept
+    }
 
     @inline(__always)
     mutating func insert(_ score: Int, _ entry: Int) {
+        if isMany { return items.append((score, entry)) }
         if items.count == limit {
             guard let last = items.last, score > last.score else { return }
             items.removeLast()
