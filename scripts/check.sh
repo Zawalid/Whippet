@@ -51,6 +51,18 @@ run() {
   check no-access "--no-access" "open;type:taxes;state" 'Full Disk Access'
   check erased "" "erase;open;type:contract;state" 'deleted' 'no:Build folders'
   check after-settings "" "settings;wait:300;close-settings;wait:300;open;wait:200;state" 'STATE open'
+  check select-all "" "open;type:emb;key:return;key:cmd-a;state" 'text "~/Personal/Projects/Embers"' 'selection {0, 26}'
+  check select-all-control "" "open;type:emb;key:return;key:ctrl-a;state" 'selection {0, 26}'
+  check select-all-twice "" "open;type:emb;key:return;type:des;key:cmd-a;state;key:cmd-a;wait:100;state" 'text "des"' 'selection {0, 3}' 'text "~/Personal/Projects/Embers/des"' 'selection {0, 30}'
+  check select-all-start "" "open;type:emb;key:cmd-a;state" 'selection {0, 3}' 'at start text "emb"'
+  check select-all-delete "" "open;type:emb;key:return;key:cmd-a;key:back;state" 'at start text ""'
+  check select-all-type "" "open;type:emb;key:return;key:cmd-a;type:contr;state" 'at start text "contr" highlight "Contract.pdf"'
+  check reopen-folder "" "open;type:projects;key:return;key:down;key:esc;open;state" 'at ~/Personal/Projects text "" highlight'
+  check reopen-highlight "" "open;type:documents;key:return;key:down;key:down;key:esc;open;state" 'at ~/Documents text "" highlight "Invoice.pdf"'
+  check reopen-text "" "open;type:contr;key:esc;open;wait:100;state;type:emb;state" 'text "contr"' 'selection {0, 5}' 'text "emb"'
+  check reopen-after-opening "" "open;type:documents;key:return;key:down;key:return;wait:200;open;state" 'OPEN ' 'at ~/Documents text "" highlight "Contract.pdf"'
+  check reopen-gone "" "open;type:studies;key:return;key:esc;vanish:Documents/Studies;open;wait:200;state" 'STATE open at start text ""'
+  check reopen-over-finder "" "open;type:projects;key:return;key:esc;finder;answer:Documents;state" 'at ~/Documents text ""'
   wait
   rm -r "${HOMES[@]}"
 }

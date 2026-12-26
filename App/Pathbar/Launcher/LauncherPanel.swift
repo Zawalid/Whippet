@@ -3,6 +3,8 @@ import AppKit
 enum LauncherKey: Equatable {
     case close, run, finder, enter, up, editPath, actions, settings, quickLook, copyPath, copyItem
     case erase(isHeld: Bool)
+    /// `again` when everything typed is selected already.
+    case selectAll(again: Bool)
     case move(Int)
     /// Letters, for the action list's filter.
     case text(String)
@@ -14,7 +16,7 @@ extension LauncherKey {
     /// Moving and typing may repeat while a key is held; what acts on an item may not.
     var isChoice: Bool {
         switch self {
-        case .move, .erase, .up, .other: false
+        case .move, .erase, .up, .selectAll, .other: false
         // A slash goes into the highlighted folder.
         case .text(let text): text == "/"
         default: true
@@ -69,7 +71,6 @@ final class LauncherPanel: NSPanel {
         case ("x", .command): #selector(NSText.cut(_:))
         case ("c", .command): #selector(NSText.copy(_:))
         case ("v", .command): #selector(NSText.paste(_:))
-        case ("a", .command): #selector(NSText.selectAll(_:))
         case ("z", .command): Selector(("undo:"))
         case ("z", [.command, .shift]): Selector(("redo:"))
         default: nil
@@ -84,7 +85,11 @@ final class LauncherPanel: NSPanel {
         let key = key(for: event) ?? .other
         // A key kept down a moment too long must not count as a second choice.
         if event.isARepeat, key.isChoice { return true }
-        return keyHandler?(key) == true
+        if keyHandler?(key) == true { return true }
+        guard case .selectAll = key else { return false }
+        // Control-A too, which would otherwise only move to the start.
+        (firstResponder as? NSTextView)?.selectAll(nil)
+        return true
     }
 
     /// The letter on the key with Command held, which is a Latin one on every keyboard layout.
@@ -109,6 +114,7 @@ final class LauncherPanel: NSPanel {
         }
         switch (Self.letter(event), flags) {
         case ("l", .command): return .editPath
+        case ("a", .command), ("a", .control): return .selectAll(again: isAllSelected)
         case ("k", .command): return .actions
         case (",", .command): return .settings
         case ("y", .command): return .quickLook
@@ -121,6 +127,11 @@ final class LauncherPanel: NSPanel {
             text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && !(0xF700...0xF8FF).contains($0.value) })
         else { return nil }
         return .text(text)
+    }
+
+    private var isAllSelected: Bool {
+        guard let editor = firstResponder as? NSTextView else { return false }
+        return editor.selectedRange().length == (editor.string as NSString).length
     }
 
     private var hasSelection: Bool { ((firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0 }

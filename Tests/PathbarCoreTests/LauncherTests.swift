@@ -102,9 +102,24 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
         let step11 = nav.editPath()
         #expect(step11)
         #expect(nav.text == "~/Projects" && nav.isPath)
-        // Clearing it goes back to where the person was.
+        // The folder became text, so clearing the text leaves it.
+        var cleared = nav
+        _ = cleared.edit("")
+        #expect(!cleared.isPath && cleared.folder == nil)
+        _ = nav.edit("emb")
+        #expect(nav.folder == nil && nav.query == "emb")
+        // A path typed by hand was never where the person was.
+        nav = at(home + "/Projects")
+        _ = nav.edit("~/")
         _ = nav.edit("")
         #expect(!nav.isPath && nav.folder == home + "/Projects")
+        _ = nav.edit("emb")
+        let withText = nav.editPath(withText: true)
+        #expect(withText && nav.text == "~/Projects/emb")
+        nav = at("/")
+        _ = nav.edit("Lib")
+        let atTop = nav.editPath(withText: true)
+        #expect(atTop && nav.text == "/Lib")
         var start = Navigator(home: home)
         let step12 = !start.editPath()
         #expect(step12)

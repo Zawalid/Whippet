@@ -51,6 +51,9 @@ final class LauncherModel {
     @ObservationIgnored private var waiting: [@MainActor (LauncherModel) -> Void] = []
     /// One showing of the panel. What was asked for in an earlier one is no longer wanted.
     @ObservationIgnored private var session = 0
+    /// Until the first list is shown: where the highlight was when the panel closed.
+    @ObservationIgnored private var isReopening = false
+    @ObservationIgnored private var left: String?
     @ObservationIgnored private var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
@@ -78,18 +81,23 @@ final class LauncherModel {
 
     // MARK: Opening
 
-    /// `overFinder` waits for Finder to say which folder it shows; anything typed or pressed meanwhile is kept.
+    /// Opens where the person left off. `overFinder` starts in the folder Finder shows instead, and waits for it to say
+    /// which; anything typed or pressed meanwhile is kept.
     /// Returns the number to give back with Finder's answer.
     @discardableResult
     func open(overFinder: Bool) -> Int {
         session += 1
-        nav = Navigator(home: home)
+        if overFinder { nav = Navigator(home: home) }
+        // The start screen lists the last thing used first, so there it begins at the top.
+        left = nav.listed == nil && nav.text.isEmpty ? nil : selected?.id
+        isReopening = true
         (contents, menu, finder, waiting) = (nil, nil, nil, [])
         setNotice(nil)
         preview = nil
         hasFullDiskAccess = checksAccess()
         focusToken += 1
-        selectsAll = false
+        // Typing replaces what was typed last time.
+        selectsAll = !nav.text.isEmpty
         isAskingFinder = overFinder
         if overFinder { clear() }
         refresh()
@@ -163,7 +171,14 @@ final class LauncherModel {
     }
 
     private func apply(_ outcome: ListJob.Outcome, keepsHighlight: Bool) {
-        let old = keepsHighlight ? selected?.id : nil
+        if isReopening, outcome.isMissing, !nav.isPath {
+            // The folder is gone since last time.
+            nav = Navigator(home: home)
+            left = nil
+            return refresh()
+        }
+        let old = keepsHighlight ? selected?.id : left
+        (isReopening, left) = (false, nil)
         let list = outcome.list
         rows = list.rows
         help = outcome.help
@@ -244,7 +259,7 @@ final class LauncherModel {
         guard new != nav.text else { return new }
         setNotice(nil)
         waiting = []
-        menu = nil
+        (menu, left, isReopening) = (nil, nil, false)
         if nav.edit(new) == .enter {
             whenSettled { $0.enterHighlighted() }
         } else {
@@ -253,10 +268,10 @@ final class LauncherModel {
         return nav.text
     }
 
-    func editPath() {
+    func editPath(withText: Bool = false) {
         menu = nil
-        if isAskingFinder { return whenSettled { $0.editPath() } }
-        guard nav.editPath() else { return }
+        if isAskingFinder { return whenSettled { $0.editPath(withText: withText) } }
+        guard nav.editPath(withText: withText) else { return }
         focusToken += 1
         selectsAll = true
         refresh()
@@ -313,6 +328,10 @@ final class LauncherModel {
             if !isHeld { goUp() }
         case .move(let step): whenSettled { $0.move(step) }
         case .editPath: editPath()
+        case .selectAll(let again):
+            // The dimmed path is not text. Once what was typed is selected, or nothing was, it joins in.
+            guard again, !nav.isPath, nav.folder != nil else { return false }
+            editPath(withText: true)
         case .actions: whenSettled { model in model.selected.map(model.openMenu) }
         case .settings: openSettings()
         case .quickLook: whenSettled { model in model.selected.map(model.togglePreview) }
@@ -339,7 +358,7 @@ final class LauncherModel {
         case .erase: if menu?.erase() == false { closeMenu() }
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
-        case .enter, .up, .editPath, .other: break
+        case .enter, .up, .editPath, .selectAll, .other: break
         case .settings: openSettings()
         case .finder: perform(.showInFinder, row)
         case .quickLook: if row.kind == .item, !row.isFolder { perform(.quickLook, row) }

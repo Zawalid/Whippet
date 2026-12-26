@@ -42,7 +42,7 @@ private struct HeaderView: View {
                 .padding(.trailing, 13)
                 .accessibilityHidden(true)
             if !model.nav.isPath, let folder = model.nav.folder {
-                PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: model.editPath)
+                PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: { model.editPath() })
             }
             PathField(
                 text: model.nav.text, placeholder: model.nav.folder == nil && !model.nav.isPath ? "Search files and folders" : "",

@@ -9,6 +9,8 @@ struct ListJob: Sendable {
         /// The folder's contents, kept for the next key press.
         var contents: FolderContents?
         var help: Help?
+        /// The folder does not exist.
+        var isMissing = false
     }
 
     enum Help { case fullDiskAccess, settings }
@@ -34,6 +36,7 @@ struct ListJob: Sendable {
                 do {
                     outcome.contents = try FolderContents.read(folder)
                 } catch {
+                    outcome.isMissing = error == .missing
                     problem = switch error {
                     case .missing: "\(PathForms.display(folder, home: nav.home)) is not there."
                     case .notAllowed: "macOS does not let Pathbar read this folder."

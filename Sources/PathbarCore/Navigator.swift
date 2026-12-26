@@ -18,6 +18,8 @@ public struct Navigator: Equatable, Sendable {
     public private(set) var text = ""
     /// The text is a whole path, not a search.
     public private(set) var isPath = false
+    /// The path is the folder itself made into text, so taking the text away leaves the folder too.
+    private var isWhole = false
     /// The item to highlight when the folder is shown.
     public private(set) var reveal: String?
 
@@ -38,7 +40,8 @@ public struct Navigator: Equatable, Sendable {
             return .changed
         }
         if isPath {
-            (text, isPath) = (new, false)
+            if isWhole { place = .start }
+            (text, isPath, isWhole) = (new, false, false)
             return .changed
         }
         if new.hasSuffix("/"), new.count > 1, new != "./" {
@@ -55,17 +58,19 @@ public struct Navigator: Equatable, Sendable {
         return .changed
     }
 
-    /// The current path as text to edit or replace.
-    public mutating func editPath() -> Bool {
+    /// The current path as text to edit or replace. `withText` keeps what was typed at its end.
+    public mutating func editPath(withText: Bool = false) -> Bool {
         guard !isPath, let folder else { return false }
-        (text, isPath, reveal) = (PathForms.display(folder, home: home), true, nil)
+        let path = PathForms.display(folder, home: home)
+        let rest = withText && !text.isEmpty ? (path == "/" ? "" : "/") + text : ""
+        (text, isPath, isWhole, reveal) = (path + rest, true, true, nil)
         return true
     }
 
     // MARK: Moving
 
     public mutating func goIn(_ path: String, reveal: String? = nil) {
-        (place, text, isPath, self.reveal) = (.folder(path), "", false, reveal)
+        (place, text, isPath, isWhole, self.reveal) = (.folder(path), "", false, false, reveal)
     }
 
     /// The folder arrives after the panel is already open, so what was typed meanwhile stays.
