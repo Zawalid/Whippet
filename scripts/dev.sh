@@ -24,5 +24,14 @@ codesign --force --sign "$IDENTITY" --options runtime --preserve-metadata=entitl
 pkill -f "$PWD/build/Build/Products/[A-Za-z]*/Pathbar.app/Contents/MacOS/Pathbar" || true
 # macOS starts the new extension when it is next needed.
 pkill -f "$PWD/build/Build/Products/[A-Za-z]*/Pathbar.app/Contents/PlugIns/PathbarFinder.appex" || true
-sleep 0.3
-open "$APP"
+# On a busy Mac the old one takes a while to go, and until then macOS refuses to open the new one (error -600).
+for _ in $(seq 50); do
+  pgrep -f "$PWD/build/Build/Products/[A-Za-z]*/Pathbar.app/Contents/MacOS/Pathbar" >/dev/null || break
+  sleep 0.2
+done
+for _ in $(seq 10); do
+  sleep 0.5
+  open "$APP" 2>/dev/null && exit 0
+done
+echo "Built, but macOS did not open it. Open it with: open $APP"
+exit 1
