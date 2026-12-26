@@ -13,7 +13,7 @@ public enum IndexStatus: Equatable, Sendable {
 /// Owns the index: opens the saved one, reads the disk when there is none, and follows changes.
 public final class IndexKeeper: @unchecked Sendable {
     /// Past this many changes the side list is folded in, which keeps searches fast.
-    static let foldAfter = 5000
+    static let foldAfter = 2000
 
     public let index = FileIndex()
     private let rules: IndexRules
@@ -26,9 +26,18 @@ public final class IndexKeeper: @unchecked Sendable {
     private var streams: [ChangeStream] = []
     private var lastEvent: UInt64 = 0
     private lazy var reader = FolderReader()
+    /// Streams still reporting what changed while the app was closed, and how many folders that was.
+    private var catchingUp = 0
+    private var caughtUp = 0
+    private let catchUpLimit: Int
 
-    public init(rules: IndexRules, file: URL, report: @escaping @Sendable (IndexStatus) -> Void = { _ in }) {
-        (self.rules, self.file, self.report) = (rules, file, report)
+    public convenience init(rules: IndexRules, file: URL, report: @escaping @Sendable (IndexStatus) -> Void = { _ in }) {
+        self.init(rules: rules, file: file, catchUpLimit: 5000, report: report)
+    }
+
+    /// Past `catchUpLimit` changed folders, reading everything again is quicker than visiting them one by one.
+    init(rules: IndexRules, file: URL, catchUpLimit: Int, report: @escaping @Sendable (IndexStatus) -> Void) {
+        (self.rules, self.file, self.catchUpLimit, self.report) = (rules, file, catchUpLimit, report)
     }
 
     public func start() {
@@ -82,8 +91,6 @@ public final class IndexKeeper: @unchecked Sendable {
         }
         guard go else { return }
         report(.reading(0))
-        // Taken before the first folder is read, so nothing that changes meanwhile is missed.
-        let event = FSEventsGetCurrentEventId()
         let finished = Mutex(false)
         let first = index.count == 0
         let progress = DispatchQueue(label: "com.zawalid.pathbar.index.progress", qos: .userInitiated)
@@ -100,7 +107,7 @@ public final class IndexKeeper: @unchecked Sendable {
         }
         showProgress(after: 0.5)
         var snapshot: Snapshot?
-        DispatchQueue.global(qos: .userInitiated).sync { snapshot = crawl.run(eventID: event) }
+        DispatchQueue.global(qos: .userInitiated).sync { snapshot = crawl.run() }
         finished.withLock { $0 = true }
         self.crawl.withLock { $0.current = nil }
         guard let snapshot else {
@@ -132,12 +139,17 @@ public final class IndexKeeper: @unchecked Sendable {
         streams = [ChangeStream([rules.home], except: [library, rules.home + "/.Trash"], since: lastEvent, queue: queue, handler: handler)].compactMap { $0 }
         let cloud = ["/Mobile Documents", "/CloudStorage"].map { library + $0 }.filter { rules.covers($0) && FileManager.default.fileExists(atPath: $0) }
         if !cloud.isEmpty, let stream = ChangeStream(cloud, since: lastEvent, queue: queue, handler: handler) { streams.append(stream) }
+        (catchingUp, caughtUp) = (streams.count, 0)
     }
 
     private func apply(_ changes: [ChangeStream.Change], _ last: UInt64) {
         guard !crawl.withLock({ $0.stopped }) else { return }
         var folders: [String: Bool] = [:]
-        for change in changes where !change.has(kFSEventStreamEventFlagHistoryDone) {
+        for change in changes {
+            if change.has(kFSEventStreamEventFlagHistoryDone) {
+                catchingUp -= 1
+                continue
+            }
             let lost = change.has(kFSEventStreamEventFlagMustScanSubDirs)
             if change.has(kFSEventStreamEventFlagEventIdsWrapped) || (lost && (rules.home + "/").hasPrefix(change.folder == "/" ? "/" : change.folder + "/")) {
                 streams = []
@@ -145,6 +157,13 @@ public final class IndexKeeper: @unchecked Sendable {
                 return
             }
             folders[change.folder] = (folders[change.folder] ?? false) || lost
+        }
+        folders = folders.filter { rules.covers($0.key) }
+        if catchingUp > 0 { caughtUp += folders.count }
+        if max(folders.count, caughtUp) > catchUpLimit {
+            streams = []
+            read()
+            return
         }
         let before = index.count
         for (folder, deep) in folders { index.refresh(folder: folder, deep: deep, rules: rules, reader: reader) }

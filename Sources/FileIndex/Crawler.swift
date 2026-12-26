@@ -1,4 +1,4 @@
-import Darwin
+import CoreServices
 import Foundation
 
 struct ItemFlags: OptionSet {
@@ -134,8 +134,10 @@ public final class Crawl: @unchecked Sendable {
         condition.broadcast()
     }
 
-    /// Nil when cancelled, or when home itself cannot be read. `eventID` is the point changes are followed from.
-    public func run(threads: Int = 8, eventID: UInt64 = 0) -> Snapshot? {
+    /// Nil when cancelled, or when home itself cannot be read.
+    public func run(threads: Int = 8) -> Snapshot? {
+        // Noted before the first folder is read, so nothing that changes meanwhile is missed when following from here.
+        let eventID = FSEventsGetCurrentEventId()
         DispatchQueue.concurrentPerform(iterations: max(threads, 1)) { _ in work() }
         let (result, stopped) = condition.withLock { (listings, cancelled) }
         guard !stopped, result[0] != nil else { return nil }

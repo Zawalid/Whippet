@@ -93,6 +93,15 @@ private struct Live {
         #expect(live.index.search(Query("fresh note")).elsewhere.count == 2)
     }
 
+    @Test func manyChangesStillGiveTheBest() {
+        let live = Live(["a/x.txt"])
+        for item in 0..<300 { live.tree.add("many/some note \(item).txt") }
+        live.tree.add("many/note.txt")
+        live.refresh()
+        let found = live.index.search(Query("note"), limit: 20).elsewhere
+        #expect(found.count == 20 && found[0].name == "note.txt")
+    }
+
     /// Hundreds of changes at random, then the index must equal a fresh read of the disk.
     @Test(arguments: 0..<6) func randomChangesEqualAFreshRead(round: Int) {
         let live = Live((0..<200).map { "f\($0 % 7)/g\($0 % 5)/file\($0).txt" })
@@ -156,6 +165,22 @@ private struct Live {
         again.erase()
         #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         #expect(again.index.count == 0)
+    }
+
+    @Test func aLongCatchUpBecomesAFreshRead() {
+        let tree = Tree((0..<12).map { "f\($0)/one.txt" }), store = Tree()
+        let file = URL(filePath: store.root + "/names.bin")
+        let keeper = IndexKeeper(rules: tree.rules, file: file)
+        keeper.start()
+        #expect(waitUntil { keeper.index.count == 24 } != nil)
+        keeper.stop()
+        for folder in 0..<12 { tree.add("f\(folder)/later.txt") }
+        let statuses = Mutex<[IndexStatus]>([])
+        let again = IndexKeeper(rules: tree.rules, file: file, catchUpLimit: 5) { status in statuses.withLock { $0.append(status) } }
+        again.start()
+        #expect(waitUntil { again.index.count == 36 } != nil)
+        #expect(statuses.withLock { $0.contains(.reading(0)) })
+        again.stop()
     }
 
     @Test func aDamagedFileIsReadAgain() throws {

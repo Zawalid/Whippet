@@ -49,7 +49,7 @@ func search(_ index: FileIndex) {
     for (title, folder) in [("Typing, start screen", nil), ("Typing, inside a folder", home + "/Personal/Projects")] as [(String, String?)] {
         var times: [Double] = []
         var byText: [String: Double] = [:]
-        for round in 0..<3 {
+        for round in 0..<2 {
             for text in texts {
                 for length in 1...text.count {
                     let typed = String(text.prefix(length))
@@ -90,3 +90,23 @@ line("Opening the saved index", String(format: "%.1f ms", milliseconds(opened)))
 line("First search after opening", String(format: "%.1f ms", milliseconds(clock.measure { _ = index.search(Query("projects")) })))
 search(index)
 line("Memory at the end", String(format: "%.0f MB", footprint()))
+
+/// Processor time this process has used, in seconds.
+func processorTime() -> Double {
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1e6 }
+    return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+}
+
+// What following changes costs while nobody searches. Other programs keep writing files, as they do all day.
+let keeper = IndexKeeper(rules: rules, file: file)
+let started = clock.now
+keeper.start()
+while keeper.index.count == 0 { usleep(500) }
+line("Launch to searchable", String(format: "%.0f ms", milliseconds(clock.now - started)))
+sleep(3)
+let used = processorTime()
+sleep(20)
+line("Following changes for 20 s", String(format: "%.2f%% of one core", (processorTime() - used) / 20 * 100))
+keeper.stop()

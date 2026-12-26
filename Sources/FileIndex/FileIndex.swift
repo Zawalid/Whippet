@@ -236,18 +236,27 @@ public final class FileIndex: Sendable {
             }
         }
 
+        // Changes since the index was made. Like above, only the best become hits: building and sorting all of them is what costs.
+        var changed: [(item: Added, kind: MatchKind)] = []
+        var tops = [Top(limit: limit), Top(limit: limit), Top(limit: limit)]
         for (folder, items) in state.added {
             let group = place.group(ofItemIn: folder)
             for item in items.values where wantsDot || !item.flags.contains(.dot) {
-                for query in queries {
+                for query in queries where several || item.mask & query.raw.whole.mask == query.raw.whole.mask {
                     guard let kind = match(query, item.name, item.folded, item.mask, folder: folder, home: snapshot.home),
                         !swapped || kind >= .wordStart else { continue }
-                    let score = Score.name(swapped ? .swapped : kind, extra: item.folded.count - query.bytes.count)
+                    let score = Score.name(swapped ? .swapped : kind, extra: item.folded.count - length)
                         + Score.place(depth: item.depth, isFolder: item.flags.contains(.folder))
-                    result[group].append(Hit(
-                        path: item.path, name: item.name, isFolder: item.flags.contains(.folder), kind: swapped ? .swapped : kind, score: score))
+                    tops[group].insert(score, changed.count)
+                    changed.append((item, swapped ? .swapped : kind))
                     break
                 }
+            }
+        }
+        for group in 0..<3 {
+            result[group] += tops[group].items.map { found in
+                let (item, kind) = changed[found.entry]
+                return Hit(path: item.path, name: item.name, isFolder: item.flags.contains(.folder), kind: kind, score: found.score)
             }
         }
         return result
