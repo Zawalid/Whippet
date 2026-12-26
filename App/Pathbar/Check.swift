@@ -12,6 +12,9 @@ final class Check {
     let defaults: UserDefaults
     private let script: [String]
     private let isLight: Bool
+    /// The part of each timing before drawing: finding and listing.
+    private var deciding: [Double] = []
+    private var layout: [Double] = []
 
     init?(arguments: [String]) {
         func value(_ name: String) -> String? {
@@ -35,7 +38,11 @@ final class Check {
             run: { command, path, _ in print("  RUN \(command.word) \(path)") },
             showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
             copy: { copied in print("  COPY \(copied)") },
-            trash: { path in print("  TRASH \(path)"); try FileManager.default.removeItem(atPath: path) })
+            trash: { path in 
+                print("  TRASH \(path)")
+                // Really removed only in a throwaway folder, never in someone's own files.
+                if path.hasPrefix("/private/tmp/") { try FileManager.default.removeItem(atPath: path) }
+            })
         Task {
             while true {
                 if case .ready = search.status { break }
@@ -64,14 +71,26 @@ final class Check {
         case "paste":
             NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
             (launcher.panel.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "click":
+            // Points from the panel's top left, as in a picture of it.
+            let point = value.split(separator: ",").compactMap { Double($0) }
+            let place = NSPoint(x: point[0], y: launcher.panel.frame.height - point[1])
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSEvent.mouseEvent(
+                    with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: launcher.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ).map(NSApp.sendEvent)
+                try? await Task.sleep(for: .milliseconds(30))
+            }
         case "key": say(step, timed(launcher) { key(value, launcher) })
         case "wait": try? await Task.sleep(for: .milliseconds(Int(value) ?? 100))
         case "settings": showSettings()
         case "frame":
-            let window = NSApp.windows.first { $0.isVisible && $0.isKeyWindow } ?? launcher.panel
+            let window = value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
             print("FRAME \(window.windowNumber)")
         case "state": state(launcher.model, launcher.panel.isVisible)
         case "measure": await measure(launcher)
+        case "typing": for _ in 0..<(Int(value) ?? 1) { await typing(launcher) }
         default: print("? \(step)")
         }
         fflush(stdout)
@@ -93,7 +112,11 @@ final class Check {
     private func timed(_ launcher: LauncherController, _ work: () -> Void) -> Double {
         let start = ContinuousClock.now
         work()
+        let worked = ContinuousClock.now - start
+        deciding.append(Double(worked.components.attoseconds) / 1e15)
         launcher.panel.contentView?.layoutSubtreeIfNeeded()
+        let laidOut = ContinuousClock.now - start
+        layout.append(Double(laidOut.components.attoseconds) / 1e15)
         launcher.panel.displayIfNeeded()
         CATransaction.flush()
         let time = ContinuousClock.now - start
@@ -119,14 +142,34 @@ final class Check {
         if let key = keys[name] { press(key.0, key.1, key.2, launcher) } else { print("? key \(name)") }
     }
 
+    private func report(_ title: String, _ times: [Double]) {
+        let sorted = times.sorted()
+        print(String(format: "%@: half under %.1f ms, 95%% under %.1f ms, worst %.1f ms (%d times)",
+            title, sorted[sorted.count / 2], sorted[min(sorted.count * 95 / 100, sorted.count - 1)], sorted.last!, sorted.count))
+        let part = deciding.sorted()
+        print(String(format: "  before drawing: half under %.1f ms, 95%% under %.1f ms", part[part.count / 2], part[part.count * 95 / 100]))
+        deciding = []
+        let sofar = layout.sorted()
+        print(String(format: "  laid out: half under %.1f ms, 95%% under %.1f ms", sofar[sofar.count / 2], sofar[sofar.count * 95 / 100]))
+        layout = []
+    }
+
+    private func pause() async { try? await Task.sleep(for: .milliseconds(25)) }
+
+    private func typing(_ launcher: LauncherController) async {
+        var times: [Double] = []
+        for word in ["projects", "readme", "invoice 2026", "design", "a b c", "proejct", "screenshot", "package.json", "cv", "notes"] {
+            launcher.open(overFinder: false)
+            for letter in word {
+                times.append(timed(launcher) { press(String(letter), 0, [], launcher) })
+                await pause()
+            }
+        }
+        report("Key press, to drawn", times)
+    }
+
     /// The design's pass or fail numbers, in the running app.
     private func measure(_ launcher: LauncherController) async {
-        func report(_ title: String, _ times: [Double]) {
-            let sorted = times.sorted()
-            print(String(format: "%@: half under %.1f ms, 95%% under %.1f ms, worst %.1f ms (%d times)",
-                title, sorted[sorted.count / 2], sorted[min(sorted.count * 95 / 100, sorted.count - 1)], sorted.last!, sorted.count))
-        }
-        func pause() async { try? await Task.sleep(for: .milliseconds(25)) }
         var opening: [Double] = []
         for _ in 0..<30 {
             opening.append(timed(launcher) { launcher.open(overFinder: false) })
@@ -135,15 +178,7 @@ final class Check {
             await pause()
         }
         report("Opening, to drawn", opening)
-        var typing: [Double] = []
-        for word in ["projects", "readme", "invoice 2026", "design", "a b c", "proejct", "screenshot", "package.json", "cv", "notes"] {
-            launcher.open(overFinder: false)
-            for letter in word {
-                typing.append(timed(launcher) { press(String(letter), 0, [], launcher) })
-                await pause()
-            }
-        }
-        report("Key press, to drawn", typing)
+        await typing(launcher)
         let folder = store.appending(path: "thousand").path(percentEncoded: false)
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         for item in 0..<1000 { FileManager.default.createFile(atPath: folder + "/Report number \(item).pdf", contents: nil) }

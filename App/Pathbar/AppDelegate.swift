@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        usage.save()
+        usage.save(now: true)
         search.stop()
     }
 

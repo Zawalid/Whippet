@@ -13,10 +13,14 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     public var path: String
     public var name: String
     public var isFolder: Bool
-    public var detail: String
+    private var note: String
+    private var size: Int64?
 
-    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "") {
-        (self.kind, self.path, self.name, self.isFolder, self.detail) = (kind, path, name, isFolder, detail)
+    /// A folder can hold thousands of files, so a size is only written out for the rows that are drawn.
+    public var detail: String { size?.formatted(.byteCount(style: .file, spellsOutZero: false)) ?? note }
+
+    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", size: Int64? = nil) {
+        (self.kind, self.path, self.name, self.isFolder, note, self.size) = (kind, path, name, isFolder, detail, size)
     }
 
     public var id: String {
@@ -110,13 +114,13 @@ public struct ListBuilder: Sendable {
                 counted: false))
         }
         var sizes: [String: Int64] = [:]
-        for item in contents?.items ?? [] { sizes[item.name] = item.size }
+        if !results.here.isEmpty { for item in contents?.items ?? [] { sizes[item.name] = item.size } }
         for (group, hits) in results.groups {
             let rows = hits.map { hit in
                 let near = group == .here
                 return LauncherRow(
                     path: hit.path, name: hit.name, isFolder: hit.isFolder,
-                    detail: near ? hit.isFolder ? "" : sizes[hit.name].map(Self.size) ?? "" : detail(hit.path))
+                    detail: near ? "" : detail(hit.path), size: near && !hit.isFolder ? sizes[hit.name] : nil)
             }
             let title = switch group {
             case .here: "In \(folder.map(self.title) ?? "Home")"
@@ -151,7 +155,7 @@ public struct ListBuilder: Sendable {
     private func rows(_ contents: FolderContents, where include: (FolderContents.Item) -> Bool) -> [LauncherRow] {
         let base = contents.path == "/" ? "/" : contents.path + "/"
         return contents.items.filter(include).map {
-            LauncherRow(path: base + $0.name, name: $0.name, isFolder: $0.isFolder, detail: $0.size.map(Self.size) ?? "")
+            LauncherRow(path: base + $0.name, name: $0.name, isFolder: $0.isFolder, size: $0.size)
         }
     }
 
@@ -169,6 +173,4 @@ public struct ListBuilder: Sendable {
     }
 
     private func same(_ a: String, _ b: String) -> Bool { a == b || a.compare(b, options: .caseInsensitive) == .orderedSame }
-
-    static func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
 }

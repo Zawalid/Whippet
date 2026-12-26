@@ -73,7 +73,7 @@ struct SettingsView: View {
                     separator
                     line("Folders left out", "By name, wherever they are. You can still browse them. Hidden folders are always left out.") { EmptyView() }
                     FlowLayout(spacing: 6) {
-                        ForEach(preferences.skipped, id: \.self) { name in
+                        ForEach(preferences.skipped.filter { !$0.hasPrefix(".") }, id: \.self) { name in
                             Button { preferences.skipped.removeAll { $0 == name } } label: {
                                 HStack(spacing: 6) {
                                     Text(name)

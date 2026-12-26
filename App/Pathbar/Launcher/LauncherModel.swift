@@ -199,6 +199,11 @@ final class LauncherModel {
         lines.first { if case .row(_, row) = $0.content { true } else { false } }
     }
 
+    /// The row at a height in the list.
+    func row(at y: CGFloat) -> Int? {
+        if case .row(_, let index) = lines(from: y, to: y + 0.1).first?.content { index } else { nil }
+    }
+
     /// The index changed while the panel is open. Only a search shows it.
     func indexChanged() {
         if !nav.query.isEmpty, isSettled { refresh(background: true) }

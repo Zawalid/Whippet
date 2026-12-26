@@ -68,7 +68,7 @@ private struct PathPrefix: View {
             label.fixedSize()
             label
         }
-        .frame(maxWidth: 400, alignment: .trailing)
+        .frame(maxWidth: 320, alignment: .trailing)
         .fixedSize(horizontal: true, vertical: false)
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
@@ -100,7 +100,7 @@ private struct WhereChip: View {
         .padding(.leading, folder == nil ? 10 : 8)
         .padding(.trailing, 10)
         .frame(height: 22)
-        .frame(maxWidth: 170)
+        .frame(maxWidth: 140)
         .background(Theme.chip, in: Capsule())
         .fixedSize()
     }
@@ -111,28 +111,38 @@ private struct ListView: View {
     let model: LauncherModel
     @State private var position = ScrollPosition(edge: .top)
     @State private var top: CGFloat = 0
-    @State private var lastMouse = NSEvent.mouseLocation
+    @State private var pointer = Pointer()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let visible = LauncherPanel.size.height - 52 - Theme.footerInset
-    private static let margin: CGFloat = 4 * Theme.rowHeight
+    private static let margin: CGFloat = Theme.rowHeight
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            ZStack(alignment: .topLeading) {
-                Color.clear.frame(height: model.height + Theme.listFade)
+            LinesLayout(height: model.height + Theme.listFade) {
                 if let line = model.line(of: model.highlighted) {
                     RoundedRectangle(cornerRadius: Theme.rowRadius, style: .continuous)
                         .fill(Theme.highlight)
-                        .frame(height: line.height)
                         .offset(y: line.y)
                         .animation(reduceMotion ? nil : Motion.selection, value: line.y)
+                        .layoutValue(key: Place.self, value: Place(y: 0, height: line.height))
                         .id(model.revision)
                         .allowsHitTesting(false)
                 }
-                ForEach(model.lines(from: top - Self.margin, to: top + Self.visible + Self.margin)) { line in
-                    content(line).frame(height: line.height).offset(y: line.y)
+                // Each place keeps its views and is given another line, which is far cheaper than making new ones.
+                ForEach(slots) { slot in
+                    content(slot.line).layoutValue(key: Place.self, value: Place(y: slot.line.y, height: slot.line.height))
                 }
+            }
+            // One set of handlers for the whole list: on every row they would slow down each key press.
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                if let index = model.row(at: location.y) { model.click(index, command: NSEvent.modifierFlags.contains(.command)) }
+            }
+            .onContinuousHover(perform: hover)
+            .onDrag {
+                guard let index = pointer.row, model.rows.indices.contains(index) else { return NSItemProvider() }
+                return NSItemProvider(object: URL(filePath: model.rows[index].path) as NSURL)
             }
             .padding(.horizontal, 12)
         }
@@ -153,6 +163,16 @@ private struct ListView: View {
         .accessibilityLabel("Results")
     }
 
+    private struct Slot: Identifiable {
+        let id: Int
+        let line: LauncherModel.Line
+    }
+
+    private var slots: [Slot] {
+        let lines = model.lines(from: top - Self.margin, to: top + Self.visible + Self.margin)
+        return zip(lines.indices, lines).map { Slot(id: $0 % 24, line: $1) }
+    }
+
     @ViewBuilder
     private func content(_ line: LauncherModel.Line) -> some View {
         switch line.content {
@@ -166,9 +186,7 @@ private struct ListView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .row(let row, let index):
             RowView(row: row, query: model.nav.query, isSelected: index == model.highlighted)
-                .onTapGesture { model.click(index, command: NSEvent.modifierFlags.contains(.command)) }
-                .onContinuousHover { hover($0, index) }
-                .onDrag { NSItemProvider(object: URL(filePath: row.path) as NSURL) }
+                .accessibilityAction { model.click(index, command: false) }
         }
     }
 
@@ -190,13 +208,69 @@ private struct ListView: View {
     }
 
     /// The pointer only counts when it moved itself: a list that changes under it must not take the highlight.
-    private func hover(_ phase: HoverPhase, _ index: Int) {
-        guard case .active = phase else { return }
+    private func hover(_ phase: HoverPhase) {
+        guard case .active(let point) = phase else { return pointer.row = nil }
+        pointer.row = model.row(at: point.y)
         let location = NSEvent.mouseLocation
-        guard location != lastMouse else { return }
-        lastMouse = location
-        model.highlight(index)
+        guard location != pointer.location else { return }
+        pointer.location = location
+        if let row = pointer.row { model.highlight(row) }
     }
+
+    /// Not observed: it changes with every movement and nothing drawn depends on it.
+    private final class Pointer {
+        var location = NSEvent.mouseLocation
+        var row: Int?
+    }
+}
+
+private struct Place: LayoutValueKey, Equatable {
+    static let defaultValue = Place(y: 0, height: 0)
+    var y: CGFloat
+    var height: CGFloat
+}
+
+/// Puts lines at their known places. SwiftUI's stacks measure every line several times on every key press.
+private struct LinesLayout: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            let place = subview[Place.self]
+            subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + place.y), proposal: ProposedViewSize(width: bounds.width, height: place.height))
+        }
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
+/// Icon, name, detail and arrow. The name goes first; the detail gets what is left.
+private struct RowLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (left, right) = (bounds.minX + 10, bounds.maxX - 10)
+        subviews[0].place(at: CGPoint(x: left, y: bounds.midY), anchor: .leading, proposal: .init(width: Theme.iconSize, height: Theme.iconSize))
+        var x = left + Theme.iconSize + 12
+        for text in subviews[1...2] {
+            let room = right - 20 - x
+            guard room > 0 else { return text.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .zero) }
+            let size = text.sizeThatFits(.init(width: room, height: bounds.height))
+            text.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .init(size))
+            x += size.width + 12
+        }
+        if subviews.count > 3 { subviews[3].place(at: CGPoint(x: right, y: bounds.midY), anchor: .trailing, proposal: .unspecified) }
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
 }
 
 private struct SectionHeader: View {
@@ -223,20 +297,18 @@ private struct RowView: View {
     let isSelected: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        RowLayout {
             icon
             Text(title)
                 .font(.system(size: 14, weight: .medium))
                 .tracking(-0.07)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .layoutPriority(1)
             Text(row.detail)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.text3)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Spacer(minLength: 0)
             if row.kind == .item, row.isFolder {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
@@ -244,10 +316,8 @@ private struct RowView: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(row.detail)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }

@@ -58,17 +58,17 @@ struct ItemIcon: View {
     let name: String
     let isFolder: Bool
     var size = Theme.iconSize
-    @State private var own: NSImage?
+    @State private var own: (path: String, image: NSImage?)?
 
     var body: some View {
-        Image(nsImage: own ?? Icons.cached(path) ?? Icons.byType(name: name, isFolder: isFolder))
+        Image(nsImage: (own?.path == path ? own?.image : nil) ?? Icons.cached(path) ?? Icons.byType(name: name, isFolder: isFolder))
             .resizable()
             .interpolation(.high)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
             .task(id: path) {
-                own = nil
-                if Icons.hasOwn(name: name, isFolder: isFolder) { own = await Icons.load(path) }
+                guard Icons.hasOwn(name: name, isFolder: isFolder), Icons.cached(path) == nil else { return }
+                own = (path, await Icons.load(path))
             }
     }
 }

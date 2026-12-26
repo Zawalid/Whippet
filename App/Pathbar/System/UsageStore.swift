@@ -6,6 +6,7 @@ import PathbarCore
 final class UsageStore {
     var value: Usage { didSet { isChanged = isChanged || value != oldValue } }
     private var isChanged = false
+    private let queue = DispatchQueue(label: "com.zawalid.pathbar.usage", qos: .utility)
     private let file: URL
 
     init(home: String, folder: URL) {
@@ -13,10 +14,16 @@ final class UsageStore {
         value = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Usage.self, from: $0) } ?? Usage(home: home)
     }
 
-    func save() {
-        guard isChanged else { return }
-        isChanged = false
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(value).write(to: file, options: .atomic)
+    /// Writing happens away from the main thread; `now` waits for it, for quitting.
+    func save(now: Bool = false) {
+        if isChanged {
+            isChanged = false
+            let (value, file) = (value, file)
+            queue.async {
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? JSONEncoder().encode(value).write(to: file, options: .atomic)
+            }
+        }
+        if now { queue.sync {} }
     }
 }

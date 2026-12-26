@@ -28,7 +28,9 @@ struct PathField: NSViewRepresentable {
 
     func updateNSView(_ field: FocusField, context: Context) {
         context.coordinator.edited = edited
-        if field.placeholderString != placeholder {
+        // Setting it, even to the same text, restarts editing.
+        if context.coordinator.placeholder != placeholder {
+            context.coordinator.placeholder = placeholder
             field.placeholderAttributedString = NSAttributedString(
                 string: placeholder, attributes: [.foregroundColor: NSColor(Theme.text3), .font: NSFont.systemFont(ofSize: 18)])
         }
@@ -42,6 +44,7 @@ struct PathField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var edited: (String) -> String
         var token = 0
+        var placeholder: String?
 
         init(edited: @escaping (String) -> String) { self.edited = edited }
 

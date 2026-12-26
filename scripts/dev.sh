@@ -6,18 +6,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP="build/Build/Products/Debug/Pathbar.app"
+APP="build/Build/Products/Release/Pathbar.app"
 IDENTITY="${PATHBAR_SIGN_IDENTITY:-Walid Local Dev}"
 
 mkdir -p build
 (cd App && xcodegen generate >/dev/null)
-if ! xcodebuild build -project App/Pathbar.xcodeproj -scheme Pathbar -configuration Debug \
+if ! xcodebuild build -project App/Pathbar.xcodeproj -scheme Pathbar -configuration Release \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath build -quiet >build/build.log 2>&1; then
   grep -E "error:" build/build.log | head -20
   exit 1
 fi
 codesign --force --sign "$IDENTITY" "$APP"
 [ "${1:-}" = "--build" ] && exit 0
-pkill -f "$PWD/$APP/Contents/MacOS/Pathbar" || true
+pkill -f "$PWD/build/Build/Products/[A-Za-z]*/Pathbar.app/Contents/MacOS/Pathbar" || true
 sleep 0.3
 open "$APP"

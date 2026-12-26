@@ -54,7 +54,7 @@ struct ActionsView: View {
                 icon(entry).frame(width: 18, height: 18)
                 Text(title(entry)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                ForEach(keys(entry), id: \.self) { KeyCap(text: $0, small: true) }
+                HStack(spacing: 4) { ForEach(keys(entry), id: \.self) { KeyCap(text: $0, small: true) } }
                 if case .action(.openWith) = entry.kind {
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text3)
                 }

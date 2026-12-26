@@ -1,6 +1,7 @@
 # Pathbar
 
-An address bar for Finder. Working name. Stage 1 of `docs/superpowers/specs/2026-12-25-pathbar-design.md`.
+Find and walk your files from anywhere on the Mac. Working name. Design:
+`docs/superpowers/specs/2026-12-26-pathbar-launcher-design.md`.
 
 ## Build and run
 
@@ -8,29 +9,48 @@ An address bar for Finder. Working name. Stage 1 of `docs/superpowers/specs/2026
 scripts/dev.sh
 ```
 
-Needs Xcode 26 or later and `xcodegen`. The app is built to `build/Build/Products/Debug/Pathbar.app` and signed with
+Needs Xcode 26 or later and `xcodegen`. The app is built to `build/Build/Products/Release/Pathbar.app` and signed with
 `Walid Local Dev` (set `PATHBAR_SIGN_IDENTITY` to use another), so macOS keeps its permissions across rebuilds.
 
-Tests: `scripts/test.sh`. Screenshots of the interface on sample data, without touching Finder:
-`Pathbar.app/Contents/MacOS/Pathbar --demo bar|command|settings dark|light`.
+## Keys
 
-## Permissions
-
-- Automation, Finder: macOS asks the first time the bar opens.
-- Full Disk Access: optional. Without it, Desktop, Documents, Downloads, iCloud Drive and other disks are not listed.
-  Reopen Pathbar after turning it on.
-
-## Use, with Finder in front
+Control-Option-L opens and closes the panel in any app. Over Finder it starts in the window's folder.
 
 | Keys | Does |
 | --- | --- |
-| Control-Option-L | Open or close the bar |
-| Control-Option-W | Warp in the window's folder |
-| Return | Go to the typed path, or run the highlighted row |
-| Tab | Complete |
-| Command-Up | Up one folder |
-| Command-C, Shift-Command-C, Option-Command-C | Copy the path: plain, shell quoted, from the project |
+| Return, on a folder | Go in |
+| Return, on a file | Open it |
+| Command-Return | Open the folder in Finder, or show the file there |
+| Backspace with nothing typed, Command-Up | Up one folder |
+| Tab, `/` | Go into the highlighted folder |
+| Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
+| Command-K | All actions: open with, copy path, pin, move to Trash and more |
+| Command-Y | Quick Look |
+| Command-C, Shift-Command-C | Copy the path, or the file itself |
 | Escape | Close |
 
-Words: `warp`, `code`, and one for each other editor chosen in settings. A folder with the same name as a word is
-reached with `./name`.
+Inside a folder, `warp` and `code` (one word for each editor chosen in settings) open it there. Control-Option-W opens
+Warp in the folder of the Finder window in front.
+
+## Permissions
+
+- Full Disk Access: optional. Without it, Desktop, Documents, Downloads, cloud folders and other disks are left out.
+  Reopen Pathbar after turning it on.
+- Automation, Finder: macOS asks the first time the panel opens over a Finder window.
+
+## How it works
+
+- `Sources/FileIndex`: the names of your files in one saved file, kept current from macOS's change events. Hidden folders
+  and build folders are left out. Browsing always reads the disk itself.
+- `Sources/PathbarCore`: moving around, ranking by use, the actions. No interface.
+- `App/Pathbar`: the panel, settings, Finder.
+
+Data stays in `~/Library/Application Support/Pathbar`. The app uses no network.
+
+## Tests and measurements
+
+- `scripts/test.sh` runs the package tests.
+- `swift run -c release pathbar-bench` times the index.
+- `Pathbar.app/Contents/MacOS/Pathbar --check <folder> [--light] --script "open;type:proj;key:return;state"` drives the real
+  panel with keys, on its own index and settings, and prints what it would open instead of opening it. `measure` as a
+  step prints the timings. The steps are in `App/Pathbar/Check.swift`.
