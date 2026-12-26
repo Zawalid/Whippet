@@ -7,22 +7,46 @@ struct FooterView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(action: model.openSettings) {
-                Image(systemName: "gearshape").font(.system(size: 14.5)).foregroundStyle(Theme.text2)
-            }
-            .buttonStyle(RoundGlassButtonStyle())
-            .help("Settings (⌘,)")
-            .accessibilityLabel("Settings")
+            SettingsButton(model: model)
             if let notice = model.notice { NoticeView(notice: notice) }
             Spacer(minLength: 0)
-            if let row = model.selected { keys(row).fixedSize() }
+            if let row = model.selected { KeysView(row: row, model: model).equatable().fixedSize() }
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
         .frame(maxHeight: .infinity, alignment: .bottom)
     }
+}
 
-    private func keys(_ row: LauncherRow) -> some View {
+private struct SettingsButton: View {
+    let model: LauncherModel
+
+    var body: some View {
+        Button { model.openSettings() } label: {
+            Image(systemName: "gearshape").font(.system(size: 14.5)).foregroundStyle(Theme.text2)
+        }
+        .buttonStyle(RoundGlassButtonStyle())
+        .help("Settings (⌘,)")
+        .accessibilityLabel("Settings")
+    }
+}
+
+/// Drawn again only when its words change, not on every key press.
+private struct KeysView: View, Equatable {
+    let row: LauncherRow
+    let model: LauncherModel
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.words == b.words }
+
+    nonisolated private var words: [Bool] {
+        switch row.kind {
+        case .item: [true, row.isFolder]
+        case .thisFolder: [false, true]
+        case .command: [false, false]
+        }
+    }
+
+    var body: some View {
         HStack(spacing: 4) {
             switch row.kind {
             case .thisFolder: hint("Open in Finder", ["↩"], .run, isMain: true)

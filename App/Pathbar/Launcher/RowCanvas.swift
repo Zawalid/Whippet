@@ -1,0 +1,116 @@
+import AppKit
+import PathbarCore
+import SwiftUI
+
+/// One row, drawn directly. Every key press can change every row, and SwiftUI's text costs several times more.
+struct RowCanvas: NSViewRepresentable {
+    let row: LauncherRow
+    let query: String
+
+    func makeNSView(context: Context) -> RowDrawing { RowDrawing() }
+    func updateNSView(_ view: RowDrawing, context: Context) { view.show(row, query) }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: RowDrawing, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
+}
+
+final class RowDrawing: NSView {
+    private var row: LauncherRow?
+    private var query = ""
+    private var loading: Task<Void, Never>?
+
+    private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
+    private static let matchFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    private static let detailFont = NSFont.systemFont(ofSize: 12)
+    private static let (text, dim, accent) = (NSColor(Theme.text), NSColor(Theme.text3), NSColor(Theme.accentText))
+    private static let chevron = symbol("chevron.right", 11, .semibold, dim)
+    private static let terminal = symbol("terminal", 15, .regular, text)
+
+    override var isFlipped: Bool { true }
+    /// The list handles the mouse.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+
+    func show(_ new: LauncherRow, _ newQuery: String) {
+        guard new != row || newQuery != query else { return }
+        if new.path != row?.path {
+            loading?.cancel()
+            if new.kind == .item || new.kind == .thisFolder, Icons.hasOwn(name: new.name, isFolder: new.isFolder), Icons.cached(new.path) == nil {
+                loading = Task { [weak self] in
+                    _ = await Icons.load(new.path)
+                    if !Task.isCancelled { self?.needsDisplay = true }
+                }
+            }
+        }
+        (row, query) = (new, newQuery)
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirty: NSRect) {
+        guard let row else { return }
+        var x: CGFloat = 10
+        let end = bounds.maxX - 10
+        let side = Theme.iconSize
+        image(row)?.draw(
+            in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: 1,
+            respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        x += side + 12
+        if row.kind == .item, row.isFolder, let chevron = Self.chevron {
+            let size = chevron.size
+            chevron.draw(
+                in: NSRect(x: end - size.width, y: (bounds.height - size.height) / 2, width: size.width, height: size.height),
+                from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        x += put(title(row), at: x, room: end - 20 - x) + 12
+        if !row.detail.isEmpty {
+            put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: end - 20 - x)
+        }
+    }
+
+    /// Returns the width used. Core Text lays the text out once, for both its width and its drawing.
+    @discardableResult
+    private func put(_ text: NSAttributedString, at x: CGFloat, room: CGFloat) -> CGFloat {
+        guard room > 8, let context = NSGraphicsContext.current?.cgContext else { return 0 }
+        var line = CTLineCreateWithAttributedString(text)
+        var (ascent, descent): (CGFloat, CGFloat) = (0, 0)
+        var width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        if width > room {
+            let dots = NSAttributedString(string: "\u{2026}", attributes: text.attributes(at: 0, effectiveRange: nil))
+            guard let cut = CTLineCreateTruncatedLine(line, room, .middle, CTLineCreateWithAttributedString(dots)) else { return 0 }
+            line = cut
+            width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        }
+        context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        context.textPosition = CGPoint(x: x, y: ((bounds.height + ascent - descent) / 2).rounded())
+        CTLineDraw(line, context)
+        return width
+    }
+
+    private func image(_ row: LauncherRow) -> NSImage? {
+        guard case .command(let command) = row.kind else { return Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder) }
+        return Icons.app(command.bundleID) ?? Self.terminal
+    }
+
+    /// The name, with what was typed in the accent colour.
+    private func title(_ row: LauncherRow) -> NSAttributedString {
+        // A line break in a file name must not push the name out of its row.
+        let name = row.name.contains(where: \.isNewline) ? String(row.name.map { $0.isNewline ? " " : $0 }) : row.name
+        let text = NSMutableAttributedString(string: name, attributes: [.font: Self.nameFont, .foregroundColor: Self.text, .kern: -0.07])
+        guard row.kind == .item, !query.isEmpty else { return text }
+        for word in [query] + query.split(separator: " ").map(String.init) {
+            let found = (name as NSString).range(of: word, options: [.caseInsensitive, .diacriticInsensitive])
+            guard found.location != NSNotFound else { continue }
+            text.addAttributes([.foregroundColor: Self.accent, .font: Self.matchFont], range: found)
+            if word == query { break }
+        }
+        return text
+    }
+
+    private static func symbol(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: size, weight: weight).applying(.init(paletteColors: [color])))
+    }
+}

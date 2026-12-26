@@ -147,8 +147,10 @@ private struct ListView: View {
             .padding(.horizontal, 12)
         }
         .scrollPosition($position)
-        .onScrollGeometryChange(for: CGFloat.self) { ($0.contentOffset.y / Theme.rowHeight).rounded() * Theme.rowHeight } action: { _, new in
-            if top != new { top = new }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, new in
+            pointer.offset = new
+            let row = (new / Theme.rowHeight).rounded() * Theme.rowHeight
+            if top != row { top = row }
         }
         .mask {
             VStack(spacing: 0) {
@@ -185,7 +187,10 @@ private struct ListView: View {
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .row(let row, let index):
-            RowView(row: row, query: model.nav.query, isSelected: index == model.highlighted)
+            RowCanvas(row: row, query: model.nav.query)
+                .accessibilityElement()
+                .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(row.detail)")
+                .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.click(index, command: false) }
         }
     }
@@ -194,7 +199,7 @@ private struct ListView: View {
     private func show(_ index: Int, fresh: Bool) {
         guard let line = model.line(of: index) else { return }
         let room = Self.visible - Theme.listFade
-        var target = fresh ? 0 : top
+        var target = fresh ? 0 : pointer.offset
         if index <= 1, line.y + line.height <= room {
             target = 0
         } else if line.y < target {
@@ -202,8 +207,10 @@ private struct ListView: View {
         } else if line.y + line.height > target + room {
             target = line.y + line.height - room
         }
-        guard fresh || abs(target - top) > 0.5 else { return }
-        top = target
+        // Scrolling to where the list already is would draw everything twice.
+        guard abs(target - pointer.offset) > 0.5 else { return }
+        pointer.offset = target
+        top = (target / Theme.rowHeight).rounded() * Theme.rowHeight
         position.scrollTo(y: target)
     }
 
@@ -220,6 +227,8 @@ private struct ListView: View {
     /// Not observed: it changes with every movement and nothing drawn depends on it.
     private final class Pointer {
         var location = NSEvent.mouseLocation
+        /// How far the list is scrolled.
+        var offset: CGFloat = 0
         var row: Int?
     }
 }
@@ -249,30 +258,6 @@ private struct LinesLayout: Layout {
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
 }
 
-/// Icon, name, detail and arrow. The name goes first; the detail gets what is left.
-private struct RowLayout: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (left, right) = (bounds.minX + 10, bounds.maxX - 10)
-        subviews[0].place(at: CGPoint(x: left, y: bounds.midY), anchor: .leading, proposal: .init(width: Theme.iconSize, height: Theme.iconSize))
-        var x = left + Theme.iconSize + 12
-        for text in subviews[1...2] {
-            let room = right - 20 - x
-            guard room > 0 else { return text.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .zero) }
-            let size = text.sizeThatFits(.init(width: room, height: bounds.height))
-            text.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .init(size))
-            x += size.width + 12
-        }
-        if subviews.count > 3 { subviews[3].place(at: CGPoint(x: right, y: bounds.midY), anchor: .trailing, proposal: .unspecified) }
-    }
-
-    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
-    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
-}
-
 private struct SectionHeader: View {
     let title: String
     let count: String
@@ -291,57 +276,12 @@ private struct SectionHeader: View {
     }
 }
 
-private struct RowView: View {
-    let row: LauncherRow
-    let query: String
-    let isSelected: Bool
-
-    var body: some View {
-        RowLayout {
-            icon
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-                .tracking(-0.07)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text(row.detail)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.text3)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            if row.kind == .item, row.isFolder {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.text3)
-                    .accessibilityHidden(true)
-            }
+extension Command {
+    var bundleID: String {
+        switch target {
+        case .warp: "dev.warp.Warp-Stable"
+        case .app(let id): id
         }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(row.detail)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        if case .command(let command) = row.kind {
-            CommandIcon(command: command, size: Theme.iconSize)
-        } else {
-            ItemIcon(path: row.path, name: row.name, isFolder: row.isFolder)
-        }
-    }
-
-    /// The name with what was typed in the accent colour.
-    private var title: AttributedString {
-        var text = AttributedString(row.name)
-        guard row.kind == .item, !query.isEmpty else { return text }
-        for word in [query] + query.split(separator: " ").map(String.init) {
-            guard let found = text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
-            text[found].foregroundColor = Theme.accentText
-            text[found].font = .system(size: 14, weight: .semibold)
-            if word == query { break }
-        }
-        return text
     }
 }
 
@@ -350,11 +290,7 @@ struct CommandIcon: View {
     let size: CGFloat
 
     var body: some View {
-        let id = switch command.target {
-        case .warp: "dev.warp.Warp-Stable"
-        case .app(let id): id
-        }
-        if let icon = Icons.app(id) {
+        if let icon = Icons.app(command.bundleID) {
             Image(nsImage: icon).resizable().interpolation(.high).frame(width: size, height: size).accessibilityHidden(true)
         } else {
             Image(systemName: "terminal").frame(width: size, height: size).accessibilityHidden(true)
