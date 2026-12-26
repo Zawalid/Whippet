@@ -74,6 +74,19 @@ public struct LauncherList: Equatable, Sendable {
 
     public init() {}
 
+    /// Shows a new name at once, before the folder or the index is read again.
+    public mutating func rename(_ path: String, to new: String) {
+        for section in sections.indices {
+            for row in sections[section].rows.indices where sections[section].rows[row].path == path && sections[section].rows[row].kind == .item {
+                (sections[section].rows[row].path, sections[section].rows[row].name) = (new, (new as NSString).lastPathComponent)
+            }
+        }
+    }
+
+    public mutating func remove(_ paths: Set<String>) {
+        sections = sections.map { $0.without(paths, limit: ListBuilder.limit) }.filter { !$0.rows.isEmpty }
+    }
+
     public var rows: [LauncherRow] { sections.flatMap(\.rows) }
 }
 
@@ -95,6 +108,13 @@ public struct ListBuilder: Sendable {
             LauncherList.Section("Recent", recent.filter { !new.contains($0.path) }.map(row)),
         ].filter { !$0.rows.isEmpty }
         if list.sections.isEmpty { list.note = "Type to find a file or folder." }
+        return list
+    }
+
+    /// Where something can be moved to, before anything is typed.
+    public func folders(_ places: [Usage.Place]) -> LauncherList {
+        var list = LauncherList()
+        list.sections = [LauncherList.Section("Folders", places.map(row))].filter { !$0.rows.isEmpty }
         return list
     }
 

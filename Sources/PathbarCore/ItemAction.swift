@@ -15,6 +15,8 @@ public enum ItemAction: Equatable, Sendable {
     case copyPath(CopyForm)
     case copyItem(isFolder: Bool)
     case pin(Bool)
+    case rename
+    case moveTo, copyTo
     case trash
 
     public var title: String {
@@ -32,12 +34,24 @@ public enum ItemAction: Equatable, Sendable {
         case .copyPath(.fromProject): "Copy path from the project"
         case .copyItem(let isFolder): isFolder ? "Copy folder" : "Copy file"
         case .pin(let on): on ? "Pin" : "Unpin"
+        case .rename: "Rename"
+        case .moveTo: "Move to"
+        case .copyTo: "Copy to"
         case .trash: "Move to Trash"
         }
     }
 
-    /// What can be done with a row, in the order it is shown.
-    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canTrash: Bool) -> [ItemAction] {
+    public func title(count: Int) -> String {
+        switch self {
+        case .open where count > 1: "Open \(count) items"
+        case .copyPath where count > 1: "Copy paths"
+        case .copyItem where count > 1: "Copy files"
+        default: title
+        }
+    }
+
+    /// `canChange` is false for the folders macOS needs where they are. What can be done with a row, in the order it is shown.
+    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool) -> [ItemAction] {
         if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
@@ -45,8 +59,14 @@ public enum ItemAction: Equatable, Sendable {
         list += commands.map(ItemAction.run)
         list.append(row.isFolder ? .folderSize : .quickLook)
         list += [.copyPath(.plain), .copyPath(.quoted), .copyPath(.fromProject), .copyItem(isFolder: row.isFolder), .pin(!isPinned)]
-        if canTrash { list.append(.trash) }
+        if row.kind == .item { list += canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo] }
         return list
+    }
+
+    /// Only what makes sense for all of them at once. Warp and command lines take one folder.
+    public static func available(forSeveral rows: [LauncherRow], commands: [Command], canChange: Bool) -> [ItemAction] {
+        let apps = commands.filter { if case .app = $0.target { true } else { false } }
+        return [.open, .showInFinder] + apps.map(ItemAction.run) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.moveTo, .copyTo, .trash] : [.copyTo])
     }
 
     /// Keeps the order; every typed word must be in the title.

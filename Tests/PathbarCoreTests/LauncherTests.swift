@@ -271,7 +271,7 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
 
 @Suite struct Actions {
     private func titles(_ row: LauncherRow, pinned: Bool = false, trash: Bool = true) -> [String] {
-        ItemAction.available(for: row, commands: [warp], isPinned: pinned, canTrash: trash).map(\.title)
+        ItemAction.available(for: row, commands: [warp], isPinned: pinned, canChange: trash).map(\.title)
     }
 
     @Test func forEachKindOfRow() {

@@ -117,7 +117,7 @@ private func list(_ query: String, _ files: [String] = [], in place: String? = f
 
     @Test func aRowThatIsNotThereYetHasNoActions() {
         for row in list("new").rows + list("new notes.md").rows {
-            #expect(!row.exists && ItemAction.available(for: row, commands: [], isPinned: false, canTrash: true).isEmpty)
+            #expect(!row.exists && ItemAction.available(for: row, commands: [], isPinned: false, canChange: true).isEmpty)
         }
     }
 }

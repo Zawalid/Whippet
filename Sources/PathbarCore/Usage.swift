@@ -89,6 +89,13 @@ public struct Usage: Codable, Equatable, Sendable {
             .map { Place(path: $0.key, isFolder: $0.value.isFolder) }
     }
 
+    /// Folders to put things in: the last used first, then the pinned ones.
+    public func folders(limit: Int = 30) -> [Place] {
+        let used = items.filter(\.value.isFolder).sorted { ($0.value.date, $1.key) > ($1.value.date, $0.key) }.prefix(limit).map { Place(path: $0.key, isFolder: true) }
+        let known = Set(used.map(\.path))
+        return used + pinned.filter { $0.isFolder && !known.contains($0.path) }
+    }
+
     // MARK: Pins
 
     public func isPinned(_ path: String) -> Bool { pinned.contains { $0.path == path } }

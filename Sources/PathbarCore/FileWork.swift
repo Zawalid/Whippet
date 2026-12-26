@@ -50,6 +50,23 @@ public enum FileWork {
         public var done: [Done] = []
         public var refused: [(path: String, problem: Problem)] = []
         public init() {}
+
+        /// What happened, in a line.
+        public func words(isCopy: Bool, into folder: String) -> String {
+            let verb = isCopy ? "copied" : "moved"
+            func name(_ path: String) -> String { (path as NSString).lastPathComponent }
+            let all = done.count + refused.count
+            let what = switch (done.count, refused.count) {
+            case (0, _): "Nothing was \(verb)."
+            case (1, 0): "\(verb.capitalized) \(name(done[0].from)) to \(folder)."
+            case (let count, 0): "\(verb.capitalized) \(count) items to \(folder)."
+            case (let count, _): "\(verb.capitalized) \(count) of \(all) to \(folder)."
+            }
+            let reasons = refused.filter { $0.problem != .stopped }
+            guard let first = reasons.first else { return refused.isEmpty ? what : "Stopped. " + what }
+            let reason = first.problem.words(name(first.path)) + (refused.count == 1 ? "" : refused.count == 2 ? " 1 more was left." : " \(refused.count - 1) more were left.")
+            return done.isEmpty ? reason + " " + what : what + " " + reason
+        }
     }
 
     // MARK: Renaming
