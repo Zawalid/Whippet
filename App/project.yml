@@ -13,6 +13,10 @@ settings:
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     PATHBAR_ID: com.zawalid.pathbar
+    # Pathbar may read the whole disk, so no other program may load code into it.
+    ENABLE_HARDENED_RUNTIME: YES
+    # Without this the build adds the right to be debugged.
+    CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
 targets:
   Pathbar:
     type: application
@@ -36,6 +40,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PATHBAR_ID)
+        CODE_SIGN_ENTITLEMENTS: Pathbar/Pathbar.entitlements
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         ENABLE_DEBUG_DYLIB: NO
@@ -62,8 +67,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PATHBAR_ID).finder
         CODE_SIGN_ENTITLEMENTS: PathbarFinder/PathbarFinder.entitlements
-        # Without this the build adds the right to be debugged.
-        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         ENABLE_DEBUG_DYLIB: NO

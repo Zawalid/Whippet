@@ -49,12 +49,25 @@ struct SettingsView: View {
     let templates: String
     @State private var newFolder = ""
     @State private var fullDiskAccess = FullDiskAccess.isGranted
+    @State private var login = LoginItem.state
+    @State private var loginProblem: String?
     @State private var finderMenu = FIFinderSyncController.isExtensionEnabled
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Pathbar").font(.system(size: 20, weight: .semibold))
+                section("General")
+                card {
+                    line("Open at login", loginProblem ?? (login == .needsApproval
+                        ? "macOS turned it off. Allow Pathbar in the list of login items." : "So the shortcut and the right-click menu are always there.")) {
+                        if login == .needsApproval {
+                            Button("Open Settings") { LoginItem.openSettings() }
+                        } else {
+                            toggle("Open at login", isOn: Binding(get: { login == .on }, set: setLogin))
+                        }
+                    }
+                }
                 section("Shortcuts")
                 card {
                     line("Open Pathbar", problem(preferences.launcherShortcutRefused) ?? "From any app. Over Finder it starts in that folder.") {
@@ -152,6 +165,7 @@ struct SettingsView: View {
         .scrollIndicators(.never)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             fullDiskAccess = FullDiskAccess.isGranted
+            (login, loginProblem) = (LoginItem.state, nil)
             finderMenu = FIFinderSyncController.isExtensionEnabled
         }
     }
@@ -209,9 +223,19 @@ struct SettingsView: View {
     }
 
     private func menuSwitch(_ title: String, _ part: FinderMenu.Parts) -> some View {
-        Toggle(title, isOn: Binding(
+        toggle(title, isOn: Binding(
             get: { preferences.menuParts.contains(part) },
             set: { if $0 { preferences.menuParts.insert(part) } else { preferences.menuParts.remove(part) } }))
+    }
+
+    private func setLogin(_ isOn: Bool) {
+        loginProblem = nil
+        do { try LoginItem.set(isOn) } catch { loginProblem = "macOS did not change it: \(error.localizedDescription)" }
+        login = LoginItem.state
+    }
+
+    private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, isOn: isOn)
             .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Theme.accent)
     }
 

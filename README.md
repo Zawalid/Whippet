@@ -55,6 +55,8 @@ right-clicking a file, a folder or the background of a window offers:
 
 The entries are there while Pathbar is running. Finder may leave them out in folders that iCloud Drive looks after.
 
+Turn on Open at login in settings to have the shortcut and these entries after a restart.
+
 ## Permissions
 
 - Full Disk Access: optional. Without it, Desktop, Documents, Downloads, cloud folders and other disks are left out.
