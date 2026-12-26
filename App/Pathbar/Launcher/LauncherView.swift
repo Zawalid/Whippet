@@ -62,9 +62,15 @@ private struct HeaderView: View {
                 PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: { model.editPath() })
             }
             PathField(
-                text: model.nav.text, placeholder: model.nav.folder != nil || model.nav.isPath ? "" : model.choosing == nil ? "Search files and folders" : "a folder",
-                focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
+                text: model.nav.text, focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
                 .frame(minWidth: 60, maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    // The field's own would keep its first text for as long as it is edited.
+                    if model.nav.text.isEmpty, model.nav.folder == nil {
+                        Text(model.choosing == nil ? "Search files and folders" : "a folder").foregroundStyle(Theme.text3).lineLimit(1)
+                            .padding(.leading, 2).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
             WhereChip(folder: model.nav.listed, home: model.home, marked: model.marks.count)
                 .padding(.leading, 10)
             HeaderButton(symbol: "clock", title: "Newest first", keys: "⌘D", isOn: model.isNewestFirst) { model.toggleNewest() }

@@ -183,6 +183,8 @@ struct PDFPreview: NSViewRepresentable {
         if view.document !== document {
             view.document = document
             view.goToFirstPage(nil)
+            // Nothing is announced for the page it starts on.
+            view.tell()
         }
         model.scroller = view
     }
@@ -201,7 +203,7 @@ final class PDFPages: PDFView, PreviewScroller {
         if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(tell), name: .PDFViewPageChanged, object: self) }
     }
 
-    @objc private func tell() {
+    @objc func tell() {
         guard let document, document.pageCount > 1, let page = currentPage else { return }
         let text = "\(document.index(for: page) + 1) of \(document.pageCount)"
         // Not while the view is being drawn.

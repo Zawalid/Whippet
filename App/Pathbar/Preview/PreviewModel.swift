@@ -212,7 +212,7 @@ struct PreviewReader: Sendable {
             return Answer(content: .pdf(document), facts: "\(document.pageCount == 1 ? "1 page" : "\(document.pageCount.formatted()) pages"), \(size), \(date)")
         case .picture:
             guard let (image, width, height) = picture() else { return plain(.icon) }
-            return Answer(content: .picture(image), facts: "\(width.formatted()) \u{D7} \(height.formatted()), \(size), \(date)")
+            return Answer(content: .picture(image), facts: "\(width) \u{D7} \(height), \(size), \(date)")
         case .text:
             guard !isPackage, let file = TextFile.read(row.path) else { return plain(.icon) }
             let lines = file.isCut ? "First 2 MB of \(size)" : "\(file.lines == 1 ? "1 line" : "\(file.lines.formatted()) lines"), \(size)"

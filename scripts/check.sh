@@ -140,7 +140,9 @@ run() {
   check mark-menu "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;state" '"Open 2 items"' '"Copy paths"' '"Move to Trash"' 'no:"Rename"' 'no:"Quick Look"'
   check mark-trash "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;type:trash;key:return;state;key:return;wait:300;state" 'Documents/Contract.pdf' 'Documents/Invoice.pdf' 'Moved 2 items to the Trash.' 'rows ["Documents", "Studies"]'
   check mark-preview "" "$docs;key:down;key:shift-down;key:shift-down;key:up;wait:200;preview" 'several ["Contract.pdf", "Invoice.pdf"]'
-  check large "" "$docs;key:down;key:down;key:shift-cmd-y;wait:200;state;key:down;wait:200;state" 'highlight "Contract.pdf"' 'no:only in the cloud'
+  check large "" "$docs;key:down;key:shift-cmd-y;wait:300;state;key:down;wait:300;state;key:esc;state" 'large Contract.pdf' 'large Invoice.pdf' 'STATE open'
+  # Rows are 38 points high: the folder itself from 52, then a heading of 30.
+  check mark-clicks "" "$docs;cmd-click:100,139;point:3;shift-click:100,215;state;cmd-click:100,177;state" 'marked ["Studies", "Contract.pdf", "Invoice.pdf"]' 'marked ["Studies", "Invoice.pdf"]' 'no:OPEN'
   check mark-held-at-end "" "$docs;key:down;key:shift-down;held:shift-down;held:shift-down;held:shift-down;held:shift-down;state" 'marked ["Contract.pdf", "Invoice.pdf"]'
   check preview-pointed-away "" "open;paste:~/Downloads;key:return;key:down;key:right;wait:100;wait:400;key:right;wait:100;preview;point:2;wait:400;type:lon;state" 'focused' 'at ~/Downloads text "lon"'
   check preview-menu "" "open;type:long;wait:400;key:right;wait:100;key:cmd-k;key:down;state;key:esc;state" 'menu [' 'text "long"'

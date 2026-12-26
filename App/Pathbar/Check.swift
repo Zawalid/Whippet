@@ -250,6 +250,7 @@ final class Check {
         print("  rows \(model.rows.prefix(12).map(\.name))\(model.emptyNote.map { " note " + $0 } ?? "")\(model.notice.map { " notice " + $0.text } ?? "")")
         if !model.marks.isEmpty { print("  marked \(model.marks.map(\.name))") }
         if let renaming = model.renaming { print("  renaming \(renaming.row.name)") }
+        if let large = model.large { print("  large \((large as NSString).lastPathComponent)") }
         if let choosing = model.choosing { print("  choosing \(choosing.title)") }
         if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"") }
         if let editor = (NSApp.windows.first { $0 is LauncherPanel }?.firstResponder as? NSTextView) {
