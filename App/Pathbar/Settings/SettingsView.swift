@@ -45,6 +45,7 @@ final class SettingsWindow {
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     let search: SearchService
+    let templates: String
     @State private var newFolder = ""
     @State private var fullDiskAccess = FullDiskAccess.isGranted
 
@@ -108,6 +109,15 @@ struct SettingsView: View {
                     }
                     line("Another app", "Any app that opens a folder.") {
                         Button("Add…") { add() }
+                    }
+                }
+                section("New files")
+                card {
+                    line("Templates", "Files kept in this folder are offered when you type new inside a folder.") {
+                        Button("Open Folder") {
+                            try? FileManager.default.createDirectory(atPath: templates, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(URL(filePath: templates))
+                        }
                     }
                 }
                 section("Access")

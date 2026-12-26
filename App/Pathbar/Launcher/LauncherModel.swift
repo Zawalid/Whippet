@@ -40,9 +40,9 @@ final class LauncherModel {
     private(set) var revision = 0
     private(set) var notice: Notice?
     private(set) var menu: ActionMenu?
-    /// Changes when the field should take focus; `selectsAll` says with what selected.
+    /// Changes when the field should take focus; `selection` says with what selected, and nil means nothing.
     private(set) var focusToken = 0
-    private(set) var selectsAll = false
+    private(set) var selection: NSRange?
 
     @ObservationIgnored private var contents: (folder: String, value: FolderContents)?
     @ObservationIgnored private var generation = 0
@@ -57,6 +57,8 @@ final class LauncherModel {
     @ObservationIgnored private var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
+    /// The template picked after typing `new`, until another folder is shown.
+    @ObservationIgnored private var template: NewFile.Template?
     @ObservationIgnored private var goneFromRecent: Set<String> = []
     @ObservationIgnored private var hasFullDiskAccess = true
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
@@ -65,6 +67,8 @@ final class LauncherModel {
     @ObservationIgnored let search: SearchService
     @ObservationIgnored let usage: UsageStore
     @ObservationIgnored var commands: () -> [Command] = { [] }
+    /// Where the owner keeps files to start new ones from.
+    @ObservationIgnored let templatesFolder: String
     @ObservationIgnored var checksAccess: () -> Bool = { true }
     @ObservationIgnored var close: () -> Void = {}
     @ObservationIgnored var reopen: () -> Void = {}
@@ -74,8 +78,8 @@ final class LauncherModel {
     /// What reaches outside this app. Replaced in checks.
     @ObservationIgnored var outside = Outside()
 
-    init(home: String, search: SearchService, usage: UsageStore) {
-        (self.home, self.search, self.usage) = (home, search, usage)
+    init(home: String, search: SearchService, usage: UsageStore, templatesFolder: String) {
+        (self.home, self.search, self.usage, self.templatesFolder) = (home, search, usage, templatesFolder)
         nav = Navigator(home: home)
     }
 
@@ -97,7 +101,7 @@ final class LauncherModel {
         hasFullDiskAccess = checksAccess()
         focusToken += 1
         // Typing replaces what was typed last time.
-        selectsAll = !nav.text.isEmpty
+        selection = nav.text.isEmpty ? nil : everything
         isAskingFinder = overFinder
         if overFinder { clear() }
         refresh()
@@ -151,10 +155,10 @@ final class LauncherModel {
             return apply(ListJob.Outcome(list: builder.start(pinned: usage.value.pinned, recent: recent)), keepsHighlight: background)
         }
         let folder = nav.listed
-        if contents?.folder != folder { contents = nil }
+        if contents?.folder != folder { (contents, template) = (nil, nil) }
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
-            known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased)
+            templatesFolder: templatesFolder, chosen: template, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased)
         let current = generation
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
@@ -213,6 +217,9 @@ final class LauncherModel {
     }
 
     var selected: LauncherRow? { rows.indices.contains(highlighted) ? rows[highlighted] : nil }
+
+    /// The highlighted item, for actions that need one on the disk.
+    private var item: LauncherRow? { selected.flatMap { $0.exists ? $0 : nil } }
 
     /// The lines between two positions, and a few around them.
     func lines(from top: CGFloat, to bottom: CGFloat) -> ArraySlice<Line> {
@@ -273,9 +280,11 @@ final class LauncherModel {
         if isAskingFinder { return whenSettled { $0.editPath(withText: withText) } }
         guard nav.editPath(withText: withText) else { return }
         focusToken += 1
-        selectsAll = true
+        selection = everything
         refresh()
     }
+
+    private var everything: NSRange { NSRange(location: 0, length: (nav.text as NSString).length) }
 
     private func whenSettled(_ action: @escaping @MainActor (LauncherModel) -> Void) {
         if isSettled { action(self) } else { waiting.append(action) }
@@ -319,7 +328,7 @@ final class LauncherModel {
         case .close:
             if preview != nil { preview = nil } else { close() }
         case .run: whenSettled { $0.run() }
-        case .finder: whenSettled { model in model.selected.map(model.showInFinder) }
+        case .finder: whenSettled { model in model.item.map(model.showInFinder) }
         case .enter: whenSettled { $0.enterHighlighted() }
         case .up: goUp()
         case .erase(let isHeld):
@@ -332,11 +341,11 @@ final class LauncherModel {
             // The dimmed path is not text. Once what was typed is selected, or nothing was, it joins in.
             guard again, !nav.isPath, nav.folder != nil else { return false }
             editPath(withText: true)
-        case .actions: whenSettled { model in model.selected.map(model.openMenu) }
+        case .actions: whenSettled { model in model.item.map(model.openMenu) }
         case .settings: openSettings()
-        case .quickLook: whenSettled { model in model.selected.map(model.togglePreview) }
-        case .copyPath: whenSettled { model in model.selected.map { model.copy(.plain, $0) } }
-        case .copyItem: whenSettled { model in model.selected.map(model.copyItem) }
+        case .quickLook: whenSettled { model in model.item.map(model.togglePreview) }
+        case .copyPath: whenSettled { model in model.item.map { model.copy(.plain, $0) } }
+        case .copyItem: whenSettled { model in model.item.map(model.copyItem) }
         case .text, .other: return false
         }
         return true
@@ -372,6 +381,8 @@ final class LauncherModel {
         switch row.kind {
         case .thisFolder: showInFinder(row)
         case .command(let command): run(command, row)
+        case .newKind(let template, let name): write(name, template)
+        case .create(let template): create(row, template)
         case .item: row.isFolder ? enter(row) : openFile(row, with: nil)
         }
     }
@@ -381,7 +392,53 @@ final class LauncherModel {
         if menu != nil { return menu = nil }
         guard rows.indices.contains(index) else { return }
         highlighted = index
-        if command, let row = selected { showInFinder(row) } else { run() }
+        if command, let row = item { showInFinder(row) } else { run() }
+    }
+
+    // MARK: New files
+
+    /// Puts `new name.ending` in the field with the name selected.
+    private func write(_ name: String, _ template: NewFile.Template?) {
+        let start = NewFile.word + " "
+        _ = nav.edit(start + name)
+        self.template = template
+        focusToken += 1
+        let ending = (name as NSString).pathExtension
+        let stem = (name as NSString).length - (ending.isEmpty ? 0 : (ending as NSString).length + 1)
+        selection = NSRange(location: (start as NSString).length, length: stem)
+        setNotice(nil)
+        refresh()
+    }
+
+    private func create(_ row: LauncherRow, _ template: NewFile.Template?) {
+        guard let folder = nav.folder else { return }
+        let (path, asked, make) = (row.path, session, outside.make)
+        let name = (path as NSString).lastPathComponent
+        // Keys pressed until it is made belong to the new list.
+        isSettled = false
+        quickly({ () -> NewFile.Failure? in
+            do throws(NewFile.Failure) { try make(path, template) } catch { return error }
+            return nil
+        }) { [weak self] failure in
+            guard let self, asked == self.session else { return }
+            self.contents = nil
+            if failure == nil {
+                self.record(LauncherRow(path: path, name: name, isFolder: false), opened: true)
+                self.nav.goIn(folder, reveal: path)
+            }
+            self.refresh()
+            self.setNotice(Notice(text: failure.map { Self.reason($0, name) } ?? "Created \(name)."))
+        }
+    }
+
+    private static func reason(_ failure: NewFile.Failure, _ name: String) -> String {
+        switch failure {
+        case .taken: "\(name) is already there. Nothing was changed."
+        case .notAllowed: "macOS does not allow a new file in this folder."
+        case .nameTooLong: "That name is too long."
+        case .folderGone: "This folder or the template is no longer there."
+        case .other(let reason): "\(name) was not made: \(reason)."
+        }
     }
 
     // MARK: Actions

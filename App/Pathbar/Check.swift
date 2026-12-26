@@ -45,6 +45,10 @@ final class Check {
             run: { command, path, _ in print("  RUN \(command.word) \(path)") },
             showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
             copy: { copied in print("  COPY \(copied)") },
+            make: { [isOurs] path, template throws(NewFile.Failure) in
+                print("  MAKE \(path)\(template.map { " FROM " + $0.title } ?? "")")
+                if isOurs(path) { try NewFile.make(path, from: template) }
+            },
             trash: { [isOurs] path in 
                 print("  TRASH \(path)")
                 if isOurs(path) { try FileManager.default.removeItem(atPath: path) }
@@ -80,6 +84,12 @@ final class Check {
             isHeld = false
         case "vanish": if isOurs(home + "/" + value) { try? FileManager.default.removeItem(atPath: home + "/" + value) }
         case "erase": search?.erase()
+        case "template":
+            let folder = store.appending(path: "Templates")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? "from \(value)".write(to: folder.appending(path: value), atomically: true, encoding: .utf8)
+        case "put": if isOurs(home + "/" + value) { try? "kept".write(toFile: home + "/" + value, atomically: true, encoding: .utf8) }
+        case "read": print("  READ \((try? String(contentsOfFile: home + "/" + value, encoding: .utf8)) ?? "nothing")")
         case "answer":
             let names = value.split(separator: "|").map { home + "/" + $0 }
             launcher.model.finderAnswered(.success(FinderContext(windowID: 7, folder: names[0], selection: names.count > 1 ? names[1] : nil)), session: sessions.last ?? 0)

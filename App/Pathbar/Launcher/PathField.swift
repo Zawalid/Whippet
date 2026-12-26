@@ -5,7 +5,7 @@ struct PathField: NSViewRepresentable {
     let text: String
     let placeholder: String
     let focusToken: Int
-    let selectsAll: Bool
+    let selection: NSRange?
     /// Given what was typed, returns what the field should hold.
     let edited: (String) -> String
 
@@ -37,7 +37,7 @@ struct PathField: NSViewRepresentable {
         field.hold(text)
         if context.coordinator.token != focusToken {
             context.coordinator.token = focusToken
-            field.focus(selectingAll: selectsAll)
+            field.focus(selecting: selection)
         }
     }
 
@@ -56,7 +56,7 @@ struct PathField: NSViewRepresentable {
 }
 
 final class FocusField: NSTextField {
-    private var pending: Bool?
+    private var pending: NSRange??
 
     /// Shows `text`, with typing going on at its end.
     func hold(_ text: String) {
@@ -65,8 +65,9 @@ final class FocusField: NSTextField {
         currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
     }
 
-    func focus(selectingAll: Bool) {
-        pending = selectingAll
+    /// Nil puts typing at the end.
+    func focus(selecting selection: NSRange?) {
+        pending = .some(selection)
         takeFocus()
     }
 
@@ -76,11 +77,11 @@ final class FocusField: NSTextField {
     }
 
     private func takeFocus() {
-        guard let selectingAll = pending, let window else { return }
+        guard let selection = pending, let window else { return }
         pending = nil
         if currentEditor() == nil { window.makeFirstResponder(self) }
         let length = (stringValue as NSString).length
-        currentEditor()?.selectedRange = selectingAll ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0)
+        currentEditor()?.selectedRange = selection.map { NSIntersectionRange($0, NSRange(location: 0, length: length)) } ?? NSRange(location: length, length: 0)
         style()
     }
 

@@ -7,6 +7,10 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         /// The folder being browsed: Return opens it in Finder.
         case thisFolder
         case command(Command)
+        /// Writes `name` in the field, to be changed before anything is made.
+        case newKind(NewFile.Template?, name: String)
+        /// Makes the file at `path`.
+        case create(NewFile.Template?)
     }
 
     public var kind: Kind
@@ -23,11 +27,21 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         (self.kind, self.path, self.name, self.isFolder, note, self.size) = (kind, path, name, isFolder, detail, size)
     }
 
+    /// False for a file that would still have to be made, which nothing else can act on.
+    public var exists: Bool {
+        switch kind {
+        case .item, .thisFolder, .command: true
+        case .newKind, .create: false
+        }
+    }
+
     public var id: String {
         switch kind {
         case .item: path
         case .thisFolder: "this:" + path
         case .command(let command): "command:" + command.word
+        case .newKind(let template, let name): "kind:" + (template?.path ?? name)
+        case .create(let template): "create:" + (template?.path ?? "")
         }
     }
 }
@@ -105,9 +119,11 @@ public struct ListBuilder: Sendable {
     }
 
     public func search(
-        _ query: String, in folder: String?, contents: FolderContents?, results: SearchResults, command: Command?, searched: Bool
+        _ query: String, in folder: String?, contents: FolderContents?, results: SearchResults, command: Command?, searched: Bool,
+        new offer: NewFile.Offer? = nil
     ) -> LauncherList {
         var list = LauncherList()
+        let made = offer.flatMap { offer in contents.map { newFile(offer, in: $0) } }
         if let command, let folder {
             list.sections.append(LauncherList.Section(
                 "Command", [LauncherRow(kind: .command(command), path: folder, name: command.title, isFolder: true, detail: PathForms.display(folder, home: home))],
@@ -116,7 +132,7 @@ public struct ListBuilder: Sendable {
         var sizes: [String: Int64] = [:]
         if !results.here.isEmpty { for item in contents?.items ?? [] { sizes[item.name] = item.size } }
         for (group, hits) in results.groups {
-            let rows = hits.map { hit in
+            let rows = hits.filter { hit in made?.rows.contains { $0.exists && $0.path == hit.path } != true }.map { hit in
                 let near = group == .here
                 return LauncherRow(
                     path: hit.path, name: hit.name, isFolder: hit.isFolder,
@@ -127,13 +143,19 @@ public struct ListBuilder: Sendable {
             case .deeper: "Deeper in \(folder.map(self.title) ?? "Home")"
             case .elsewhere: folder == nil ? "Results" : "Everywhere else"
             }
-            list.sections.append(LauncherList.Section(title, rows, limit: Self.limit))
+            if !rows.isEmpty { list.sections.append(LauncherList.Section(title, rows, limit: Self.limit)) }
+        }
+        if let made, let offer {
+            // Something really named like this is more likely wanted, and a name without an ending may be any search.
+            let isNamed = results.groups.contains { $0.hits.contains { $0.name.caseInsensitiveCompare(query) == .orderedSame } }
+            let isFirst = if case .kinds(.some) = offer.request { false } else { !isNamed }
+            list.sections.insert(made, at: isFirst ? 0 : list.sections.count)
         }
         if let folder, !searched {
             list.note = "Folders inside \(title(folder)) are not searched."
         }
         if list.sections.isEmpty {
-            let reason = list.note ?? contents.flatMap(unsearched) ?? "Build folders such as node_modules are not searched."
+            let reason = offer != nil && folder == nil ? "Go into a folder first to make a file there." : list.note ?? contents.flatMap(unsearched) ?? "Build folders such as node_modules are not searched."
             list.note = "Nothing named \u{201C}\(query)\u{201D}.\n" + reason
         }
         return list

@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let search: SearchService
     private let usage: UsageStore
     private let launcher: LauncherController
+    private let templates: String
     private let check: Check?
     private var statusItem: NSStatusItem?
     private var settings: SettingsWindow?
@@ -24,7 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let access = check?.hasAccess ?? FullDiskAccess.isGranted
         search = SearchService(rules: IndexRules(home: home, skipped: Set(preferences.skipped), cloud: check == nil, protected: access), folder: folder)
         usage = UsageStore(home: home, folder: folder)
-        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage), usage: usage)
+        templates = folder.appending(path: "Templates").path(percentEncoded: false)
+        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates), usage: usage)
         super.init()
     }
 
@@ -141,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         launcher.close()
         if settings == nil {
-            settings = SettingsWindow(size: NSSize(width: 560, height: 680), view: SettingsView(preferences: preferences, search: search))
+            settings = SettingsWindow(size: NSSize(width: 560, height: 680), view: SettingsView(preferences: preferences, search: search, templates: templates))
         }
         settings?.present()
     }

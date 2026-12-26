@@ -43,6 +43,8 @@ private struct KeysView: View, Equatable {
         case .item: [true, row.isFolder]
         case .thisFolder: [false, true]
         case .command: [false, false]
+        case .newKind: [false]
+        case .create: [true]
         }
     }
 
@@ -51,13 +53,17 @@ private struct KeysView: View, Equatable {
             switch row.kind {
             case .thisFolder: hint("Open in Finder", ["↩"], .run, isMain: true)
             case .command: hint("Run", ["↩"], .run, isMain: true)
+            case .newKind: hint("Name it", ["↩"], .run, isMain: true)
+            case .create: hint("Create", ["↩"], .run, isMain: true)
             case .item:
                 hint(row.isFolder ? "Go in" : "Open", ["↩"], .run, isMain: true)
                 divider
                 hint(row.isFolder ? "Open in Finder" : "Show in Finder", ["⌘", "↩"], .finder)
             }
-            divider
-            hint("Actions", ["⌘", "K"], .actions)
+            if row.exists {
+                divider
+                hint("Actions", ["⌘", "K"], .actions)
+            }
         }
         .font(.system(size: 12.5))
         .padding(.horizontal, 6)

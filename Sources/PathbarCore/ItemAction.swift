@@ -36,6 +36,7 @@ public enum ItemAction: Equatable, Sendable {
 
     /// What can be done with a row, in the order it is shown.
     public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canTrash: Bool) -> [ItemAction] {
+        if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
         list.append(.openWith)

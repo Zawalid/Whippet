@@ -26,6 +26,10 @@ struct Outside {
         case .item(let path): NSPasteboard.general.writeObjects([URL(filePath: path) as NSURL])
         }
     }
+    /// Never on the main thread.
+    var make: @Sendable (_ path: String, _ template: NewFile.Template?) throws(NewFile.Failure) -> Void = { path, template throws(NewFile.Failure) in
+        try NewFile.make(path, from: template)
+    }
     var trash: (_ path: String) async throws -> Void = { path in
         try await Task.detached { try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil) }.value
     }

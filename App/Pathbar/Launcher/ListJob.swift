@@ -20,6 +20,8 @@ struct ListJob: Sendable {
     var index: FileIndex
     var usage: UsageSignal
     var commands: [Command]
+    var templatesFolder: String
+    var chosen: NewFile.Template?
     var known: FolderContents?
     var hasFullDiskAccess: Bool
     var status: IndexStatus
@@ -62,9 +64,12 @@ struct ListJob: Sendable {
         let folder = outcome.contents?.path ?? nav.folder
         let command = nav.allowsCommands ? commands.first { $0.word.caseInsensitiveCompare(query) == .orderedSame } : nil
         let results = index.search(Query(query), in: folder, contents: outcome.contents, limit: ListBuilder.limit, usage: usage)
+        // The Templates folder is only read once `new` was typed.
+        let asksForFile = nav.asksForFile && NewFile.request(query) != nil
         outcome.list = builder.search(
             query, in: folder, contents: outcome.contents, results: results, command: command,
-            searched: folder.map(index.searches) ?? true || !isReady)
+            searched: folder.map(index.searches) ?? true || !isReady,
+            new: asksForFile ? NewFile.Offer(query, templates: NewFile.templates(in: templatesFolder), chosen: chosen) : nil)
         func say(_ reason: String, _ help: Help) {
             if outcome.list.rows.isEmpty {
                 outcome.help = help

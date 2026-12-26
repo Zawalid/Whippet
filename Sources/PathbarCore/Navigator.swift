@@ -113,7 +113,10 @@ public struct Navigator: Equatable, Sendable {
     }
 
     /// `./warp` means the item, not the command.
-    public var allowsCommands: Bool { !isPath && folder != nil && !text.hasPrefix("./") }
+    public var allowsCommands: Bool { asksForFile && folder != nil }
+
+    /// `./new notes.md` means the item, not a file to make.
+    public var asksForFile: Bool { !isPath && !text.hasPrefix("./") }
 
     /// For a typed path: the folder to list and the start of the name wanted in it.
     public var typedPath: (folder: String, name: String)? {

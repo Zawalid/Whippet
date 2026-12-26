@@ -46,7 +46,7 @@ private struct HeaderView: View {
             }
             PathField(
                 text: model.nav.text, placeholder: model.nav.folder == nil && !model.nav.isPath ? "Search files and folders" : "",
-                focusToken: model.focusToken, selectsAll: model.selectsAll, edited: model.edited)
+                focusToken: model.focusToken, selection: model.selection, edited: model.edited)
                 .frame(minWidth: 60, maxWidth: .infinity)
             WhereChip(folder: model.nav.listed, home: model.home)
                 .padding(.leading, 10)
@@ -142,7 +142,7 @@ private struct ListView: View {
             .onContinuousHover(perform: hover)
             .onDrag {
                 // Where the pointer is now: the list may have moved under it since it last did.
-                guard let y = pointer.y, let index = model.row(at: y + pointer.offset) else { return NSItemProvider() }
+                guard let y = pointer.y, let index = model.row(at: y + pointer.offset), model.rows[index].exists else { return NSItemProvider() }
                 return NSItemProvider(object: URL(filePath: model.rows[index].path) as NSURL)
             }
             .padding(.horizontal, 12)

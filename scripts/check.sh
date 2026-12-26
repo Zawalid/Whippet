@@ -63,6 +63,17 @@ run() {
   check reopen-after-opening "" "open;type:documents;key:return;key:down;key:return;wait:200;open;state" 'OPEN ' 'at ~/Documents text "" highlight "Contract.pdf"'
   check reopen-gone "" "open;type:studies;key:return;key:esc;vanish:Documents/Studies;open;wait:200;state" 'STATE open at start text ""'
   check reopen-over-finder "" "open;type:projects;key:return;key:esc;finder;answer:Documents;state" 'at ~/Documents text ""'
+  local embers="open;type:emb;key:return"
+  check new-create "" "$embers;type:new notes.md;state;key:return;state;key:return;wait:200" 'highlight "Create notes.md"' 'MAKE ' 'Embers text "" highlight "notes.md"' 'Created notes.md.' 'OPEN '
+  check new-taken "" "$embers;type:new readme.md;state;key:return;wait:200" 'highlight "README.md"' 'no:MAKE' 'OPEN '
+  check new-twice "" "$embers;type:new a.txt;key:return;held:return;held:return;wait:200;state" 'highlight "a.txt"' 'no:OPEN'
+  check new-taken-meanwhile "" "$embers;type:new docs2.md;put:Personal/Projects/Embers/docs2.md;key:return;wait:200;state;read:Personal/Projects/Embers/docs2.md" 'already there' 'READ kept'
+  check new-kinds "" "template:Letter.docx;$embers;type:new;state;key:down;key:return;state;type:plan;state;key:return;state" '"Text file", "Markdown file", "Letter"' 'text "new untitled.md" highlight "Create untitled.md"' 'selection {4, 8}' 'text "new plan.md"' 'Created plan.md.'
+  check new-template "" "template:Letter.md;$embers;type:new;key:down;key:down;key:return;type:hello;state;key:return;wait:100;read:Personal/Projects/Embers/hello.md" 'text "new hello.md" highlight "Create hello.md"' 'FROM Letter' 'READ from Letter.md'
+  check new-search "" "$embers;type:new york;state;key:return;state" 'highlight "Text file"' 'text "new york.txt"' 'no:MAKE'
+  check new-start "" "open;type:new a.md;state;key:return" 'Go into a folder first' 'no:MAKE'
+  check new-no-actions "" "$embers;type:new a.md;key:cmd-k;key:cmd-c;key:cmd-return;key:cmd-y;state" 'no:menu [' 'no:COPY' 'no:FINDER' 'STATE open'
+  check new-item "" "$embers;type:./new a.md;state" 'no:Create a.md'
   wait
   rm -r "${HOMES[@]}"
 }

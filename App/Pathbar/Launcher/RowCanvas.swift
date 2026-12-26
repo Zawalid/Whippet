@@ -90,8 +90,12 @@ final class RowDrawing: NSView {
     }
 
     private func image(_ row: LauncherRow) -> NSImage? {
-        guard case .command(let command) = row.kind else { return Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder) }
-        return Icons.app(command.bundleID) ?? Self.terminal
+        switch row.kind {
+        case .command(let command): Icons.app(command.bundleID) ?? Self.terminal
+        // By the file's name, since the row says something else.
+        case .newKind, .create: Icons.byType(name: (row.path as NSString).lastPathComponent, isFolder: false)
+        case .item, .thisFolder: Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder)
+        }
     }
 
     /// The name, with what was typed in the accent colour.
