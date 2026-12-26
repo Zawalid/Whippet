@@ -3,10 +3,16 @@ import PackageDescription
 
 let package = Package(
     name: "PathbarCore",
-    platforms: [.macOS(.v14)],
-    products: [.library(name: "PathbarCore", targets: ["PathbarCore"])],
+    platforms: [.macOS("26.0")],
+    products: [
+        .library(name: "PathbarCore", targets: ["PathbarCore"]),
+        .library(name: "FileIndex", targets: ["FileIndex"]),
+    ],
     targets: [
         .target(name: "PathbarCore"),
+        .target(name: "FileIndex"),
+        .executableTarget(name: "pathbar-bench", dependencies: ["FileIndex"]),
         .testTarget(name: "PathbarCoreTests", dependencies: ["PathbarCore"]),
+        .testTarget(name: "FileIndexTests", dependencies: ["FileIndex"]),
     ]
 )
