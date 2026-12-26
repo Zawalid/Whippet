@@ -165,6 +165,13 @@ final class Check {
         case "key": say(step, timed(launcher) { key(value, launcher) })
         case "wait": try? await Task.sleep(for: .milliseconds(Int(value) ?? 100))
         case "settings": showSettings()
+        // Settings from this many points down.
+        case "scroll-settings":
+            func scroller(_ view: NSView?) -> NSScrollView? {
+                view.flatMap { $0 as? NSScrollView ?? $0.subviews.lazy.compactMap(scroller).first }
+            }
+            let window = NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }
+            scroller(window?.contentView)?.contentView.scroll(to: NSPoint(x: 0, y: Int(value) ?? 0))
         // Presses the button with this label in Settings.
         case "press":
             guard let window = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { break }
