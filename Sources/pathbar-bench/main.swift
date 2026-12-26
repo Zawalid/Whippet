@@ -1,1 +1,92 @@
-print("bench")
+import Darwin
+import FileIndex
+import Foundation
+
+// Times the index on this Mac. Prints counts and times, never the names it finds.
+// Leaves out ~/Library unless --cloud is given, so it does not ask to read other apps' data.
+
+setvbuf(stdout, nil, _IOLBF, 0)
+let arguments = Set(CommandLine.arguments.dropFirst())
+let home = NSHomeDirectory()
+let rules = IndexRules(home: home, cloud: arguments.contains("--cloud"))
+let clock = ContinuousClock()
+
+func milliseconds(_ duration: Duration) -> Double {
+    Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15
+}
+
+/// What Activity Monitor calls memory.
+func footprint() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+}
+
+func line(_ title: String, _ value: String) { print(title.padding(toLength: 34, withPad: " ", startingAt: 0) + value) }
+
+/// Typed letter by letter, as a person would.
+let texts = [
+    "projects", "readme", "package.json", "invoice", "design", "screenshot", "index.html", "main.swift", "cv 2026", "contract", "notes",
+    "report", "photo", "logo", "app icon", "config", "todo", "thesis", "slides", "budget", "client", "website", "portfolio", "letter",
+    "docker", "schema", "test", "projects design", "docs readme", "src index", "video", "music", "backup", "archive", "x", "proejct", "qzxv",
+    ".env", ".gitignore", "a b c",
+]
+
+func report(_ title: String, _ times: [Double]) {
+    let sorted = times.sorted()
+    func at(_ share: Double) -> String { String(format: "%.1f", sorted[min(Int(Double(sorted.count) * share), sorted.count - 1)]) }
+    line(title, "half under \(at(0.5)) ms, 95% under \(at(0.95)) ms, worst \(at(1)) ms (\(sorted.count) key presses)")
+}
+
+let store = FileManager.default.temporaryDirectory.appending(path: "pathbar-bench-\(getpid())")
+defer { try? FileManager.default.removeItem(at: store) }
+let file = store.appending(path: "names.bin")
+
+func search(_ index: FileIndex) {
+    for (title, folder) in [("Typing, start screen", nil), ("Typing, inside a folder", home + "/Personal/Projects")] as [(String, String?)] {
+        var times: [Double] = []
+        var byText: [String: Double] = [:]
+        for round in 0..<3 {
+            for text in texts {
+                for length in 1...text.count {
+                    let typed = String(text.prefix(length))
+                    let time = milliseconds(clock.measure { _ = index.search(Query(typed), in: folder) })
+                    if round > 0 {
+                        times.append(time)
+                        byText[typed] = min(byText[typed] ?? .infinity, time)
+                    }
+                    // A fast typist still leaves the cores idle between presses.
+                    usleep(4000)
+                }
+            }
+        }
+        report(title, times)
+        // The better of two tries, so a passing hiccup does not name the wrong text.
+        let slow = byText.sorted { $0.value > $1.value }.prefix(6).map { "\"\($0.key)\" " + String(format: "%.1f", $0.value) }
+        line("  slowest texts", slow.joined(separator: ", "))
+    }
+}
+
+let index = FileIndex()
+func readAndSave() {
+    var snapshot: Snapshot?
+    let read = clock.measure { snapshot = Crawl(rules: rules).run() }
+    guard let snapshot else {
+        print("Could not read \(home)")
+        exit(1)
+    }
+    line("Files and folders", "\(snapshot.count), \(snapshot.nameCount) different names")
+    line("First read", String(format: "%.1f s", milliseconds(read) / 1000))
+    line("Memory right after", String(format: "%.0f MB", footprint()))
+    let wrote = clock.measure { try! snapshot.write(to: file) }
+    line("Saving", String(format: "%.0f ms, %.0f MB on disk", milliseconds(wrote), Double(snapshot.fileSize) / 1_048_576))
+}
+readAndSave()
+let opened = clock.measure { index.replace(with: Snapshot.open(file, rules: rules)) }
+line("Opening the saved index", String(format: "%.1f ms", milliseconds(opened)))
+line("First search after opening", String(format: "%.1f ms", milliseconds(clock.measure { _ = index.search(Query("projects")) })))
+search(index)
+line("Memory at the end", String(format: "%.0f MB", footprint()))
