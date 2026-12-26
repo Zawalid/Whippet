@@ -8,10 +8,20 @@ struct FooterView: View {
     var body: some View {
         HStack(spacing: 10) {
             SettingsButton(model: model)
-            if let notice = model.notice { NoticeView(notice: notice) }
+            if let notice = model.notice {
+                NoticeView(notice: notice)
+            } else if let work = model.work, work.isShown {
+                WorkView(work: work) { model.stopWork?() }
+            }
             Spacer(minLength: 0)
-            if model.preview.isFocused {
+            if model.renaming != nil {
+                hints([("Rename", ["↩"], .run), ("Cancel", ["esc"], .close)])
+            } else if model.preview.isFocused {
                 ReadingKeysView(model: model).fixedSize()
+            } else if model.choosing != nil {
+                hints([(model.choosing?.isCopy == true ? "Copy here" : "Move here", ["↩"], .run), ("Look inside", ["⇥"], .enter), ("Cancel", ["esc"], .close)])
+            } else if model.marks.count > 1 {
+                hints([("Open \(model.marks.count)", ["↩"], .run), ("Move to", ["⌘", "M"], .moveTo), ("Actions", ["⌘", "K"], .actions)])
             } else if let row = model.selected {
                 KeysView(row: row, model: model).equatable().fixedSize()
             }
@@ -19,6 +29,39 @@ struct FooterView: View {
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
         .frame(maxHeight: .infinity, alignment: .bottom)
+    }
+
+    /// The first one is what Return does.
+    private func hints(_ hints: [(title: String, keys: [String], key: LauncherKey)]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(Array(hints.enumerated()), id: \.offset) { index, hint in
+                if index > 0 { Theme.divider.frame(width: 1, height: 18) }
+                KeyHint(title: hint.title, keys: hint.keys, isMain: index == 0) { _ = model.handle(hint.key) }
+            }
+        }
+        .modifier(KeysPill())
+        .fixedSize()
+    }
+}
+
+/// How far a long copy is.
+private struct WorkView: View {
+    let work: LauncherModel.Work
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(work.words).foregroundStyle(Theme.text2).monospacedDigit().lineLimit(1).truncationMode(.middle)
+            Button(action: stop) { Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.text2).frame(width: 16, height: 16).contentShape(Circle()) }
+                .buttonStyle(.plain)
+                .help("Stop. Nothing half done is left behind.")
+                .accessibilityLabel("Stop")
+        }
+        .font(.system(size: 12))
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .frame(height: 28)
+        .background(Theme.chip, in: Capsule())
     }
 }
 
@@ -43,7 +86,7 @@ private struct ReadingKeysView: View {
         HStack(spacing: 4) {
             KeyHint(title: "Scroll", keys: ["↑", "↓"]) { _ = model.handle(.scroll(1)) }
             Theme.divider.frame(width: 1, height: 18)
-            KeyHint(title: "Next page", keys: ["Space"]) { _ = model.handle(.page(1)) }
+            KeyHint(title: "Copy text", keys: ["⌘", "C"]) { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) }
             Theme.divider.frame(width: 1, height: 18)
             KeyHint(title: "Back to the list", keys: ["←"], isMain: true) { _ = model.handle(.stepOut) }
         }

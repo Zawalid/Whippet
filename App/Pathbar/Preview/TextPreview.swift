@@ -179,6 +179,7 @@ struct PDFPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ view: PDFPages, context: Context) {
+        view.pageChanged = { [weak model] in if model?.page != $0 { model?.page = $0 } }
         if view.document !== document {
             view.document = document
             view.goToFirstPage(nil)
@@ -192,6 +193,20 @@ struct PDFPreview: NSViewRepresentable {
 final class PDFPages: PDFView, PreviewScroller {
     var responder: NSView { self }
     var scrolled: NSScrollView? { documentView?.enclosingScrollView }
+    var pageChanged: ((String?) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: .PDFViewPageChanged, object: self)
+        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(tell), name: .PDFViewPageChanged, object: self) }
+    }
+
+    @objc private func tell() {
+        guard let document, document.pageCount > 1, let page = currentPage else { return }
+        let text = "\(document.index(for: page) + 1) of \(document.pageCount)"
+        // Not while the view is being drawn.
+        DispatchQueue.main.async { [weak self] in self?.pageChanged?(text) }
+    }
 }
 
 /// Films, sound, Office files and fonts.

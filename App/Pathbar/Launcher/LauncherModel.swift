@@ -31,14 +31,14 @@ final class LauncherModel {
         var height: CGFloat
     }
 
-    private(set) var nav: Navigator
+    var nav: Navigator
     private(set) var rows: [LauncherRow] = []
     private(set) var lines: [Line] = []
     private(set) var height: CGFloat = 0
     private(set) var emptyNote: String?
     /// What the button under an empty list does.
     private(set) var help: ListJob.Help?
-    private(set) var highlighted = 0
+    var highlighted = 0
     /// Changes when the list is a new one, which is shown from its highlighted row.
     private(set) var revision = 0
     private(set) var notice: Notice?
@@ -46,19 +46,40 @@ final class LauncherModel {
     /// Clicking elsewhere and opening files leave the panel open. Only for this showing.
     private(set) var isKept = false
     /// Changes when the field should take focus; `selection` says with what selected, and nil means nothing.
-    private(set) var focusToken = 0
-    private(set) var selection: NSRange?
+    var focusToken = 0
+    var selection: NSRange?
 
-    @ObservationIgnored private var contents: (folder: String, value: FolderContents)?
+    // Several files, renaming and moving: see LauncherModel+Files.
+    /// Marked items, in the order they were marked. They stay while typing and walking to other folders.
+    var marks: [LauncherRow] = [] { didSet { markedPaths = Set(marks.map(\.path)) } }
+    private(set) var markedPaths: Set<String> = []
+    var renaming: Renaming?
+    @ObservationIgnored var newName = ""
+    var choosing: Choosing?
+    var work: Work?
+    @ObservationIgnored var stopWork: (() -> Void)?
+    /// Something waits for the work to end, such as quitting.
+    @ObservationIgnored var workEnded: (() -> Void)?
+    /// The last rename or move, until the panel closes.
+    @ObservationIgnored var undoable: Undo?
+    @ObservationIgnored var asksToOpen = false
+    @ObservationIgnored private(set) var isOpen = false
+    /// What there was to say while the panel was closed.
+    @ObservationIgnored var lateNotice: Notice?
+
+    @ObservationIgnored var contents: (folder: String, value: FolderContents)?
     @ObservationIgnored private var generation = 0
     /// False while the shown rows belong to an earlier state. Keys that act on a row then wait in `waiting`.
     @ObservationIgnored private(set) var isSettled = true
-    @ObservationIgnored private var waiting: [@MainActor (LauncherModel) -> Void] = []
+    @ObservationIgnored var waiting: [@MainActor (LauncherModel) -> Void] = []
     /// One showing of the panel. What was asked for in an earlier one is no longer wanted.
-    @ObservationIgnored private var session = 0
+    @ObservationIgnored private(set) var session = 0
     /// Until the first list is shown: where the highlight was when the panel closed.
-    @ObservationIgnored private var isReopening = false
-    @ObservationIgnored private var left: String?
+    @ObservationIgnored var isReopening = false
+    @ObservationIgnored var left: String?
+    @ObservationIgnored private var shown = LauncherList()
+    /// The list was to be made again while a name was being written in it.
+    @ObservationIgnored private var isHeldBack = false
     @ObservationIgnored private var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
@@ -113,6 +134,8 @@ final class LauncherModel {
     @discardableResult
     func open(overFinder: Bool, in folder: String? = nil) -> Int {
         session += 1
+        isOpen = true
+        forgetFiles()
         if overFinder { nav = Navigator(home: home) }
         if let folder { nav = Navigator(home: home, place: .folder(folder)) }
         // The start screen lists the last thing used first, so there it begins at the top.
@@ -131,6 +154,8 @@ final class LauncherModel {
         refresh()
         findGone()
         findArrived()
+        if let late = lateNotice { setNotice(late) }
+        lateNotice = nil
         return session
     }
 
@@ -139,11 +164,23 @@ final class LauncherModel {
         session += 1
         waiting = []
         isAskingFinder = false
+        isOpen = false
+        forgetFiles()
         menu = nil
         large = nil
         isKept = false
         preview.clear()
         setNotice(nil)
+    }
+
+    /// A panel that opens again starts without marks, and where the person was, not where they were choosing a folder.
+    private func forgetFiles() {
+        if let was = choosing {
+            (nav, contents) = (was.back, nil)
+            // The highlight is looked for again when it opens.
+            rows = []
+        }
+        (marks, renaming, choosing, undoable, asksToOpen) = ([], nil, nil, nil, false)
     }
 
     func toggleKept() { isKept.toggle() }
@@ -174,6 +211,9 @@ final class LauncherModel {
 
     /// `background` keeps the highlight and never holds the main thread: nobody pressed anything.
     func refresh(background: Bool = false) {
+        // The row being renamed must not move away.
+        if background, renaming != nil { return isHeldBack = true }
+        isHeldBack = false
         generation += 1
         if isAskingFinder {
             isSettled = false
@@ -181,6 +221,10 @@ final class LauncherModel {
         }
         if nav.listed == nil, nav.query.isEmpty {
             contents = nil
+            if choosing != nil {
+                let places = usage.value.folders()
+                return apply(ListJob.Outcome(list: builder.folders(places)), keepsHighlight: background)
+            }
             let recent = usage.value.recent().filter { !goneFromRecent.contains($0.path) }
             return apply(ListJob.Outcome(list: builder.start(pinned: usage.value.pinned, recent: recent, arrived: arrived)), keepsHighlight: background)
         }
@@ -188,7 +232,7 @@ final class LauncherModel {
         if contents?.folder != folder { contents = nil }
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
-            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased, isNewest: isNewestFirst)
+            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased, isNewest: isNewestFirst && choosing == nil, onlyFolders: choosing != nil)
         let current = generation
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
@@ -217,6 +261,7 @@ final class LauncherModel {
         (isReopening, left) = (false, nil)
         let list = outcome.list
         rows = list.rows
+        shown = list
         help = outcome.help
         emptyNote = rows.isEmpty ? list.note : nil
         lay(out: list)
@@ -248,10 +293,22 @@ final class LauncherModel {
         height = y
     }
 
+    /// Changes the list shown without making it anew.
+    func change(_ work: (inout LauncherList) -> Void) {
+        let old = selected?.id
+        let index = highlighted
+        work(&shown)
+        guard shown.rows != rows else { return }
+        rows = shown.rows
+        lay(out: shown)
+        highlighted = old.flatMap { id in rows.firstIndex { $0.id == id } } ?? min(index, max(rows.count - 1, 0))
+        followHighlight()
+    }
+
     var selected: LauncherRow? { rows.indices.contains(highlighted) ? rows[highlighted] : nil }
 
     /// The highlighted item, for actions that need one on the disk.
-    private var item: LauncherRow? { selected.flatMap { $0.exists ? $0 : nil } }
+    var item: LauncherRow? { selected.flatMap { $0.exists ? $0 : nil } }
 
     /// The lines between two positions, and a few around them.
     func lines(from top: CGFloat, to bottom: CGFloat) -> ArraySlice<Line> {
@@ -323,6 +380,7 @@ final class LauncherModel {
         setNotice(nil)
         waiting = []
         (menu, left, isReopening) = (nil, nil, false)
+        asksToOpen = false
         let edit = nav.edit(new)
         if NewFile.request(nav.query) == nil { template = nil }
         if edit == .enter {
@@ -352,7 +410,7 @@ final class LauncherModel {
 
     private var everything: NSRange { NSRange(location: 0, length: (nav.text as NSString).length) }
 
-    private func whenSettled(_ action: @escaping @MainActor (LauncherModel) -> Void) {
+    func whenSettled(_ action: @escaping @MainActor (LauncherModel) -> Void) {
         if isSettled { action(self) } else { waiting.append(action) }
     }
 
@@ -386,15 +444,23 @@ final class LauncherModel {
 
     /// False when the key belongs to the text field.
     func handle(_ key: LauncherKey) -> Bool {
+        if renaming != nil { return handleRenaming(key) }
         if let menu {
-            handleInMenu(key, menu.row)
+            handleInMenu(key, menu.rows)
             return true
         }
+        if choosing != nil, let isUsed = handleChoosing(key) { return isUsed }
+        let isConfirmed = asksToOpen
+        asksToOpen = false
         switch key {
         case .close:
-            if large != nil { large = nil } else { close() }
-        case .run: whenSettled { $0.run() }
-        case .finder: whenSettled { model in model.item.map(model.showInFinder) }
+            if large != nil { large = nil } else if !marks.isEmpty { clearMarks() } else { close() }
+        case .run: whenSettled { $0.run(isConfirmed: isConfirmed) }
+        case .finder: whenSettled { $0.showInFinder($0.targets) }
+        case .mark(let step): whenSettled { $0.mark(step) }
+        case .rename: whenSettled { $0.startRenaming($0.targets) }
+        case .moveTo: whenSettled { $0.startChoosing($0.targets, isCopy: false) }
+        case .undo: return undo()
         case .enter: whenSettled { $0.enterHighlighted() }
         case .up: goUp()
         case .erase(let isHeld):
@@ -408,7 +474,7 @@ final class LauncherModel {
             // Which path that is may still have to come from Finder.
             guard again, isAskingFinder || !nav.isPath && nav.folder != nil else { return false }
             editPath(withText: true)
-        case .actions: whenSettled { model in model.item.map(model.openMenu) }
+        case .actions: whenSettled { model in if !model.targets.isEmpty { model.openMenu(for: model.targets) } }
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
@@ -418,8 +484,8 @@ final class LauncherModel {
         case .stepOut: stepOut()
         case .scroll(let step): return scroll { $0.scroll(by: CGFloat(step) * 40) }
         case .page(let step): return scroll { $0.page(step) }
-        case .copyPath(let isOther): whenSettled { model in model.item.map { model.copy(model.form(isOther: isOther), $0) } }
-        case .copyItem: whenSettled { model in model.item.map(model.copyItem) }
+        case .copyPath(let isOther): whenSettled { $0.copy($0.form(isOther: isOther), $0.targets) }
+        case .copyItem: whenSettled { $0.copyItem($0.targets) }
         case .text:
             // Typing goes on in the field, wherever the keyboard is.
             if preview.isFocused { stepOut() }
@@ -444,7 +510,7 @@ final class LauncherModel {
     }
 
     /// While the action list is open every key is for it, and acts on the item it was opened for.
-    private func handleInMenu(_ key: LauncherKey, _ row: LauncherRow) {
+    private func handleInMenu(_ key: LauncherKey, _ rows: [LauncherRow]) {
         switch key {
         case .close, .actions: closeMenu()
         case .run: if let entry = menu?.selected { choose(entry) }
@@ -452,21 +518,27 @@ final class LauncherModel {
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
         case .preview: togglePreview()
-        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .other: break
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
-        case .finder: perform(.showInFinder, row)
-        case .quickLook: if row.kind == .item, !row.isFolder { perform(.quickLook, row) }
-        case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), row)
-        case .copyItem: perform(.copyItem(isFolder: row.isFolder), row)
+        case .finder: perform(.showInFinder, rows)
+        case .quickLook: if rows.count == 1, rows[0].kind == .item, !rows[0].isFolder { perform(.quickLook, rows) }
+        case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), rows)
+        case .copyItem: perform(.copyItem(isFolder: false), rows)
+        case .rename: perform(.rename, rows)
+        case .moveTo: perform(.moveTo, rows)
         }
     }
 
-    private func run() {
-        guard let row = selected else { return }
+    private func run(isConfirmed: Bool) {
+        if marks.count > 1 { return openAll(marks, isConfirmed: isConfirmed) }
+        if let row = marks.first ?? selected { run(row) }
+    }
+
+    private func run(_ row: LauncherRow) {
         switch row.kind {
-        case .thisFolder: showInFinder(row)
+        case .thisFolder: showInFinder([row])
         case .command(let command): run(command, row)
         case .newKind(let template, let name): write(name, template)
         case .create(let template): create(row, template)
@@ -474,13 +546,18 @@ final class LauncherModel {
         }
     }
 
-    func click(_ index: Int, command: Bool) {
-        // A click beside the action list only closes it.
+    func click(_ index: Int, flags: NSEvent.ModifierFlags = []) {
+        // A click beside the action list only closes it, and one beside a name being written leaves that as it was.
         if menu != nil { return menu = nil }
-        guard rows.indices.contains(index) else { return }
+        if renaming != nil { return cancelRenaming() }
+        guard isSettled, rows.indices.contains(index) else { return }
+        asksToOpen = false
+        if choosing == nil, flags.contains(.command) || flags.contains(.shift) { return markClicked(index, through: flags.contains(.shift)) }
         highlighted = index
         followHighlight()
-        if command, let row = item { showInFinder(row) } else { run() }
+        let row = rows[index]
+        // A click must not move files at once, except on the folder being looked into.
+        if choosing != nil { row.kind == .thisFolder ? choose() : enter(row) } else { run(row) }
     }
 
     // MARK: New files
@@ -533,7 +610,7 @@ final class LauncherModel {
     // MARK: Actions
 
     /// Every action first makes sure the item is still there.
-    private func act(on row: LauncherRow, _ work: @escaping @MainActor (LauncherModel) -> Void) {
+    func act(on row: LauncherRow, _ work: @escaping @MainActor (LauncherModel) -> Void) {
         let (path, asked) = (row.path, session)
         quickly({ exists(path) }) { [weak self] isThere in
             // On a slow drive the answer can come after the panel was closed.
@@ -545,15 +622,15 @@ final class LauncherModel {
         }
     }
 
-    private func record(_ row: LauncherRow, opened: Bool) {
+    func record(_ row: LauncherRow, opened: Bool) {
         usage.value.record(row.path, isFolder: row.isFolder, opened: opened, typed: nav.query)
         goneFromRecent.remove(row.path)
     }
 
     /// Closes the panel at once, unless it is kept open, and says what goes wrong in it.
-    private func leave(_ row: LauncherRow, _ work: @escaping @MainActor (Outside) async throws -> Void) {
-        act(on: row) { model in
-            model.record(row, opened: true)
+    func leave(_ rows: [LauncherRow], _ work: @escaping @MainActor (Outside) async throws -> Void) {
+        act(onAll: rows) { model in
+            for row in rows { model.record(row, opened: true) }
             if !model.isKept { model.close() }
             let (outside, closed) = (model.outside, model.session)
             Task {
@@ -568,17 +645,24 @@ final class LauncherModel {
     }
 
     private func openFile(_ row: LauncherRow, with app: URL?) {
-        leave(row) { try await $0.open(row.path, app) }
+        leave([row]) { try await $0.open(row.path, app) }
     }
 
     private func run(_ command: Command, _ row: LauncherRow) {
-        leave(row) { try await $0.run(command, row.path, row.isFolder) }
+        leave([row]) { try await $0.run(command, row.path, row.isFolder) }
+    }
+
+    private func run(_ command: Command, _ rows: [LauncherRow]) {
+        guard rows.count > 1, case .app(let id) = command.target else { return run(command, rows[0]) }
+        leave(rows) { try await $0.openAll(rows.map(\.path), id) }
     }
 
     /// Over Finder the same window is used; from anywhere else Finder opens one.
-    private func showInFinder(_ row: LauncherRow) {
+    private func showInFinder(_ rows: [LauncherRow]) {
+        guard let row = rows.first else { return }
+        if rows.count > 1 { return leave(rows) { $0.showAll(rows.map(\.path)) } }
         let context = finder
-        leave(row) { try await $0.showInFinder(row.path, row.isFolder, context) }
+        leave([row]) { try await $0.showInFinder(row.path, row.isFolder, context) }
     }
 
     func report(_ error: any Error) {
@@ -604,21 +688,28 @@ final class LauncherModel {
     /// What Command-C copies, or Option-Command-C, which is the other one.
     func form(isOther: Bool) -> CopyForm { copiesFromProject() != isOther ? .fromProject : .plain }
 
-    private func copy(_ form: CopyForm, _ row: LauncherRow) {
-        let home = home
+    func path(_ row: LauncherRow, _ form: CopyForm) -> String {
+        switch form {
+        case .plain: row.path
+        case .quoted: PathForms.shellQuoted(row.path)
+        case .fromProject: PathForms.copied(row.path, fromProject: true, home: home) { exists($0 + "/.git") }
+        }
+    }
+
+    private func copy(_ form: CopyForm, _ rows: [LauncherRow]) {
+        guard let row = rows.first else { return }
+        if rows.count > 1 { return copyPaths(form, rows) }
         act(on: row) { model in
-            let value = switch form {
-            case .plain: row.path
-            case .quoted: PathForms.shellQuoted(row.path)
-            case .fromProject: PathForms.copied(row.path, fromProject: true, home: home) { exists($0 + "/.git") }
-            }
+            let value = model.path(row, form)
             model.record(row, opened: true)
             model.outside.copy(.text(value))
             model.setNotice(Notice(text: "Copied \(PathForms.display(value, home: model.home))"))
         }
     }
 
-    private func copyItem(_ row: LauncherRow) {
+    private func copyItem(_ rows: [LauncherRow]) {
+        guard let row = rows.first else { return }
+        if rows.count > 1 { return copyItems(rows) }
         act(on: row) { model in
             model.record(row, opened: true)
             model.outside.copy(.item(row.path))
@@ -658,7 +749,7 @@ final class LauncherModel {
     // MARK: Quick Look
 
     /// The item shown large over the panel.
-    private(set) var large: String? {
+    var large: String? {
         didSet { if large != oldValue { showLarge(large) } }
     }
 
@@ -668,15 +759,15 @@ final class LauncherModel {
 
     // MARK: The preview
 
-    private func followHighlight() {
+    func followHighlight() {
         if large != nil { large = selected?.path }
-        if layout.isPreviewShown { preview.follow(selected) }
+        if layout.isPreviewShown { preview.follow(selected, among: marks) }
     }
 
     func togglePreview() {
         if preview.isFocused { stepOut() }
         layout.isPreviewShown.toggle()
-        if layout.isPreviewShown { preview.follow(selected) } else { preview.clear() }
+        if layout.isPreviewShown { preview.follow(selected, among: marks) } else { preview.clear() }
     }
 
     /// A folder is gone into; anything that can be read takes the keyboard.
@@ -692,22 +783,23 @@ final class LauncherModel {
 
     // MARK: The action list
 
-    private func openMenu(for row: LauncherRow) {
+    private func openMenu(for rows: [LauncherRow]) {
         large = nil
         setNotice(nil)
-        menu = ActionMenu(row: row, actions: ItemAction.available(
-            for: row, commands: commands(), isPinned: usage.value.isPinned(row.path),
-            canTrash: row.kind == .item && !ProtectedPlaces.mustStay(row.path, home: home)))
+        let canChange = rows.allSatisfy { !ProtectedPlaces.mustStay($0.path, home: home) }
+        menu = ActionMenu(rows: rows, actions: rows.count > 1
+            ? ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange)
+            : ItemAction.available(for: rows[0], commands: commands(), isPinned: usage.value.isPinned(rows[0].path), canChange: canChange))
     }
 
     private func closeMenu() {
-        if let menu, menu.isOpenWith { openMenu(for: menu.row) } else { menu = nil }
+        if let menu, menu.isOpenWith { openMenu(for: menu.rows) } else { menu = nil }
     }
 
     func highlightInMenu(_ index: Int) { menu?.highlight(index) }
 
     func choose(_ entry: ActionMenu.Entry) {
-        guard let row = menu?.row else { return }
+        guard let rows = menu?.rows, let row = rows.first else { return }
         switch entry.kind {
         case .app(let app):
             menu = nil
@@ -715,34 +807,38 @@ final class LauncherModel {
         case .action(.openWith):
             let url = URL(filePath: row.path)
             quickly({ (NSWorkspace.shared.urlsForApplications(toOpen: url), NSWorkspace.shared.urlForApplication(toOpen: url)) }) { [weak self] apps, standard in
-                guard let self, self.menu?.row == row else { return }
+                guard let self, self.menu?.rows == rows else { return }
                 if apps.isEmpty { return self.setNotice(Notice(text: "No app opens \(row.name).")) }
                 self.menu?.showApps(apps, standard: standard)
             }
         case .action(.trash):
             if menu?.isConfirming == true {
                 menu = nil
-                trash(row)
+                trash(rows)
             } else {
                 menu?.confirm()
             }
         case .action(let action):
             menu = nil
-            perform(action, row)
+            perform(action, rows)
         }
     }
 
-    private func perform(_ action: ItemAction, _ row: LauncherRow) {
+    private func perform(_ action: ItemAction, _ rows: [LauncherRow]) {
         menu = nil
+        guard let row = rows.first else { return }
         switch action {
         case .goIn: enter(row)
-        case .open: openFile(row, with: nil)
-        case .openInFinder, .showInFinder: showInFinder(row)
-        case .run(let command): run(command, row)
+        case .open: if rows.count > 1 { openAll(rows, isConfirmed: false) } else { openFile(row, with: nil) }
+        case .openInFinder, .showInFinder: showInFinder(rows)
+        case .run(let command): run(command, rows)
+        case .rename: startRenaming(rows)
+        case .moveTo: startChoosing(rows, isCopy: false)
+        case .copyTo: startChoosing(rows, isCopy: true)
         case .quickLook: toggleLarge(row)
         case .folderSize: countSize(row)
-        case .copyPath(let form): copy(form, row)
-        case .copyItem: copyItem(row)
+        case .copyPath(let form): copy(form, rows)
+        case .copyItem: copyItem(rows)
         case .pin(let on):
             usage.value.setPinned(on, .init(path: row.path, isFolder: row.isFolder))
             refresh(background: true)
@@ -750,26 +846,10 @@ final class LauncherModel {
         case .openWith, .trash: break
         }
     }
-
-    private func trash(_ row: LauncherRow) {
-        act(on: row) { model in
-            Task {
-                do {
-                    try await model.outside.trash(row.path)
-                } catch {
-                    return model.report(error)
-                }
-                model.usage.value.forget(row.path)
-                model.contents = nil
-                model.refresh(background: true)
-                model.setNotice(Notice(text: "Moved \(row.name) to the Trash."))
-            }
-        }
-    }
 }
 
 /// A yes or no that several threads share.
-private final class Flag: Sendable {
+final class Flag: Sendable {
     private let value = Mutex(false)
     func withLock<T: Sendable>(_ work: (inout sending Bool) -> sending T) -> T { value.withLock(work) }
 }

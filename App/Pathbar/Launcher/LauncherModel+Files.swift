@@ -1,0 +1,347 @@
+import AppKit
+import FileIndex
+import PathbarCore
+import Synchronization
+
+/// Marking, renaming, moving and copying. The rules about files themselves are in `FileWork`.
+extension LauncherModel {
+    struct Renaming: Equatable {
+        var row: LauncherRow
+        /// The disk was asked, and has not answered.
+        var isBusy = false
+    }
+
+    /// The list shows folders to put these items in.
+    struct Choosing {
+        var rows: [LauncherRow]
+        var isCopy: Bool
+        /// Where the person was, and on which row.
+        var back: Navigator
+        var highlight: String?
+
+        var title: String { "\(isCopy ? "Copy" : "Move") \(LauncherModel.name(rows)) to" }
+    }
+
+    /// A move or copy under way. It goes on when the panel closes.
+    struct Work: Equatable {
+        var title: String
+        /// 0 to 1, once it is known.
+        var share: Double?
+        /// Short ones end before there is anything to say.
+        var isShown = false
+
+        var words: String { title + (share.map { ", \(Int($0 * 100))%" } ?? "\u{2026}") }
+    }
+
+    enum Undo {
+        case rename(FileWork.Done)
+        case move([FileWork.Done])
+    }
+
+    nonisolated static func name(_ rows: [LauncherRow]) -> String { rows.count == 1 ? rows[0].name : "\(rows.count) items" }
+
+    // MARK: Marks
+
+    /// What an action is for: the marked items, or else the highlighted one.
+    var targets: [LauncherRow] { marks.isEmpty ? item.map { [$0] } ?? [] : marks }
+
+    func isMarked(_ row: LauncherRow) -> Bool { row.kind == .item && markedPaths.contains(row.path) }
+
+    private func toggleMark(_ row: LauncherRow) {
+        guard row.kind == .item else { return }
+        if let index = marks.firstIndex(where: { $0.path == row.path }) { marks.remove(at: index) } else { marks.append(row) }
+    }
+
+    /// Marks the highlighted item, or takes its mark away, and goes on to the next.
+    func mark(_ step: Int) {
+        setNotice(nil)
+        guard let row = selected else { return }
+        toggleMark(row)
+        let next = highlighted + step
+        if rows.indices.contains(next) { highlight(next) }
+        followHighlight()
+    }
+
+    func clearMarks() {
+        marks = []
+        setNotice(nil)
+        followHighlight()
+    }
+
+    /// A click with Command marks one, and with Shift everything up to there.
+    func markClicked(_ index: Int, through: Bool) {
+        setNotice(nil)
+        if through {
+            for row in rows[min(index, highlighted)...max(index, highlighted)] where row.kind == .item && !isMarked(row) { marks.append(row) }
+        } else {
+            toggleMark(rows[index])
+        }
+        highlight(index)
+        followHighlight()
+    }
+
+    /// What is dragged when a drag starts on this row.
+    func dragged(_ index: Int) -> [LauncherRow] {
+        guard rows.indices.contains(index), rows[index].exists, !rows[index].isCommand else { return [] }
+        return isMarked(rows[index]) ? marks : [rows[index]]
+    }
+
+    // MARK: Several at once
+
+    /// Does it only when all of them are still there.
+    func act(onAll rows: [LauncherRow], _ work: @escaping @MainActor (LauncherModel) -> Void) {
+        let (paths, asked) = (rows.map(\.path), session)
+        quickly({ Set(paths.filter { !exists($0) }) }) { [weak self] gone in
+            guard let self, asked == self.session else { return }
+            if gone.isEmpty { return work(self) }
+            self.marks.removeAll { gone.contains($0.path) }
+            self.contents = nil
+            self.refresh(background: true)
+            let missing = rows.filter { gone.contains($0.path) }
+            self.setNotice(Notice(text: missing.count == 1 ? "\(missing[0].name) is no longer there." : "\(missing.count) items are no longer there."))
+        }
+    }
+
+    /// Opening many by mistake is hard to take back, so it takes a second Return.
+    func openAll(_ rows: [LauncherRow], isConfirmed: Bool) {
+        if rows.count > 10, !isConfirmed {
+            asksToOpen = true
+            return setNotice(Notice(text: "Open \(rows.count) items? Press Return again.", lasts: true))
+        }
+        leave(rows) { for row in rows { try await $0.open(row.path, nil) } }
+    }
+
+    func copyPaths(_ form: CopyForm, _ rows: [LauncherRow]) {
+        act(onAll: rows) { model in
+            let text = rows.map { model.path($0, form) }.joined(separator: "\n")
+            for row in rows { model.record(row, opened: true) }
+            model.outside.copy(.text(text))
+            model.setNotice(Notice(text: "Copied \(rows.count) paths."))
+        }
+    }
+
+    func copyItems(_ rows: [LauncherRow]) {
+        act(onAll: rows) { model in
+            for row in rows { model.record(row, opened: true) }
+            model.outside.copy(.items(rows.map(\.path)))
+            model.setNotice(Notice(text: "Copied \(Self.name(rows)), ready to paste."))
+        }
+    }
+
+    func trash(_ rows: [LauncherRow]) {
+        // Whatever is inside another one goes with it.
+        let paths = FileWork.outermost(rows.map(\.path))
+        act(onAll: rows) { model in
+            let asked = model.session
+            Task {
+                var (gone, problem): (Set<String>, (any Error)?) = ([], nil)
+                for path in paths {
+                    do {
+                        try await model.outside.trash(path)
+                        model.usage.value.forget(path)
+                        gone.insert(path)
+                    } catch {
+                        problem = problem ?? error
+                    }
+                }
+                model.marks.removeAll { row in gone.contains { row.path == $0 || row.path.hasPrefix($0 + "/") } }
+                model.dropRows(gone)
+                guard asked == model.session else { return }
+                if let problem {
+                    if paths.count == 1 { return model.report(problem) }
+                    return model.setNotice(Notice(text: "Moved \(gone.count) of \(paths.count) to the Trash. \(problem.localizedDescription)", lasts: true))
+                }
+                model.setNotice(Notice(text: "Moved \(Self.name(rows)) to the Trash."))
+            }
+        }
+    }
+
+    /// These are no longer where the list shows them. The index hears of it a moment later.
+    private func dropRows(_ paths: Set<String>) {
+        guard !paths.isEmpty else { return }
+        change { $0.remove(paths) }
+        contents = nil
+        if nav.query.isEmpty { refresh(background: true) }
+    }
+
+    // MARK: Renaming
+
+    func startRenaming(_ rows: [LauncherRow]) {
+        guard rows.count == 1, let row = rows.first, row.path == selected?.path, row.kind == .item else {
+            return setNotice(Notice(text: rows.count > 1 ? "Rename works on one file at a time." : "Highlight the file to rename it."))
+        }
+        guard !ProtectedPlaces.mustStay(row.path, home: home) else { return setNotice(Notice(text: "macOS needs \(row.name) to keep its name.")) }
+        act(on: row) { model in
+            guard model.selected?.path == row.path else { return }
+            model.setNotice(nil)
+            (model.newName, model.renaming) = (row.name, Renaming(row: row))
+        }
+    }
+
+    func cancelRenaming() {
+        guard renaming != nil else { return }
+        renaming = nil
+        setNotice(nil)
+        focusField()
+        catchUp()
+    }
+
+    private func finishRenaming() {
+        guard let current = renaming, !current.isBusy else { return }
+        let (row, name) = (current.row, newName.trimmingCharacters(in: .newlines))
+        if name == row.name { return cancelRenaming() }
+        renaming?.isBusy = true
+        let (asked, rename) = (session, outside.rename)
+        quickly({ () -> Result<FileWork.Done, FileWork.Problem> in rename(row.path, name) }) { [weak self] result in
+            guard let self else { return }
+            if case .success(let done) = result { self.follow(done.from, to: done.to) }
+            guard asked == self.session else { return }
+            switch result {
+            case .success(let done):
+                self.renaming = nil
+                self.undoable = .rename(done)
+                self.focusField()
+                self.catchUp()
+                self.setNotice(Notice(text: "Renamed to \(name)."))
+            case .failure(let problem):
+                self.renaming?.isBusy = false
+                self.setNotice(Notice(text: problem.words(problem == .taken ? name : row.name), lasts: true))
+            }
+        }
+    }
+
+    /// Everything that knew an item by its old path.
+    private func follow(_ old: String, to new: String) {
+        usage.value.moved(from: old, to: new)
+        for index in marks.indices where marks[index].path == old { (marks[index].path, marks[index].name) = (new, (new as NSString).lastPathComponent) }
+        change { $0.rename(old, to: new) }
+        contents = nil
+    }
+
+    /// What changed while the list had to keep still.
+    private func catchUp() {
+        // The index still has the old name for a moment, and says when it no longer does.
+        if nav.query.isEmpty { refresh(background: true) }
+    }
+
+    /// False when the key belongs to the name being written.
+    func handleRenaming(_ key: LauncherKey) -> Bool {
+        switch key {
+        case .run: finishRenaming()
+        case .close: cancelRenaming()
+        case .erase, .text, .other, .selectAll, .undo, .stepIn: return false
+        default: break
+        }
+        return true
+    }
+
+    // MARK: Choosing a folder
+
+    func startChoosing(_ rows: [LauncherRow], isCopy: Bool) {
+        guard !rows.isEmpty, rows.allSatisfy({ $0.kind == .item }) else { return setNotice(Notice(text: "Highlight a file or folder first.")) }
+        if work != nil { return setNotice(Notice(text: "The last one is not finished yet.")) }
+        if !isCopy, let row = rows.first(where: { ProtectedPlaces.mustStay($0.path, home: home) }) {
+            return setNotice(Notice(text: "macOS needs \(row.name) where it is."))
+        }
+        choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id)
+        go(to: Navigator(home: home), highlight: nil)
+    }
+
+    /// Back to where the person was.
+    func stopChoosing() {
+        guard let was = choosing else { return }
+        choosing = nil
+        go(to: was.back, highlight: was.highlight)
+    }
+
+    private func go(to place: Navigator, highlight: String?) {
+        nav = place
+        (contents, left, isReopening, waiting) = (nil, highlight, false, [])
+        large = nil
+        setNotice(nil)
+        focusToken += 1
+        selection = nil
+        refresh()
+    }
+
+    /// Nil when the key does what it always does.
+    func handleChoosing(_ key: LauncherKey) -> Bool? {
+        switch key {
+        case .close: stopChoosing()
+        case .run: whenSettled { $0.choose() }
+        case .enter, .up, .erase, .move, .editPath, .selectAll, .text, .other, .preview, .stepIn, .stepOut, .scroll, .page, .keepOpen, .settings: return nil
+        default: break
+        }
+        return true
+    }
+
+    func choose() {
+        guard let choosing, let row = selected, row.isFolder, row.exists else { return }
+        stopChoosing()
+        marks = []
+        transfer(choosing.rows, into: row, isCopy: choosing.isCopy)
+    }
+
+    // MARK: Moving and copying
+
+    private func transfer(_ rows: [LauncherRow], into folder: LauncherRow, isCopy: Bool) {
+        let (paths, asked, transfer) = (rows.map(\.path), session, outside.transfer)
+        let stop = Flag()
+        stopWork = { stop.withLock { $0 = true } }
+        work = Work(title: "\(isCopy ? "Copying" : "Moving") \(Self.name(rows))")
+        let last = Mutex(-1)
+        let progress: @Sendable (Int64, Int64) -> Void = { [weak self] done, all in
+            let percent = all > 0 ? Int(Double(done) / Double(all) * 100) : 0
+            guard last.withLock({ before in defer { before = percent }; return before != percent }) else { return }
+            DispatchQueue.main.async { self?.work?.share = Double(percent) / 100 }
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            self?.work?.isShown = true
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = transfer(paths, folder.path, isCopy, progress, { stop.withLock { $0 } })
+            DispatchQueue.main.async { self?.finished(result, folder, isCopy: isCopy, session: asked) }
+        }
+    }
+
+    private func finished(_ result: FileWork.Result, _ folder: LauncherRow, isCopy: Bool, session asked: Int) {
+        (work, stopWork) = (nil, nil)
+        if !isCopy { for done in result.done { usage.value.moved(from: done.from, to: done.to) } }
+        if !result.done.isEmpty { usage.value.record(folder.path, isFolder: true, opened: false, typed: "") }
+        if !isCopy, asked == session, !result.done.isEmpty { undoable = .move(result.done) }
+        if isCopy { contents = nil } else { dropRows(Set(result.done.map(\.from))) }
+        if isCopy, nav.query.isEmpty { refresh(background: true) }
+        let title = folder.path == home ? "Home" : (folder.path as NSString).lastPathComponent
+        let notice = Notice(text: result.words(isCopy: isCopy, into: title), lasts: !result.refused.isEmpty)
+        // Said when the panel is next opened, if it is closed now.
+        if isOpen { setNotice(notice) } else { lateNotice = notice }
+        workEnded?()
+    }
+
+    // MARK: Undoing
+
+    /// False when there is nothing to undo, or the field has text of its own to undo.
+    func undo() -> Bool {
+        guard nav.text.isEmpty, let last = undoable, work == nil else { return false }
+        undoable = nil
+        let done = switch last {
+        case .rename(let one): [one]
+        case .move(let all): all
+        }
+        let (asked, undo) = (session, outside.undo)
+        quickly({ undo(done) }) { [weak self] result in
+            guard let self else { return }
+            for item in result.done { self.follow(item.from, to: item.to) }
+            guard asked == self.session else { return }
+            if case .move = last { self.dropRows(Set(result.done.map(\.from))) } else { self.catchUp() }
+            if let first = result.refused.first {
+                let what = result.done.isEmpty ? "Nothing was undone." : "Put back \(result.done.count) of \(done.count)."
+                return self.setNotice(Notice(text: "\(first.problem.words((first.path as NSString).lastPathComponent)) \(what)", lasts: true))
+            }
+            let name = (done[0].from as NSString).lastPathComponent
+            self.setNotice(Notice(text: done.count > 1 ? "Put back \(done.count) items." : { if case .rename = last { "Named \(name) again." } else { "Put back \(name)." } }()))
+        }
+        return true
+    }
+}

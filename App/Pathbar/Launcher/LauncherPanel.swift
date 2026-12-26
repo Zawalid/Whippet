@@ -2,7 +2,9 @@ import AppKit
 import PathbarCore
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, up, editPath, actions, settings, copyItem, keepOpen, newest
+    case close, run, finder, enter, up, editPath, actions, settings, copyItem, keepOpen, newest, rename, moveTo, undo
+    /// Marks the highlighted item and moves on.
+    case mark(Int)
     /// The pane beside the list, and the large preview over the panel.
     case preview, quickLook
     /// Into the preview, and back.
@@ -25,7 +27,7 @@ extension LauncherKey {
     /// Moving and typing may repeat while a key is held; what acts on an item may not.
     var isChoice: Bool {
         switch self {
-        case .move, .erase, .up, .other, .scroll, .page: false
+        case .move, .mark, .erase, .up, .other, .scroll, .page: false
         // A slash goes into the highlighted folder.
         case .text(let text): text == "/"
         default: true
@@ -52,7 +54,7 @@ final class LauncherPanel: NSPanel {
     /// The keyboard is in the preview.
     var isInPreview: (() -> Bool)?
     /// The person clicked in the preview, or back in the field.
-    var focusMoved: ((_ isInField: Bool) -> Void)?
+    var focusMoved: ((_ isInPreview: Bool) -> Void)?
     weak var field: FocusField?
     private var press: (mouse: NSPoint, origin: NSPoint, isBare: Bool)?
     private var isDragging = false
@@ -100,8 +102,17 @@ final class LauncherPanel: NSPanel {
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let isDone = super.makeFirstResponder(responder)
-        if isDone, let responder, responder !== self { focusMoved?(responder is FocusField || Self.field(of: responder) != nil) }
+        if isDone, let responder, responder !== self { focusMoved?(Self.isInPreview(responder)) }
         return isDone
+    }
+
+    private static func isInPreview(_ responder: NSResponder) -> Bool {
+        var view = responder as? NSView
+        while let current = view {
+            if current is any PreviewScroller { return true }
+            view = current.superview
+        }
+        return false
     }
 
     private static func field(of responder: NSResponder?) -> FocusField? { (responder as? NSTextView)?.delegate as AnyObject? as? FocusField }
@@ -242,6 +253,8 @@ final class LauncherPanel: NSPanel {
         case (126, []), (35, .control): return .move(-1)
         case (121, []): return .move(8)
         case (116, []): return .move(-8)
+        case (125, .shift) where isInPreview?() != true: return .mark(1)
+        case (126, .shift) where isInPreview?() != true: return .mark(-1)
         case (126, .command): return .up
         default: break
         }
@@ -258,6 +271,9 @@ final class LauncherPanel: NSPanel {
         case ("c", [.command, .option]): return .copyPath(isOther: true)
         case ("p", .command): return .keepOpen
         case ("d", .command): return .newest
+        case ("r", .command): return .rename
+        case ("m", .command): return .moveTo
+        case ("z", .command): return .undo
         case ("c", [.command, .shift]): return .copyItem
         default: break
         }

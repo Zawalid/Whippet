@@ -9,13 +9,13 @@ struct PreviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             shown.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let row = model.row { caption(row) }
+            if !model.title.isEmpty { caption }
         }
         .background(Theme.chip)
         .clipShape(shape)
         .overlay { if model.isFocused { shape.strokeBorder(Theme.accentText, lineWidth: 2) } }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(model.row.map { "Preview of \($0.name)" } ?? "Preview")
+        .accessibilityLabel(model.title.isEmpty ? "Preview" : "Preview of \(model.title)")
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
@@ -28,16 +28,23 @@ struct PreviewView: View {
         case .text(let text, let starts, let wraps): TextPreview(text: text, lineStarts: starts, wraps: wraps, model: model)
         case .picture(let image): PicturePreview(image: image)
         case .pdf(let document): PDFPreview(document: document, model: model).padding(.top, 8)
+            .overlay(alignment: .topTrailing) {
+                if let page = model.page {
+                    Text(page).font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.white)
+                        .padding(.horizontal, 9).frame(height: 20).background(.black.opacity(0.6), in: Capsule()).padding(12)
+                }
+            }
         case .folder(let items, let more): FolderPreview(folder: model.row?.path ?? "", items: items, more: more)
         case .quickLook(let url): QuickLookPreview(url: url)
         case .cloud(let size): CloudPreview(size: size, isDownloading: model.isDownloading) { model.download() }
+        case .several(let rows): StackPreview(rows: rows, facts: model.facts)
         }
     }
 
-    private func caption(_ row: LauncherRow) -> some View {
+    private var caption: some View {
         HStack(spacing: 10) {
-            Text(row.name).fontWeight(.semibold).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-            Text(model.facts).foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.tail).layoutPriority(1)
+            Text(model.title).fontWeight(.semibold).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+            if model.row != nil { Text(model.facts).foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.tail).layoutPriority(1) }
             Spacer(minLength: 0)
             if model.canStepIn { KeyCap(text: model.isFocused ? "←" : "→", small: true).help(model.isFocused ? "Back to the list" : "Scroll it and copy from it") }
         }
@@ -45,7 +52,21 @@ struct PreviewView: View {
         .padding(.horizontal, 14)
         .frame(height: 42)
         .overlay(alignment: .top) { Theme.divider.frame(height: 1) }
-        .help(row.name + (model.facts.isEmpty ? "" : "\n" + model.facts))
+        .help(model.title + (model.facts.isEmpty ? "" : "\n" + model.facts))
+    }
+}
+
+private struct StackPreview: View {
+    let rows: [LauncherRow]
+    let facts: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: -20) {
+                ForEach(rows.prefix(4)) { ItemIcon(path: $0.path, name: $0.name, isFolder: $0.isFolder, size: 72) }
+            }
+            Text(facts).font(.system(size: 13)).foregroundStyle(Theme.text2)
+        }
     }
 }
 

@@ -63,6 +63,19 @@ final class Check {
             },
             select: { path in print("  SELECT \(path)") },
             openAll: { paths, bundleID in print("  OPEN ALL \(paths.map { ($0 as NSString).lastPathComponent }) WITH \(bundleID)") },
+            showAll: { paths in print("  FINDER \(paths.map { ($0 as NSString).lastPathComponent })") },
+            rename: { [isOurs] path, name in
+                print("  RENAME \(path) TO \(name)")
+                guard isOurs(path) else { return .failure(.notAllowed) }
+                do throws(FileWork.Problem) { return .success(try FileWork.rename(path, to: name)) } catch { return .failure(error) }
+            },
+            transfer: { [isOurs, trashed] paths, folder, isCopy, progress, isStopped in
+                print("  \(isCopy ? "COPY TO" : "MOVE TO") \(folder) \(paths.map { ($0 as NSString).lastPathComponent })")
+                guard (paths + [folder + "/"]).allSatisfy(isOurs) else { return FileWork.Result() }
+                return isCopy ? FileWork.copy(paths, into: folder, progress: progress, isStopped: isStopped)
+                    : FileWork.move(paths, into: folder, trash: trashed, progress: progress, isStopped: isStopped)
+            },
+            undo: { [trashed] done in FileWork.undo(done, trash: trashed) },
             trash: { [isOurs] path in 
                 print("  TRASH \(path)")
                 if isOurs(path) { try FileManager.default.removeItem(atPath: path) }
@@ -151,13 +164,14 @@ final class Check {
         case "paste":
             NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
             (launcher.panel.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
-        case "click":
+        case "click", "cmd-click", "shift-click":
+            let flags: NSEvent.ModifierFlags = parts[0] == "cmd-click" ? .command : parts[0] == "shift-click" ? .shift : []
             // Points from the panel's top left, as in a picture of it.
             let point = value.split(separator: ",").compactMap { Double($0) }
             let place = NSPoint(x: point[0], y: launcher.panel.frame.height - point[1])
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 NSEvent.mouseEvent(
-                    with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    with: type, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: launcher.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
                 ).map(NSApp.sendEvent)
                 try? await Task.sleep(for: .milliseconds(30))
@@ -206,6 +220,9 @@ final class Check {
     /// Only what `scripts/check.sh` made is ever removed, never someone's own files.
     private let isOurs: @Sendable (String) -> Bool = { $0.hasPrefix("/private/tmp/pathbar-check-home.") }
 
+    /// Never the real Trash.
+    private let trashed: @Sendable (String) throws -> String = { _ in throw CocoaError(.featureUnsupported) }
+
     private func say(_ step: String, _ time: Double) { print(String(format: "%@  %.1f ms", step, time)) }
 
     private func preview(_ launcher: LauncherController) {
@@ -219,6 +236,7 @@ final class Check {
         case .folder(let items, let more): "folder \(items.prefix(5).map(\.name)) more \(max(more, 0))"
         case .quickLook: "quick look"
         case .cloud: "cloud"
+        case .several(let rows): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
         print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.facts)\"\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
@@ -228,6 +246,9 @@ final class Check {
         let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
         print("STATE \(isVisible ? NSApp.isHidden ? "hidden" : "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
         print("  rows \(model.rows.prefix(12).map(\.name))\(model.emptyNote.map { " note " + $0 } ?? "")\(model.notice.map { " notice " + $0.text } ?? "")")
+        if !model.marks.isEmpty { print("  marked \(model.marks.map(\.name))") }
+        if let renaming = model.renaming { print("  renaming \(renaming.row.name)") }
+        if let choosing = model.choosing { print("  choosing \(choosing.title)") }
         if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"") }
         if let editor = (NSApp.windows.first { $0 is LauncherPanel }?.firstResponder as? NSTextView) {
             print("  field \"\(editor.string)\" selection \(editor.selectedRange())")
@@ -262,7 +283,8 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "alt-cmd-c": ("c", 8, [.command, .option]),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-z": ("z", 6, .command),
+            "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
         ]

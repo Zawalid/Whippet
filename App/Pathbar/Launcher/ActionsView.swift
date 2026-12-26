@@ -14,7 +14,7 @@ struct ActionsView: View {
         VStack(spacing: 0) {
             // Always says which item this is about.
             HStack(spacing: 6) {
-                Text(menu.filter.isEmpty ? menu.isOpenWith ? "Open \(menu.row.name) with" : menu.row.name : menu.filter)
+                Text(menu.filter.isEmpty ? menu.isOpenWith ? "Open \(menu.name) with" : menu.name : menu.filter)
                     .foregroundStyle(menu.filter.isEmpty ? Theme.text3 : Theme.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -46,7 +46,7 @@ struct ActionsView: View {
         .glassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Actions for \(menu.row.name)")
+        .accessibilityLabel("Actions for \(menu.name)")
     }
 
     private func row(_ entry: ActionMenu.Entry, isSelected: Bool) -> some View {
@@ -80,7 +80,7 @@ struct ActionsView: View {
     }
 
     private func title(_ entry: ActionMenu.Entry) -> String {
-        isTrash(entry) && menu.isConfirming ? "Trash \u{201C}\(menu.row.name)\u{201D}?" : entry.title
+        isTrash(entry) && menu.isConfirming ? "Trash \(menu.rows.count > 1 ? menu.name : "\u{201C}\(menu.name)\u{201D}")?" : entry.title
     }
 
     private func keys(_ entry: ActionMenu.Entry) -> [String] {
@@ -92,6 +92,8 @@ struct ActionsView: View {
         case .copyPath(let form) where form == model.form(isOther: false): ["⌘", "C"]
         case .copyPath(let form) where form == model.form(isOther: true): ["⌥", "⌘", "C"]
         case .copyItem: ["⇧", "⌘", "C"]
+        case .rename: ["⌘", "R"]
+        case .moveTo: ["⌘", "M"]
         case .trash: menu.isConfirming ? ["↩"] : []
         default: []
         }
@@ -120,6 +122,9 @@ struct ActionsView: View {
         case .copyPath(.fromProject): "arrow.triangle.branch"
         case .copyItem: "square.on.square"
         case .pin(let on): on ? "pin" : "pin.slash"
+        case .rename: "pencil"
+        case .moveTo: "folder"
+        case .copyTo: "folder.badge.plus"
         case .trash: "trash"
         case .openInFinder, .showInFinder, .run: "circle"
         }

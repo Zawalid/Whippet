@@ -28,6 +28,8 @@ struct ListJob: Sendable {
     var isErased: Bool
     /// The folder shows what changed last first.
     var isNewest: Bool
+    /// The person is choosing where to put something.
+    var onlyFolders: Bool
 
     func run() -> Outcome {
         var outcome = Outcome(contents: known)
@@ -52,7 +54,8 @@ struct ListJob: Sendable {
         let query = nav.query
         if !query.isEmpty {
             search(query, &outcome)
-        } else if let contents = outcome.contents {
+        } else if var contents = outcome.contents {
+            if onlyFolders { contents = FolderContents(path: contents.path, items: contents.items.filter(\.isFolder)) }
             outcome.list = nav.typedPath.map { builder.typedPath(contents, name: $0.name) }
                 ?? builder.browse(contents, reveal: nav.reveal, searched: index.searches(contents.path) || !isReady, newest: isNewest ? .now : nil)
         }
@@ -64,16 +67,16 @@ struct ListJob: Sendable {
 
     private func search(_ query: String, _ outcome: inout Outcome) {
         let folder = outcome.contents?.path ?? nav.folder
-        let command = nav.allowsCommands ? commands.first { $0.word.caseInsensitiveCompare(query) == .orderedSame } : nil
+        let command = nav.allowsCommands && !onlyFolders ? commands.first { $0.word.caseInsensitiveCompare(query) == .orderedSame } : nil
         // `./today` is only a name, as `./warp` is.
-        let typed = nav.asksForFile ? TypedSearch(query) : nil
+        let typed = nav.asksForFile && !onlyFolders ? TypedSearch(query) : nil
         func find(_ words: String, _ filter: SearchFilter?) -> SearchResults {
             index.search(Query(words), in: folder, contents: outcome.contents, limit: ListBuilder.limit, usage: usage, filter: filter, newestFirst: isNewest)
         }
-        let results = find(typed?.words ?? query, typed?.filter)
+        let results = find(typed?.words ?? query, onlyFolders ? SearchFilter(isFolder: true) : typed?.filter)
         let plain = typed?.filter == nil ? nil : find(query, nil)
         // The Templates folder is only read once `new` was typed.
-        let asksForFile = nav.asksForFile && NewFile.request(query) != nil
+        let asksForFile = nav.asksForFile && !onlyFolders && NewFile.request(query) != nil
         outcome.list = builder.search(
             query, in: folder, contents: outcome.contents, results: results, command: command,
             searched: folder.map(index.searches) ?? true || !isReady,

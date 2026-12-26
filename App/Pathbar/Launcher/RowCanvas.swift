@@ -6,15 +6,21 @@ import SwiftUI
 struct RowCanvas: NSViewRepresentable {
     let row: LauncherRow
     let query: String
+    /// Nil while nothing is marked.
+    var mark: Bool?
+    /// A field lies over the name.
+    var isRenaming = false
 
     func makeNSView(context: Context) -> RowDrawing { RowDrawing() }
-    func updateNSView(_ view: RowDrawing, context: Context) { view.show(row, query) }
+    func updateNSView(_ view: RowDrawing, context: Context) { view.show(row, query, mark, isRenaming) }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: RowDrawing, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
 }
 
 final class RowDrawing: NSView {
     private var row: LauncherRow?
     private var query = ""
+    private var mark: Bool?
+    private var isRenaming = false
     private var loading: Task<Void, Never>?
 
     private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
@@ -30,8 +36,8 @@ final class RowDrawing: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    func show(_ new: LauncherRow, _ newQuery: String) {
-        guard new != row || newQuery != query else { return }
+    func show(_ new: LauncherRow, _ newQuery: String, _ newMark: Bool?, _ renaming: Bool) {
+        guard new != row || newQuery != query || newMark != mark || renaming != isRenaming else { return }
         if new.path != row?.path {
             loading?.cancel()
             if new.kind == .item || new.kind == .thisFolder, Icons.hasOwn(name: new.name, isFolder: new.isFolder), Icons.cached(new.path) == nil {
@@ -41,7 +47,7 @@ final class RowDrawing: NSView {
                 }
             }
         }
-        (row, query) = (new, newQuery)
+        (row, query, mark, isRenaming) = (new, newQuery, newMark, renaming)
         needsDisplay = true
     }
 
@@ -55,10 +61,15 @@ final class RowDrawing: NSView {
         var x: CGFloat = 10
         let end = bounds.maxX - 10
         let side = Theme.iconSize
+        if let mark {
+            draw(mark, at: x)
+            x += Self.markSize + 8
+        }
         image(row)?.draw(
             in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: 1,
             respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         x += side + 12
+        if isRenaming { return }
         if row.kind == .item, row.isFolder, let chevron = Self.chevron {
             let size = chevron.size
             chevron.draw(
@@ -77,6 +88,27 @@ final class RowDrawing: NSView {
         if !row.detail.isEmpty {
             put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: edge - x)
         }
+    }
+
+    static let markSize: CGFloat = 16
+
+    private func draw(_ isOn: Bool, at x: CGFloat) {
+        let circle = NSRect(x: x, y: (bounds.height - Self.markSize) / 2, width: Self.markSize, height: Self.markSize)
+        guard isOn else {
+            let ring = NSBezierPath(ovalIn: circle.insetBy(dx: 0.75, dy: 0.75))
+            ring.lineWidth = 1.5
+            Self.dim.withAlphaComponent(0.5).setStroke()
+            return ring.stroke()
+        }
+        Self.accent.setFill()
+        NSBezierPath(ovalIn: circle).fill()
+        let tick = NSBezierPath()
+        tick.move(to: NSPoint(x: circle.minX + 4.6, y: circle.midY + 0.3))
+        tick.line(to: NSPoint(x: circle.minX + 7, y: circle.midY + 2.7))
+        tick.line(to: NSPoint(x: circle.minX + 11.6, y: circle.midY - 2.6))
+        (tick.lineWidth, tick.lineCapStyle, tick.lineJoinStyle) = (1.8, .round, .round)
+        NSColor(Theme.accentInk).setStroke()
+        tick.stroke()
     }
 
     /// Returns the width used. Core Text lays the text out once, for both its width and its drawing.

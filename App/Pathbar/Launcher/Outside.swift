@@ -4,7 +4,7 @@ import PathbarCore
 /// Everything the launcher does to the world outside its panel.
 @MainActor
 struct Outside {
-    enum Copied { case text(String), item(String) }
+    enum Copied { case text(String), item(String), items([String]) }
 
     var open: (_ path: String, _ app: URL?) async throws -> Void = { path, app in try await Opener.open(path, with: app) }
     var run: (_ command: Command, _ path: String, _ isFolder: Bool) async throws -> Void = { command, path, isFolder in
@@ -23,6 +23,7 @@ struct Outside {
         NSPasteboard.general.clearContents()
         switch copied {
         case .text(let text): NSPasteboard.general.setString(text, forType: .string)
+        case .items(let paths): NSPasteboard.general.writeObjects(paths.map { URL(filePath: $0) as NSURL })
         case .item(let path): NSPasteboard.general.writeObjects([URL(filePath: path) as NSURL])
         }
     }
@@ -37,6 +38,29 @@ struct Outside {
     /// Selects an item in the Finder window that shows it.
     var select: (_ path: String) -> Void = { path in NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)]) }
     var openAll: (_ paths: [String], _ bundleID: String) async throws -> Void = { paths, bundleID in try await Opener.open(paths, bundleID: bundleID) }
+    /// Selects them in Finder, in as many windows as they need.
+    var showAll: (_ paths: [String]) -> Void = { paths in NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(filePath: $0) }) }
+
+    // Never on the main thread.
+    var rename: @Sendable (_ path: String, _ name: String) -> Result<FileWork.Done, FileWork.Problem> = { path, name in
+        do throws(FileWork.Problem) { return .success(try FileWork.rename(path, to: name)) } catch { return .failure(error) }
+    }
+    var transfer: @Sendable (
+        _ paths: [String], _ folder: String, _ isCopy: Bool, _ progress: @escaping @Sendable (Int64, Int64) -> Void, _ isStopped: @escaping @Sendable () -> Bool
+    ) -> FileWork.Result = { paths, folder, isCopy, progress, isStopped in
+        isCopy ? FileWork.copy(paths, into: folder, progress: progress, isStopped: isStopped)
+            : FileWork.move(paths, into: folder, trash: Self.trashed, progress: progress, isStopped: isStopped)
+    }
+    var undo: @Sendable (_ done: [FileWork.Done]) -> FileWork.Result = { FileWork.undo($0, trash: Self.trashed) }
+
+    /// Puts something in the Trash and says where it is now.
+    nonisolated static let trashed: @Sendable (String) throws -> String = { path in
+        var place: NSURL?
+        try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: &place)
+        guard let new = place?.path else { throw CocoaError(.fileNoSuchFile) }
+        return new
+    }
+
     var trash: (_ path: String) async throws -> Void = { path in
         try await Task.detached { try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil) }.value
     }

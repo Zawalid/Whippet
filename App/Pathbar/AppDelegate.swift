@@ -59,6 +59,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// A copy under way is stopped first, which takes a moment, so that nothing half done stays behind.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let model = launcher.model
+        guard model.work != nil, let stop = model.stopWork else { return .terminateNow }
+        model.workEnded = { NSApp.reply(toApplicationShouldTerminate: true) }
+        stop()
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         usage.save(now: true)
         search.stop()

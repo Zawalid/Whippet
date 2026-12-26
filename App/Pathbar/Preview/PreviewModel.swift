@@ -18,11 +18,17 @@ final class PreviewModel {
         case quickLook(URL)
         /// Only in the cloud, with its size.
         case cloud(Int64)
+        /// The marked items together.
+        case several([LauncherRow])
     }
 
     private(set) var row: LauncherRow?
     private(set) var content = Content.nothing
     private(set) var facts = ""
+    /// Names of the marked items; one alone is named by its row.
+    private(set) var title = ""
+    /// "1 of 6", in a document of several pages.
+    var page: String?
     /// The keyboard is in it.
     var isFocused = false
     private(set) var isDownloading = false
@@ -35,11 +41,14 @@ final class PreviewModel {
     @ObservationIgnored private var generation = 0
     /// What was asked for last, shown or still on its way.
     @ObservationIgnored private var wanted: LauncherRow?
+    @ObservationIgnored private var together: [LauncherRow] = []
 
     init(home: String) { self.home = home }
 
-    /// Follows the highlight, once it has rested.
-    func follow(_ new: LauncherRow?) {
+    /// Follows the highlight, once it has rested. On a marked item it shows all of them.
+    func follow(_ new: LauncherRow?, among marks: [LauncherRow] = []) {
+        if marks.count > 1, let new, marks.contains(where: { $0.path == new.path }) { return show(marks) }
+        together = []
         // The list is often made again with the same item highlighted.
         guard new?.id != wanted?.id || new?.path != wanted?.path else { return }
         wanted = new
@@ -51,9 +60,29 @@ final class PreviewModel {
         }
     }
 
+    private func show(_ marks: [LauncherRow]) {
+        guard marks != together else { return }
+        waiting?.cancel()
+        generation += 1
+        (waiting, wanted, together, isFocused, isDownloading, page) = (nil, nil, marks, false, false, nil)
+        (row, content, facts, title) = (nil, .several(marks), "", marks.map(\.name).joined(separator: ", "))
+        let (asked, files, isWhole) = (generation, marks.filter { !$0.isFolder }.map(\.path), marks.allSatisfy { !$0.isFolder })
+        let count = "\(marks.count) items"
+        facts = count
+        // The size of a folder would take counting, so with one among them it is not said.
+        guard isWhole else { return }
+        PreviewReader.queue.async { [weak self] in
+            let size = files.reduce(Int64(0)) { $0 + (ItemFacts.read($1)?.size ?? 0) }
+            DispatchQueue.main.async {
+                guard let self, asked == self.generation else { return }
+                self.facts = "\(count), \(size.formatted(.byteCount(style: .file, spellsOutZero: false)))"
+            }
+        }
+    }
+
     func clear() {
         waiting?.cancel()
-        (waiting, wanted) = (nil, nil)
+        (waiting, wanted, together, title, page) = (nil, nil, [], "", nil)
         generation += 1
         (row, content, facts, isFocused, isDownloading) = (nil, .nothing, "", false, false)
     }
@@ -65,7 +94,7 @@ final class PreviewModel {
         generation += 1
         isDownloading = false
         guard let new, new.exists, !new.isCommand else {
-            (row, content, facts, isFocused) = (nil, .nothing, "", false)
+            (row, content, facts, isFocused, title, page) = (nil, .nothing, "", false, "", nil)
             return
         }
         let asked = generation
@@ -74,7 +103,7 @@ final class PreviewModel {
         let late = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self, asked == self.generation else { return }
-            (self.row, self.content, self.facts, self.isFocused) = (new, .icon, "", false)
+            (self.row, self.content, self.facts, self.isFocused, self.title, self.page) = (new, .icon, "", false, new.name, nil)
         }
         PreviewReader.queue.async { [weak self] in
             let answer = reader.read()
@@ -82,7 +111,7 @@ final class PreviewModel {
                 late.cancel()
                 guard let self, asked == self.generation else { return }
                 if self.row?.path != new.path { self.isFocused = false }
-                (self.row, self.content, self.facts) = (new, answer.content, answer.facts)
+                (self.row, self.content, self.facts, self.title, self.page) = (new, answer.content, answer.facts, new.name, nil)
             }
         }
     }

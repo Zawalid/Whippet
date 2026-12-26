@@ -1,7 +1,7 @@
 import AppKit
 import PathbarCore
 
-/// The Command-K list for one row.
+/// The Command-K list for one row, or for all that are marked.
 struct ActionMenu {
     struct Entry: Identifiable {
         enum Kind {
@@ -13,8 +13,8 @@ struct ActionMenu {
         var title: String
         var id: String
 
-        init(_ action: ItemAction) {
-            (kind, title, id) = (.action(action), action.title, "\(action)")
+        init(_ action: ItemAction, count: Int) {
+            (kind, title, id) = (.action(action), action.title(count: count), "\(action)")
         }
 
         init(app: URL, isDefault: Bool) {
@@ -23,7 +23,7 @@ struct ActionMenu {
         }
     }
 
-    let row: LauncherRow
+    let rows: [LauncherRow]
     private(set) var entries: [Entry]
     private(set) var isOpenWith = false
     private(set) var filter = ""
@@ -31,9 +31,12 @@ struct ActionMenu {
     /// Move to Trash was chosen once; the same Return again does it.
     private(set) var isConfirming = false
 
-    init(row: LauncherRow, actions: [ItemAction]) {
-        (self.row, entries) = (row, actions.map(Entry.init))
+    init(rows: [LauncherRow], actions: [ItemAction]) {
+        (self.rows, entries) = (rows, actions.map { Entry($0, count: rows.count) })
     }
+
+    /// What it is about.
+    var name: String { LauncherModel.name(rows) }
 
     var shown: [Entry] { entries.filter { ItemAction.matches($0.title, filter) } }
     var selected: Entry? { shown.indices.contains(highlighted) ? shown[highlighted] : nil }

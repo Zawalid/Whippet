@@ -54,14 +54,18 @@ private struct HeaderView: View {
                 .frame(width: 19, height: 19)
                 .padding(.trailing, 13)
                 .accessibilityHidden(true)
+            if let choosing = model.choosing {
+                Text(choosing.title).foregroundStyle(Theme.accentText).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: 280, alignment: .leading).fixedSize(horizontal: true, vertical: false).padding(.trailing, 10)
+            }
             if !model.nav.isPath, let folder = model.nav.folder {
                 PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: { model.editPath() })
             }
             PathField(
-                text: model.nav.text, placeholder: model.nav.folder == nil && !model.nav.isPath ? "Search files and folders" : "",
+                text: model.nav.text, placeholder: model.nav.folder != nil || model.nav.isPath ? "" : model.choosing == nil ? "Search files and folders" : "a folder",
                 focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
                 .frame(minWidth: 60, maxWidth: .infinity)
-            WhereChip(folder: model.nav.listed, home: model.home)
+            WhereChip(folder: model.nav.listed, home: model.home, marked: model.marks.count)
                 .padding(.leading, 10)
             HeaderButton(symbol: "clock", title: "Newest first", keys: "⌘D", isOn: model.isNewestFirst) { model.toggleNewest() }
                 .disabled(model.orderedFolder == nil)
@@ -154,10 +158,13 @@ private struct HeaderButton: View {
 private struct WhereChip: View {
     let folder: String?
     let home: String
+    let marked: Int
 
     var body: some View {
         HStack(spacing: 7) {
-            if let folder {
+            if marked > 0 {
+                Text("\(marked) marked").foregroundStyle(Theme.accentText)
+            } else if let folder {
                 let name = folder == home ? "Home" : folder == "/" ? "Macintosh HD" : (folder as NSString).lastPathComponent
                 ItemIcon(path: folder, name: name, isFolder: true, size: 14)
                 Text(name).lineLimit(1).truncationMode(.middle)
@@ -166,7 +173,7 @@ private struct WhereChip: View {
             }
         }
         .font(.system(size: 12.5, weight: .medium))
-        .padding(.leading, folder == nil ? 10 : 8)
+        .padding(.leading, folder == nil || marked > 0 ? 10 : 8)
         .padding(.trailing, 10)
         .frame(height: 22)
         .frame(maxWidth: 140)
@@ -204,16 +211,21 @@ private struct ListView: View {
                     content(slot.line).layoutValue(key: Place.self, value: Place(y: slot.line.y, height: slot.line.height))
                 }
             }
-            // One set of handlers for the whole list: on every row they would slow down each key press.
-            .contentShape(Rectangle())
-            .onTapGesture { location in
-                if let index = model.row(at: location.y) { model.click(index, command: NSEvent.modifierFlags.contains(.command)) }
-            }
-            .onContinuousHover(perform: hover)
-            .onDrag {
-                // Where the pointer is now: the list may have moved under it since it last did.
-                guard let y = pointer.y, let index = model.row(at: y + pointer.offset), model.rows[index].exists else { return NSItemProvider() }
-                return NSItemProvider(object: URL(filePath: model.rows[index].path) as NSURL)
+            .overlay { ListMouse(model: model, moved: hover) }
+            .overlay(alignment: .top) {
+                if let renaming = model.renaming, let index = model.rows.firstIndex(where: { $0.id == renaming.row.id }), let line = model.line(of: index) {
+                    RenameField(model: model, row: renaming.row)
+                        .frame(height: 18)
+                        .padding(.horizontal, 7)
+                        .frame(height: 26)
+                        .background(Theme.highlight, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.accentText, lineWidth: 1.5) }
+                        .padding(.leading, 10 + Theme.iconSize + 4 + (model.marks.isEmpty ? 0 : RowDrawing.markSize + 8))
+                        .padding(.trailing, 10)
+                        .frame(height: line.height)
+                        .padding(.top, line.y)
+                        .disabled(renaming.isBusy)
+                }
             }
             .padding(.horizontal, 12)
         }
@@ -263,11 +275,12 @@ private struct ListView: View {
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .row(let row, let index):
-            RowCanvas(row: row, query: model.words)
+            RowCanvas(
+                row: row, query: model.words, mark: model.marks.isEmpty || row.kind != .item ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id)
                 .accessibilityElement()
-                .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(row.detail)")
+                .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(row.detail)\(model.isMarked(row) ? ", marked" : "")")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
-                .accessibilityAction { model.click(index, command: false) }
+                .accessibilityAction { model.click(index) }
         }
     }
 
@@ -291,13 +304,11 @@ private struct ListView: View {
     }
 
     /// The pointer only counts when it moved itself: a list that changes under it must not take the highlight.
-    private func hover(_ phase: HoverPhase) {
-        guard case .active(let point) = phase else { return pointer.y = nil }
-        pointer.y = point.y - pointer.offset
+    private func hover(_ y: CGFloat) {
         let location = NSEvent.mouseLocation
         guard location != pointer.location else { return }
         pointer.location = location
-        if let row = model.row(at: point.y) { model.highlight(row) }
+        if model.renaming == nil, let row = model.row(at: y) { model.highlight(row) }
     }
 
     /// Not observed: it changes with every movement and nothing drawn depends on it.
@@ -305,8 +316,6 @@ private struct ListView: View {
         var location = NSEvent.mouseLocation
         /// How far the list is scrolled.
         var offset: CGFloat = 0
-        /// Its height in the part of the list in view.
-        var y: CGFloat?
     }
 }
 
