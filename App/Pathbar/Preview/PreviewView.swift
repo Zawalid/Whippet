@@ -32,7 +32,7 @@ struct PreviewView: View {
         .scrollDisabled(model.isFocused)
         .scrollPosition($position)
         .mask { FooterFade(isOn: !model.isFocused) }
-        .onChange(of: model.title) { position.scrollTo(edge: .top) }
+        .onChange(of: model.row?.path ?? model.title) { position.scrollTo(edge: .top) }
         .onChange(of: model.isFocused) { position.scrollTo(edge: .top) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title.isEmpty ? "Preview" : "Preview of \(model.title)")

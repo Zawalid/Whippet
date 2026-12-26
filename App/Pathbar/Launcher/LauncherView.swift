@@ -309,7 +309,14 @@ private struct ListView: View {
 
     /// Moves as little as needed, and all the way up when the first rows are reached so their header shows.
     private func show(_ index: Int, fresh: Bool) {
-        guard let line = model.line(of: index) else { return }
+        guard let line = model.line(of: index) else {
+            // The folder itself is highlighted, which is not in the list.
+            if fresh, pointer.offset > 0.5 {
+                (pointer.offset, top) = (0, 0)
+                position.scrollTo(y: 0)
+            }
+            return
+        }
         let room = visible - Theme.footerInset - Self.top
         var target = fresh ? 0 : pointer.offset
         if index <= 1, line.y + line.height <= room {

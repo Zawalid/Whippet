@@ -44,7 +44,7 @@ public struct MarkdownBlock: Equatable, Sendable {
             let bare = inside.trimmingCharacters(in: .whitespaces)
             if bare.isEmpty {
                 isOpen = false
-            } else if let fence = ["```", "~~~"].first(where: bare.hasPrefix) {
+            } else if let fence = fence(bare) {
                 add(.code, upTo { $0.trimmingCharacters(in: .whitespaces).hasPrefix(fence) })
             } else if bare.hasPrefix("|") {
                 if case .code = blocks.last?.kind, isOpen { blocks[blocks.count - 1].text += "\n" + bare } else { add(.code, bare, isOpen: true) }
@@ -74,6 +74,14 @@ public struct MarkdownBlock: Equatable, Sendable {
             }
         }
         return blocks
+    }
+
+    /// What opens a block of code, which only as many or more of the same close. With another one further on it is code
+    /// inside a line.
+    private static func fence(_ line: String) -> String? {
+        guard let mark = line.first, mark == "`" || mark == "~" else { return nil }
+        let fence = line.prefix { $0 == mark }
+        return fence.count < 3 || mark == "`" && line.dropFirst(fence.count).contains(mark) ? nil : String(fence)
     }
 
     private static func heading(_ line: String) -> Int? {

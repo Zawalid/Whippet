@@ -197,7 +197,7 @@ public struct ListBuilder: Sendable {
             list.note = "Folders inside \(title(folder)) are not searched."
         }
         if list.sections.isEmpty {
-            let reason = kind?.only ?? (offer != nil && folder == nil ? "Go into a folder first to make a file there." : list.note ?? contents.flatMap(unsearched) ?? "Build folders such as node_modules are not searched.")
+            let reason = offer != nil && folder == nil ? "Go into a folder first to make a file there." : kind?.only ?? (list.note ?? contents.flatMap(unsearched) ?? "Build folders such as node_modules are not searched.")
             list.note = (query.isEmpty ? "Nothing found.\n" : "Nothing named \u{201C}\(query)\u{201D}.\n") + reason
         }
         return list

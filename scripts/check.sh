@@ -183,6 +183,9 @@ run() {
   check kinds-nothing "" "open;menu:kinds;key:down;key:down;key:down;key:down;key:down;key:return;wait:200;state" 'only Films' 'Only films are shown.'
   check kinds-typing-goes-on "" "open;menu:kinds;type:contr;state;key:return;wait:100" 'text "contr" highlight "Contract.pdf"' 'no:small menu' 'OPEN '
   check kinds-not-when-moving "" "open;menu:kinds;key:down;key:down;key:return;wait:200;key:cmd-m;wait:100;state" 'choosing Move dot.png to' 'no:only Pictures'
+  check kinds-back-from-move "" "open;menu:kinds;key:down;key:down;key:return;wait:200;put:Documents/a.png;key:down;key:cmd-m;wait:100;state;key:esc;wait:200;state" 'choosing' 'only Pictures' 'highlight "dot.png"'
+  check kinds-named "" "open;menu:kinds;key:down;key:down;key:return;type:new pages;wait:100;state" 'only Pictures' 'no:pages.pdf'
+  check move-no-folders "" "$contract;key:cmd-m;type:studies;key:tab;wait:100;state" 'No folders in here.'
   check order "" "open;paste:~/Downloads;key:return;menu:order;state;key:down;key:return;wait:100;sections" 'small menu ["*Newest first", "By name"] highlight 0' 'DATES []'
 
   # Staying open, and the other form of the path.

@@ -62,6 +62,7 @@ struct ListJob: Sendable {
                 ?? builder.browse(contents, reveal: nav.reveal, searched: index.searches(contents.path) || !isReady, newest: isNewest ? .now : nil)
             // Looking into a folder to put something there: Return puts it in this one.
             if onlyFolders, nav.reveal == nil, outcome.list.this != nil { outcome.list.initial = LauncherList.folderItself }
+            if onlyFolders, outcome.list.rows.isEmpty { outcome.list.note = "No folders in here." }
         }
         if let problem, outcome.list.rows.isEmpty { outcome.list.note = problem }
         return outcome
@@ -77,10 +78,8 @@ struct ListJob: Sendable {
         func find(_ words: String, _ filter: SearchFilter?) -> SearchResults {
             index.search(Query(words), in: folder, contents: outcome.contents, limit: ListBuilder.limit, usage: usage, filter: filter, newestFirst: isNewest)
         }
-        // A file to make is not looked for.
-        let kind = nav.asksForFile && NewFile.request(query) != nil ? nil : kind
         let results = find(typed?.words ?? query, onlyFolders ? SearchFilter(isFolder: true) : kind?.filter(with: typed?.filter) ?? typed?.filter)
-        let plain = typed?.filter == nil ? nil : find(query, nil)
+        let plain = typed?.filter == nil ? nil : find(query, kind?.filter(with: nil))
         // The Templates folder is only read once `new` was typed.
         let asksForFile = nav.asksForFile && !onlyFolders && NewFile.request(query) != nil
         outcome.list = builder.search(

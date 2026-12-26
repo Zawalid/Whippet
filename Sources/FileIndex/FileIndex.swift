@@ -76,10 +76,11 @@ public final class FileIndex: Sendable {
         var mask: UInt64
         var flags: ItemFlags
         var fileID: UInt64
+        var changed: UInt32
         var depth: Int
 
-        init(folder: String, name: String, flags: ItemFlags, fileID: UInt64, home: String) {
-            (self.folder, self.name, self.flags, self.fileID) = (folder, name, flags, fileID)
+        init(folder: String, name: String, flags: ItemFlags, fileID: UInt64, changed: UInt32, home: String) {
+            (self.folder, self.name, self.flags, self.fileID, self.changed) = (folder, name, flags, fileID, changed)
             folded = Letters.fold(name)
             mask = Letters.mask(folded)
             depth = folder.utf8.dropFirst(home.utf8.count).count { $0 == 0x2F } + 1
@@ -93,6 +94,8 @@ public final class FileIndex: Sendable {
         /// One bit for each entry that is gone.
         var dead: [UInt64] = []
         var deadCount = 0
+        /// Dates of entries that changed since.
+        var dates: [Int: UInt32] = [:]
         /// By folder, then by name.
         var added: [String: [String: Added]] = [:]
         var addedCount = 0
@@ -230,9 +233,13 @@ public final class FileIndex: Sendable {
         guard let query = queries.first else { return result }
         let raw = queries.map(\.raw)
         let length = query.bytes.count
-        // Dates are not in the index. They are asked for once the names have left few enough.
+        // The index has the dates to the second, a moment behind the disk. The disk is asked about the few that are left.
         let needsDates = filter.map { query.isEmpty || $0.filter.since != nil || $0.filter.before != nil } ?? false
-        let found = needsDates ? dateLimit : limit
+        let isByDate = query.isEmpty
+        // By date the newest are the best. More are kept than wanted, since some may be gone.
+        let found = !needsDates ? limit : isByDate ? limit * 4 : dateLimit
+        let dates = needsDates ? state.dates(in: snapshot) : nil
+        defer { dates?.free() }
         // Only with several words can a folder's name help.
         let several = query.raw.count > 1
         let names = Column<Int16>(snapshot.header.names)
@@ -296,7 +303,8 @@ public final class FileIndex: Sendable {
                 if flags.contains(.dot), !wantsDot, filter?.isWhole(snapshot.foldedName(id)) != true { continue }
                 if let filter, !filter.fits(isFolder: flags.contains(.folder)) { continue }
                 if hasDead, state.isDead(entry) { continue }
-                let score = Int(base) + Score.place(depth: Int(snapshot.folderDepth[parent]) + 1, isFolder: flags.contains(.folder))
+                if let dates, let filter, !filter.fits(changed: dates[entry]) { continue }
+                let score = isByDate ? Int(dates?[entry] ?? 0) : Int(base) + Score.place(depth: Int(snapshot.folderDepth[parent]) + 1, isFolder: flags.contains(.folder))
                 if parent == here { tops.0.insert(score, entry) } else if under.contains(entry) { tops.1.insert(score, entry) } else { tops.2.insert(score, entry) }
             }
             gathered.withLock { $0 += [tops.0, tops.1, tops.2] }
@@ -306,9 +314,9 @@ public final class FileIndex: Sendable {
             var top = Top(limit: found)
             for index in stride(from: group, to: all.count, by: 3) { all[index].items.forEach { top.insert($0.score, $0.entry) } }
             if needsDates, let filter {
-                result[group] = dated(top.best, filter.filter, isByDate: query.isEmpty, limit: limit) { snapshot.path($0) }.map { item in
+                result[group] = dated(top.best, filter.filter, isByDate: isByDate, limit: limit) { snapshot.path($0) }.map { item in
                     Hit(path: item.path, name: snapshot.name(item.entry), isFolder: snapshot.itemFlags(item.entry).contains(.folder),
-                        kind: kind(ofScore: item.score), score: item.score, date: item.date)
+                        kind: isByDate ? .inside : kind(ofScore: item.score), score: isByDate ? 0 : item.score, date: item.date)
                 }
                 continue
             }
@@ -324,11 +332,11 @@ public final class FileIndex: Sendable {
         for (folder, items) in state.added {
             let group = place.group(ofItemIn: folder)
             for item in items.values where wantsDot || !item.flags.contains(.dot) || filter?.isWhole(item.folded) == true {
-                if let filter, !filter.fits(item.folded) || !filter.fits(isFolder: item.flags.contains(.folder)) { continue }
+                if let filter, !filter.fits(item.folded) || !filter.fits(isFolder: item.flags.contains(.folder)) || needsDates && !filter.fits(changed: item.changed) { continue }
                 for query in queries where several || item.mask & query.raw.whole.mask == query.raw.whole.mask {
                     guard let kind = query.isEmpty ? .inside : match(query, item.name, item.folded, item.mask, folder: folder, home: snapshot.home),
                         !swapped || kind >= .wordStart else { continue }
-                    let score = Score.name(swapped ? .swapped : kind, extra: item.folded.count - length)
+                    let score = isByDate ? Int(item.changed) : Score.name(swapped ? .swapped : kind, extra: item.folded.count - length)
                         + Score.place(depth: item.depth, isFolder: item.flags.contains(.folder))
                     tops[group].insert(score, changed.count)
                     changed.append((item, swapped ? .swapped : kind))
@@ -339,9 +347,9 @@ public final class FileIndex: Sendable {
         for group in 0..<3 {
             if needsDates, let filter {
                 let changed = changed
-                result[group] += dated(tops[group].best, filter.filter, isByDate: query.isEmpty, limit: limit) { changed[$0].item.path }.map { found in
+                result[group] += dated(tops[group].best, filter.filter, isByDate: isByDate, limit: limit) { changed[$0].item.path }.map { found in
                     let (item, kind) = changed[found.entry]
-                    return Hit(path: found.path, name: item.name, isFolder: item.flags.contains(.folder), kind: kind, score: found.score, date: found.date)
+                    return Hit(path: found.path, name: item.name, isFolder: item.flags.contains(.folder), kind: kind, score: isByDate ? 0 : found.score, date: found.date)
                 }
                 continue
             }
@@ -448,7 +456,7 @@ func split(_ path: String) -> (folder: String, name: String) {
 }
 
 /// A zeroed column the scanning threads write to, each in its own range. Freed by hand, so no thread counts references.
-private struct Column<Element: BitwiseCopyable>: @unchecked Sendable {
+struct Column<Element: BitwiseCopyable>: @unchecked Sendable {
     let count: Int
     private let storage: UnsafeMutablePointer<Element>
 
@@ -458,6 +466,11 @@ private struct Column<Element: BitwiseCopyable>: @unchecked Sendable {
     }
 
     func free() { Darwin.free(storage) }
+
+    init(copying source: UnsafePointer<Element>, _ count: Int) {
+        self.init(count)
+        storage.update(from: source, count: count)
+    }
 
     @inline(__always)
     subscript(index: Int) -> Element {

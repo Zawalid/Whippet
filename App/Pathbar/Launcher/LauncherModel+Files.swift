@@ -18,6 +18,7 @@ extension LauncherModel {
         /// Where the person was, and on which row.
         var back: Navigator
         var highlight: String?
+        var kind: KindFilter?
 
         var title: String { "\(isCopy ? "Copy" : "Move") \(LauncherModel.name(rows)) to" }
     }
@@ -225,7 +226,7 @@ extension LauncherModel {
     /// What changed while the list had to keep still.
     private func catchUp() {
         // The index still has the old name for a moment, and says when it no longer does.
-        if nav.query.isEmpty || isHeldBack { refresh(background: true) }
+        if nav.query.isEmpty && kind == nil || isHeldBack { refresh(background: true) }
     }
 
     /// False when the key belongs to the name being written.
@@ -247,15 +248,15 @@ extension LauncherModel {
         if !isCopy, let row = rows.first(where: { ProtectedPlaces.mustStay($0.path, home: home) }) {
             return setNotice(Notice(text: "macOS needs \(row.name) where it is."))
         }
-        show(only: nil)
-        choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id)
+        choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id, kind: kind)
+        kind = nil
         go(to: Navigator(home: home), highlight: nil)
     }
 
     /// Back to where the person was.
     func stopChoosing() {
         guard let was = choosing else { return }
-        choosing = nil
+        (choosing, kind) = (nil, was.kind)
         go(to: was.back, highlight: was.highlight)
     }
 

@@ -159,6 +159,10 @@ import Testing
         #expect(read("```swift\n# not a title\n\n  - x\n```\nafter") == [.init(.code, "# not a title\n\n  - x"), .init(.text, "after")])
         // Never closed.
         #expect(read("```\na") == [.init(.code, "a")])
+        // Code inside a line, though it starts like a block.
+        #expect(read("```npm install```\n\nafter") == [.init(.text, "```npm install```"), .init(.text, "after")])
+        // A longer fence holds shorter ones.
+        #expect(read("````md\n```\na\n```\n````\nafter") == [.init(.code, "```\na\n```"), .init(.text, "after")])
         #expect(read("| a | b |\n|---|---|\n| 1 | 2 |") == [.init(.code, "| a | b |\n|---|---|\n| 1 | 2 |")])
         #expect(read("---\ntitle: x\n---\nafter") == [.init(.code, "title: x"), .init(.text, "after")])
     }

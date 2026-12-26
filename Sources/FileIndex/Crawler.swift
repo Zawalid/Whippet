@@ -20,6 +20,8 @@ struct Listing: Sendable {
         var child: UInt32
         /// The disk's own number for a folder, which stays with it when it is renamed.
         var fileID: UInt64 = 0
+        /// When it changed or came here, in seconds since 1970. Zero when the disk does not say.
+        var changed: UInt32 = 0
     }
 
     static let none = UInt32.max
@@ -63,7 +65,7 @@ final class FolderReader {
         var wanted = attrlist()
         wanted.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         wanted.commonattr = Self.bit(ATTR_CMN_RETURNED_ATTRS) | Self.bit(ATTR_CMN_NAME) | Self.bit(ATTR_CMN_ERROR) | Self.bit(ATTR_CMN_OBJTYPE)
-            | Self.bit(ATTR_CMN_FILEID)
+            | Self.bit(ATTR_CMN_MODTIME) | Self.bit(ATTR_CMN_FILEID) | Self.bit(ATTR_CMN_ADDEDTIME)
         wanted.dirattr = Self.bit(ATTR_DIR_MOUNTSTATUS)
         var listing = Listing()
         let noFiles = rules.omitsFile(in: path)
@@ -94,11 +96,19 @@ final class FolderReader {
             type = field.loadUnaligned(as: UInt32.self)
             field += 4
         }
+        func seconds(_ attribute: Int32) -> UInt32 {
+            guard returned.commonattr & Self.bit(attribute) != 0 else { return 0 }
+            defer { field += MemoryLayout<timespec>.size }
+            return UInt32(clamping: field.loadUnaligned(as: timespec.self).tv_sec)
+        }
+        // In the order the disk gives them.
+        let modified = seconds(ATTR_CMN_MODTIME)
         var fileID: UInt64 = 0
         if returned.commonattr & Self.bit(ATTR_CMN_FILEID) != 0 {
             fileID = field.loadUnaligned(as: UInt64.self)
             field += 8
         }
+        let changed = max(modified, seconds(ATTR_CMN_ADDEDTIME))
         var flags: ItemFlags = name[0] == UInt8(ascii: ".") ? .dot : []
         if type == VDIR.rawValue {
             let text = String(decoding: name, as: UTF8.self)
@@ -118,7 +128,7 @@ final class FolderReader {
             return
         }
         listing.items.append(.init(start: UInt32(listing.names.count), length: UInt16(name.count), flags: flags.rawValue, child: Listing.none,
-            fileID: flags.contains(.folder) ? fileID : 0))
+            fileID: flags.contains(.folder) ? fileID : 0, changed: changed))
         listing.names.append(contentsOf: name)
     }
 }

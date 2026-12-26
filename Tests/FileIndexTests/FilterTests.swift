@@ -46,6 +46,41 @@ import Testing
         #expect(found.elsewhere.allSatisfy { $0.date != nil })
     }
 
+    /// The best names are short ones near the top. A new file is found however long its name is.
+    @Test func withNothingTypedEveryDateCounts() {
+        let tree = Tree(["a/b/c/d/Screenshot of something with a long name.png"])
+        for number in 0..<20_050 { close(open(tree.root + "/\(number)", O_CREAT, 0o600)) }
+        let found = index(tree).search(Query(""), filter: SearchFilter(since: Self.now.addingTimeInterval(-3600)), newestFirst: true)
+        #expect(found.elsewhere.count == 50)
+        try! FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(600)], ofItemAtPath: tree.root + "/a/b/c/d/Screenshot of something with a long name.png")
+        #expect(names(index(tree).search(Query(""), filter: SearchFilter(since: Self.now.addingTimeInterval(-3600)))).first == "Screenshot of something with a long name.png")
+    }
+
+    /// The index holds the dates, so they have to follow the disk, also through saving and folding.
+    @Test func datesFollowTheDisk() throws {
+        let tree = Tree(["a/old.txt", "a/older.txt", "b/x.txt"])
+        for path in ["a/old.txt", "a/older.txt", "b/x.txt", "a", "b"] { age(tree, path, days: 9) }
+        let index = index(tree)
+        func today() -> [String] { names(index.search(Query(""), filter: SearchFilter(since: Self.now.addingTimeInterval(-3600)))).sorted() }
+        #expect(today() == [])
+        // Written in: only the file changes.
+        try Data("x".utf8).write(to: URL(filePath: tree.root + "/a/old.txt"))
+        index.refresh(folder: tree.root + "/a", rules: tree.rules, reader: FolderReader())
+        #expect(today() == ["old.txt"])
+        // Something new changes its folder too, which only that folder is reported for.
+        tree.add("b/new.txt")
+        index.refresh(folder: tree.root + "/b", rules: tree.rules, reader: FolderReader())
+        #expect(today() == ["b", "new.txt", "old.txt"])
+        let file = URL(filePath: tree.root).deletingLastPathComponent().appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try index.compacted(rules: tree.rules, eventID: 1)!.write(to: file)
+        index.replace(with: Snapshot.open(file, rules: tree.rules))
+        #expect(today() == ["b", "new.txt", "old.txt"])
+        // Gone, though the index has not heard of it yet.
+        tree.remove("b/new.txt")
+        #expect(today() == ["b", "old.txt"])
+    }
+
     @Test func onlyWhatChangedInTime() {
         let tree = Tree(["report new.txt", "x/report old.txt", "x/report middle.txt"])
         age(tree, "x/report old.txt", days: 20)

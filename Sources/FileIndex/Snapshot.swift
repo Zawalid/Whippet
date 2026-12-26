@@ -6,7 +6,7 @@ import Foundation
 public final class Snapshot: @unchecked Sendable {
     struct Header {
         static let currentMagic: UInt64 = 0x3158_4449_5241_4250
-        static let currentVersion: UInt64 = 2
+        static let currentVersion: UInt64 = 3
         static let size = 128
         var magic = currentMagic
         var version = currentVersion
@@ -22,7 +22,7 @@ public final class Snapshot: @unchecked Sendable {
 
         var fileSize: Int {
             let p = Self.padded
-            return Self.size + p(names * 8) + p(folders * 8) + 3 * p(entries * 4) + p(folders * 4) + 2 * p((names + 1) * 4)
+            return Self.size + p(names * 8) + p(folders * 8) + 4 * p(entries * 4) + p(folders * 4) + 2 * p((names + 1) * 4)
                 + p(entries) + p(folders) + p(folded) + p(original)
         }
 
@@ -46,6 +46,8 @@ public final class Snapshot: @unchecked Sendable {
     let parent: UnsafePointer<UInt32>
     /// Where what is under each entry stops.
     let end: UnsafePointer<UInt32>
+    /// When each one changed, in seconds since 1970. Zero when it is not known.
+    let changed: UnsafePointer<UInt32>
     /// The entry of each folder number, ascending.
     let folderEntry: UnsafePointer<UInt32>
     let foldedStart: UnsafePointer<UInt32>
@@ -71,6 +73,7 @@ public final class Snapshot: @unchecked Sendable {
         nameID = column(header.entries, UInt32.self)
         parent = column(header.entries, UInt32.self)
         end = column(header.entries, UInt32.self)
+        changed = column(header.entries, UInt32.self)
         folderEntry = column(header.folders, UInt32.self)
         foldedStart = column(header.names + 1, UInt32.self)
         originalStart = column(header.names + 1, UInt32.self)

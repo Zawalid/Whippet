@@ -84,6 +84,7 @@ func filters(_ index: FileIndex) {
     let cases: [(String, String, SearchFilter)] = [
         (".png", "", SearchFilter(endings: ["png"])), ("sun .png", "sun", SearchFilter(endings: ["png"])), (".js", "", SearchFilter(endings: ["js"])),
         ("e week", "e", SearchFilter(since: week)), ("report week", "report", SearchFilter(since: week)), ("folder e", "e", SearchFilter(isFolder: true)),
+        ("today, nothing typed", "", SearchFilter(since: Calendar.current.startOfDay(for: .now))), ("folder, nothing typed", "", SearchFilter(isFolder: true)),
         ("image a", "a", SearchFilter(isImage: true)),
     ]
     for (title, words, filter) in cases {

@@ -46,7 +46,7 @@ final class LauncherModel {
     /// One of the small menus of the top bar and the footer.
     var dropMenu: DropMenu?
     /// Chosen in the All types menu. Only for this showing.
-    private(set) var kind: KindFilter?
+    var kind: KindFilter?
     /// The folder shown, highlighted when `highlighted` is `LauncherList.folderItself`.
     private(set) var this: LauncherRow?
     /// Clicking elsewhere and opening files leave the panel open. Only for this showing.
@@ -497,7 +497,7 @@ final class LauncherModel {
         asksToOpen = false
         switch key {
         case .close:
-            if large != nil { large = nil } else if !marks.isEmpty { clearMarks() } else if kind != nil { show(only: nil) } else { close() }
+            if large != nil { large = nil } else if !marks.isEmpty { clearMarks() } else if kind != nil, canFilter { show(only: nil) } else { close() }
         case .run: whenSettled { $0.run(isConfirmed: isConfirmed) }
         case .finder: whenSettled { $0.showInFinder($0.targets) }
         case .mark(let step, let isHeld): whenSettled { $0.mark(step, isHeld: isHeld) }

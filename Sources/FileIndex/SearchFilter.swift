@@ -26,10 +26,14 @@ final class NameFilter: @unchecked Sendable {
     let filter: SearchFilter
     /// Each with its dot. Every list must have one that fits.
     private let lists: [[Query]]
+    /// The dates in seconds since 1970.
+    private let (from, to): (UInt32, UInt32)
     private let raw: UnsafeMutableBufferPointer<UnsafeMutableBufferPointer<Query.Term>>
 
     init(_ filter: SearchFilter) {
         self.filter = filter
+        func seconds(_ date: Date?, or other: UInt32) -> UInt32 { date.map { UInt32(clamping: Int64(min(max($0.timeIntervalSince1970, 0), 1e10))) } ?? other }
+        (from, to) = (seconds(filter.since, or: 0), seconds(filter.before, or: .max))
         lists = [filter.endings, filter.isImage ? SearchFilter.pictures : []].filter { !$0.isEmpty }.map { $0.map { Query("." + $0) } }
         raw = .allocate(capacity: lists.count)
         for (index, list) in lists.enumerated() {
@@ -63,6 +67,10 @@ final class NameFilter: @unchecked Sendable {
     /// An ending is of a file, unless folders are asked for.
     @inline(__always)
     func fits(isFolder: Bool) -> Bool { filter.isFolder ? isFolder : !(isFolder && !raw.isEmpty) }
+
+    /// To the second, so what is right at the edge stays for the disk to decide.
+    @inline(__always)
+    func fits(changed: UInt32) -> Bool { changed >= from && changed <= to }
 
     func isWhole(_ folded: [UInt8]) -> Bool { folded.withUnsafeBufferPointer { !$0.isEmpty && isWhole($0) } }
 
