@@ -14,7 +14,11 @@ public final class LinkServer: @unchecked Sendable {
     /// Nil when another program already answers under this name. `answer` runs on a queue of its own, one at a time.
     public init?(name: String, answer: @escaping @Sendable (Data) -> Data?) {
         box = Box(answer)
-        var context = CFMessagePortContext(version: 0, info: Unmanaged.passUnretained(box).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        // The port keeps the box for as long as it may still call it.
+        var context = CFMessagePortContext(
+            version: 0, info: Unmanaged.passUnretained(box).toOpaque(),
+            retain: { info in info.map { UnsafeRawPointer(Unmanaged<Box>.fromOpaque($0).retain().toOpaque()) } },
+            release: { info in info.map { Unmanaged<Box>.fromOpaque($0).release() } }, copyDescription: nil)
         let made = CFMessagePortCreateLocal(nil, name as CFString, { _, _, data, info in
             guard let data, let info else { return nil }
             let box = Unmanaged<Box>.fromOpaque(info).takeUnretainedValue()

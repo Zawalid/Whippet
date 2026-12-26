@@ -91,6 +91,7 @@ run() {
   check right-click-new "" "template:Letter.docx;finder-menu:Documents;finder-choose:New file/Text file;finder-choose:New file/Text file;finder-menu:Documents;finder-choose:New file/Text file;finder-menu:Documents;finder-choose:New file/Letter" 'FINDER MENU New file ["Text file", "Markdown file", "Letter"] Open in ["Warp"' 'Copy path ["Plain", "For the shell"]' 'SELECT ' 'Documents/untitled.txt' 'Documents/untitled 2.txt' 'no:untitled 3.txt' 'untitled.docx FROM Letter'
   check right-click-in-folder "" "finder-menu:Personal/Projects|Personal/Projects/Embers;finder-choose:New file/Markdown file;finder-menu:Personal/Projects|Personal/Projects/Embers;finder-choose:Open in/Warp" 'New file in Embers' 'Projects/Embers/untitled.md' 'RUN warp /'
   check right-click-several "" "finder-menu:Documents|Documents/Contract.pdf|Documents/Studies;finder-choose:Copy path/Plain" 'Contract.pdf' 'Documents/Studies")' 'no:"Warp"'
+  check right-click-not-a-folder "" "finder-menu:Documents/Contract.pdf" 'FINDER MENU nothing'
   check right-click-trash "" "finder-menu:.Trash" 'FINDER MENU nothing'
   check gone-after-right-click "" "finder-menu:Personal/Projects|Personal/Projects/Embers;vanish:Personal/Projects/Embers;finder-choose:New file/Text file;state" 'no longer there' 'no:SELECT'
   local two="open;type:contract;key:return;open;key:cmd-a;type:emb;key:cmd-return;wait:200"

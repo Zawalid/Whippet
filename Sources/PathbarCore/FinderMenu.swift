@@ -43,8 +43,12 @@ public struct FinderMenu: Sendable {
             let places = Set(items.map { isInside ? $0.path : PathForms.parent($0.path) ?? "/" })
             if places.count == 1, let place = places.first {
                 let name = isInside && !isBackground ? " in " + Self.short((place as NSString).lastPathComponent) : ""
-                add("New file" + name, "doc.badge.plus", NewFile.kinds(templates).map { kind in
-                    (kind.title, nil, .new(folder: place, template: kind.template, ending: kind.ending))
+                let kinds = NewFile.kinds(templates)
+                let titles = Dictionary(grouping: kinds, by: { $0.title.lowercased() })
+                add("New file" + name, "doc.badge.plus", kinds.map { kind in
+                    // Letter.md and Letter.docx.
+                    let title = titles[kind.title.lowercased()]!.count > 1 ? kind.template?.name ?? kind.title : kind.title
+                    return (title, nil, .new(folder: place, template: kind.template, ending: kind.ending))
                 })
             }
         }

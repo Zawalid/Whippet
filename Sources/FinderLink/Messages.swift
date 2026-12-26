@@ -18,6 +18,8 @@ public struct MenuEntry: Codable, Equatable, Sendable {
     public enum Icon: Codable, Equatable, Sendable {
         case symbol(String)
         case app(bundleID: String)
+        /// A small PNG, which takes the place of `app` before an answer is sent.
+        case picture(Data)
     }
 
     public var title: String

@@ -17,20 +17,28 @@ final class FinderMenuService {
         desk.perform.withLock { $0 = { [weak self] in self?.perform($0) } }
     }
 
-    /// The name is in the Info.plist of the app and of the extension.
+    /// The name is in the Info.plist of the app and of the extension. An earlier Pathbar may still be quitting.
     func start() {
         guard let name = Bundle.main.object(forInfoDictionaryKey: "PathbarPort") as? String else { return }
-        server = LinkServer(name: name) { [desk] in desk.answer($0) }
+        Task {
+            while server == nil {
+                server = LinkServer(name: name) { [desk] in desk.answer($0) }
+                if server == nil { try? await Task.sleep(for: .seconds(2)) }
+            }
+        }
     }
 
     func use(commands: [Command], parts: FinderMenu.Parts) {
         desk.state.withLock { ($0.commands, $0.parts) = (commands, parts) }
+        let desk = desk
+        Task.detached(priority: .utility) { desk.drawIcons(for: commands) }
     }
 
     private func perform(_ action: FinderMenu.Action) {
         let model = launcher.model, outside = model.outside
         func record(_ path: String, isFolder: Bool) {
             model.usage.value.record(path, isFolder: isFolder, opened: true, typed: "")
+            model.usage.save()
         }
         switch action {
         case .copy(let text): outside.copy(.text(text))
@@ -75,6 +83,8 @@ final class MenuDesk: Sendable {
     struct State: Sendable {
         var commands: [Command] = []
         var parts = FinderMenu.Parts.all
+        /// By the app's bundle id, drawn ahead so that no menu waits for one.
+        var icons: [String: Data] = [:]
         /// The last few menus. A choice is good for one of these, once.
         var offered: [(menu: String, actions: [FinderMenu.Action])] = []
     }
@@ -86,6 +96,15 @@ final class MenuDesk: Sendable {
 
     init(home: String, templatesFolder: String) {
         (self.home, self.templatesFolder) = (home, templatesFolder)
+    }
+
+    func drawIcons(for commands: [Command]) {
+        let apps = commands.map { command in if case .app(let bundleID) = command.target { bundleID } else { WarpLink.bundleID } }
+        for app in Set(apps) where state.withLock({ $0.icons[app] == nil }) {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app),
+                let icon = MenuImage.icon(NSWorkspace.shared.icon(forFile: url.path(percentEncoded: false))) else { continue }
+            state.withLock { $0.icons[app] = icon }
+        }
     }
 
     func answer(_ data: Data) -> Data? {
@@ -116,25 +135,42 @@ final class MenuDesk: Sendable {
         }
         guard done.wait(timeout: .now() + 0.2) == .success, let menu = result.value.withLock({ $0 }), !menu.entries.isEmpty else { return nil }
         let id = UUID().uuidString
-        state.withLock {
+        let icons = state.withLock {
             $0.offered.append((id, menu.actions))
             if $0.offered.count > 8 { $0.offered.removeFirst() }
+            return $0.icons
         }
-        return MenuAnswer(menu: id, entries: menu.entries)
+        func drawn(_ entry: MenuEntry) -> MenuEntry {
+            var entry = entry
+            if case .app(let bundleID) = entry.icon { entry.icon = icons[bundleID].map(MenuEntry.Icon.picture) }
+            entry.entries = entry.entries.map(drawn)
+            return entry
+        }
+        return MenuAnswer(menu: id, entries: menu.entries.map(drawn))
     }
 
     private func menu(for question: MenuQuestion) -> FinderMenu {
         let (commands, parts) = state.withLock { ($0.commands, $0.parts) }
         func plain(_ path: String) -> String { path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path }
+        func isDirectory(_ path: String) -> Bool {
+            var info = stat()
+            return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+        }
         let items = question.items.map { item in
             let path = plain(item)
-            var info = stat()
-            let isFolder = stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR && !IndexRules.isPackage((path as NSString).lastPathComponent)
-            return FinderMenu.Item(path: path, isFolder: isFolder)
+            return FinderMenu.Item(path: path, isFolder: isDirectory(path) && !IndexRules.isPackage((path as NSString).lastPathComponent))
+        }
+        // Many items are mostly in the same few folders.
+        var git: [String: Bool] = [:]
+        func hasGit(_ folder: String) -> Bool {
+            if let known = git[folder] { return known }
+            git[folder] = exists(folder + "/.git")
+            return git[folder]!
         }
         return FinderMenu(
-            folder: question.folder.map(plain), items: items, isBackground: question.isBackground, parts: parts, commands: commands,
-            templates: parts.contains(.newFile) ? NewFile.templates(in: templatesFolder) : [], home: home, hasGit: { exists($0 + "/.git") })
+            // A window can also show a saved search, which is a file.
+            folder: question.folder.map(plain).flatMap { isDirectory($0) ? $0 : nil }, items: items, isBackground: question.isBackground, parts: parts, commands: commands,
+            templates: parts.contains(.newFile) ? NewFile.templates(in: templatesFolder) : [], home: home, hasGit: hasGit)
     }
 }
 

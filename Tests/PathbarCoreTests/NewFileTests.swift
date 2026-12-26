@@ -167,6 +167,24 @@ private func list(_ query: String, _ files: [String] = [], in place: String? = f
         #expect(throws: NewFile.Failure.folderGone) { try NewFile.make(folder + "/no/b.rtfd", from: template) }
     }
 
+    /// Pathbar may read what other programs may not, so a link must not make it hand that over.
+    @Test func linksAreNoTemplates() throws {
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let files = FileManager.default
+        for name in ["T", "secret", "out"] { try files.createDirectory(atPath: folder + "/" + name, withIntermediateDirectories: true) }
+        try "secret".write(toFile: folder + "/secret/s.md", atomically: true, encoding: .utf8)
+        try "ours".write(toFile: folder + "/T/a.md", atomically: true, encoding: .utf8)
+        try files.createSymbolicLink(atPath: folder + "/T/l.md", withDestinationPath: folder + "/secret/s.md")
+        try files.createSymbolicLink(atPath: folder + "/L", withDestinationPath: folder + "/secret")
+        #expect(NewFile.templates(in: folder + "/T").map(\.title) == ["a"])
+        #expect(NewFile.templates(in: folder + "/L").isEmpty)
+        // Put there after it was offered.
+        for source in ["T/l.md", "L/s.md"] {
+            #expect(throws: NewFile.Failure.self) { try NewFile.make(folder + "/out/x.md", from: NewFile.Template(path: folder + "/" + source)) }
+            #expect(text("out/x.md") == nil)
+        }
+    }
+
     @Test func aLockedTemplateMakesAFileThatCanBeChanged() throws {
         let template = folder + "/T.md"
         defer {

@@ -15,7 +15,7 @@ public enum NewFile {
 
         public init(path: String) { self.path = path }
 
-        private var name: String { (path as NSString).lastPathComponent }
+        var name: String { (path as NSString).lastPathComponent }
         public var title: String { ending.isEmpty ? name : (name as NSString).deletingPathExtension }
         public var ending: String { NewFile.ending(of: name) }
     }
@@ -64,7 +64,16 @@ public enum NewFile {
     /// The visible files directly in the Templates folder, by name.
     public static func templates(in folder: String) -> [Template] {
         let contents = try? FolderContents.read(folder)
-        return (contents?.items ?? []).filter { !$0.isFolder && !$0.isHidden }.map { Template(path: folder + "/" + $0.name) }
+        return (contents?.items ?? []).filter { !$0.isFolder && !$0.isHidden }.map { Template(path: folder + "/" + $0.name) }.filter(isOwn)
+    }
+
+    /// Pathbar may read what other programs may not. A template that is a link, or a Templates folder that is one, could
+    /// make it copy such a file to where they can.
+    private static func isOwn(_ template: Template) -> Bool {
+        [template.path, PathForms.parent(template.path) ?? "/"].allSatisfy { path in
+            var info = stat()
+            return lstat(path, &info) == 0 && info.st_mode & S_IFMT != S_IFLNK
+        }
     }
 
     /// The sorts of file there are.
@@ -94,11 +103,13 @@ public enum NewFile {
     /// Fails when the name is taken. The disk decides that while it makes the file, so nothing is ever overwritten.
     public static func make(_ path: String, from template: Template?) throws(Failure) {
         if let template {
-            let source = URL(filePath: template.path).resolvingSymlinksInPath().path(percentEncoded: false)
+            let source = template.path
             var info = stat()
             // Copying a file onto itself would count as done.
             if lstat(path, &info) == 0 { throw .taken }
-            if stat(source, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
+            guard lstat(source, &info) == 0 else { throw failure(errno) }
+            guard isOwn(template) else { throw .other("a template cannot be a link") }
+            if info.st_mode & S_IFMT == S_IFDIR {
                 try copyFolder(source, path)
             } else {
                 // A quick copy that never replaces anything.

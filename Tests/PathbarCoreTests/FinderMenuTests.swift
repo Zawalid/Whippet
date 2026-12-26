@@ -91,6 +91,13 @@ extension FinderMenu {
         #expect(clicked([file("a")], parts: [.newFile, .openIn]).entries.map(\.title) == ["New file", "Open in"])
     }
 
+    @Test func templatesOfTheSameNameAreToldApart() {
+        let templates = ["Letter.md", "Letter.docx", "Text file.txt", "Note.md"].map { NewFile.Template(path: "/T/" + $0) }
+        let menu = FinderMenu(
+            folder: home, items: [], isBackground: true, parts: .newFile, commands: [], templates: templates, home: home, hasGit: { _ in false })
+        #expect(menu.entries[0].entries.map(\.title) == ["Text file", "Markdown file", "Letter.md", "Letter.docx", "Text file.txt", "Note"])
+    }
+
     @Test func aLongFolderNameIsShortened() {
         let title = clicked([folder(String(repeating: "a", count: 60) + "z")]).entries[0].title
         #expect(title.count < 50 && title.hasSuffix("z") && title.contains("\u{2026}"))

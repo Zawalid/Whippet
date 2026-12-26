@@ -78,6 +78,7 @@ final class MenuBarModel {
         if place.isFolder { return openPathbar(in: place.path) }
         close()
         launcher.model.usage.value.record(place.path, isFolder: false, opened: true, typed: "")
+        launcher.model.usage.save()
         attempt { try await $0.open(place.path, nil) }
     }
 

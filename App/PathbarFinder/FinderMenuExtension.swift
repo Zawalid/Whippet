@@ -12,8 +12,9 @@ final class FinderMenuExtension: FIFinderSync {
     private static let wait: TimeInterval = 0.3
     private static let port = Bundle.main.object(forInfoDictionaryKey: "PathbarPort") as? String ?? ""
 
-    /// Finder gives back only an entry's tag. Tags are never used twice, so an old menu cannot mean a new one's entry.
-    private let choices = Mutex<(next: Int, byTag: [Int: Choice])>((1, [:]))
+    /// Finder gives back only an entry's tag. They go up from a random start, so that an old menu's tag means nothing in a
+    /// new one, even when macOS has started this again in between.
+    private let choices = Mutex<(next: Int, byTag: [Int: Choice])>((.random(in: 1...1_000_000_000), [:]))
 
     override init() {
         super.init()
@@ -66,13 +67,9 @@ final class FinderMenuExtension: FIFinderSync {
 
     private func image(_ icon: MenuEntry.Icon?) -> NSImage? {
         switch icon {
-        case .symbol(let name): return NSImage(systemSymbolName: name, accessibilityDescription: nil)
-        case .app(let bundleID):
-            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-            let image = NSWorkspace.shared.icon(forFile: app.path(percentEncoded: false))
-            image.size = NSSize(width: 16, height: 16)
-            return image
-        case nil: return nil
+        case .symbol(let name): return MenuImage.symbol(name, isDark: UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark")
+        case .picture(let data): return NSImage(data: data)
+        case .app, nil: return nil
         }
     }
 

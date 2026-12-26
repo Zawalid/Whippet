@@ -9,6 +9,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private let menu: NSMenu
     private var monitors: [Any] = []
+    private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
 
     init(model: MenuBarModel, menu: NSMenu) {
         (self.model, self.menu) = (model, menu)
@@ -52,14 +53,35 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         host.view.window?.makeKey()
         // A panel of an app that is not in front is not told about clicks elsewhere.
         let outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated { self?.closeFromOutside() }
         }
+        // Command-Tab, another Space, or Pathbar's own settings.
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification)
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.activeSpaceDidChangeNotification)
+        observe(.default, NSWindow.didBecomeKeyNotification)
         let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53 else { return event }
             MainActor.assumeIsolated { self?.close() }
             return nil
         }
         monitors = [outside, escape].compactMap { $0 }
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+            let window = (note.object as? NSWindow).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                if let window, let own = self?.window, window == ObjectIdentifier(own) { return }
+                self?.closeFromOutside()
+            }
+        }
+        observers.append((center, token))
+    }
+
+    /// A click on the icon itself is for `clicked`, which would open the panel again if it were closed already.
+    private func closeFromOutside() {
+        if item.button?.window?.frame.contains(NSEvent.mouseLocation) == true, NSEvent.pressedMouseButtons != 0 { return }
+        close()
     }
 
     func close() {
@@ -71,6 +93,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        observers.forEach { $0.center.removeObserver($0.token) }
+        observers = []
         popover.contentViewController = nil
     }
 
