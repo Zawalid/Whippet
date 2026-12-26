@@ -67,6 +67,14 @@ public final class IndexKeeper: @unchecked Sendable {
         }
     }
 
+    /// Something in these folders was just changed by the app itself. macOS says so too, but up to a second later.
+    public func look(in folders: Set<String>) {
+        queue.async { [self] in
+            guard !crawl.withLock({ $0.stopped }) else { return }
+            update(Dictionary(uniqueKeysWithValues: folders.map { ($0, false) }))
+        }
+    }
+
     /// Removes the index from memory and disk.
     public func erase() {
         stop()
@@ -165,10 +173,17 @@ public final class IndexKeeper: @unchecked Sendable {
             read()
             return
         }
-        let before = index.count
-        for (folder, deep) in folders { index.refresh(folder: folder, deep: deep, rules: rules, reader: reader) }
         lastEvent = max(lastEvent, last)
+        update(folders)
+    }
+
+    /// Each folder, and whether everything under it is looked at too.
+    private func update(_ folders: [String: Bool]) {
+        let before = (index.count, index.changeCount)
+        for (folder, deep) in folders { index.refresh(folder: folder, deep: deep, rules: rules, reader: reader) }
+        // One that moved or was renamed leaves the count as it was.
+        let isChanged = (index.count, index.changeCount) != before
         if index.changeCount > Self.foldAfter { fold() }
-        if index.count != before { report(.ready(index.count)) }
+        if isChanged { report(.ready(index.count)) }
     }
 }

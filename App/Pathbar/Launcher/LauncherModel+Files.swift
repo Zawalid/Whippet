@@ -164,9 +164,11 @@ extension LauncherModel {
     /// These are no longer where the list shows them. The index hears of it a moment later.
     private func dropRows(_ paths: Set<String>) {
         guard !paths.isEmpty else { return }
+        search.changed(Array(paths))
+        staysAsIs = false
         change { $0.remove(paths) }
         contents = nil
-        if nav.query.isEmpty { refresh(background: true) }
+        if nav.query.isEmpty { refresh(background: true) } else if self.rows.isEmpty { showNothingLeft() }
     }
 
     // MARK: Renaming
@@ -206,6 +208,7 @@ extension LauncherModel {
                 self.renaming = nil
                 self.undoable = .rename(done)
                 self.focusField()
+                self.staysAsIs = !self.nav.query.isEmpty
                 self.catchUp()
                 self.setNotice(Notice(text: "Renamed to \(name)."))
             case .failure(let problem):
@@ -218,6 +221,7 @@ extension LauncherModel {
     /// Everything that knew an item by its old path.
     private func follow(_ old: String, to new: String) {
         usage.value.moved(from: old, to: new)
+        search.changed([old, new])
         for index in marks.indices where marks[index].path == old { (marks[index].path, marks[index].name) = (new, (new as NSString).lastPathComponent) }
         change { $0.rename(old, to: new) }
         contents = nil
@@ -225,7 +229,6 @@ extension LauncherModel {
 
     /// What changed while the list had to keep still.
     private func catchUp() {
-        // The index still has the old name for a moment, and says when it no longer does.
         if nav.query.isEmpty && kind == nil || isHeldBack { refresh(background: true) }
     }
 
@@ -234,7 +237,7 @@ extension LauncherModel {
         switch key {
         case .run: finishRenaming()
         case .close: cancelRenaming()
-        case .erase, .text, .other, .selectAll, .undo, .stepIn: return false
+        case .erase, .text, .other, .selectAll, .undo, .stepIn, .paste: return false
         default: break
         }
         return true
@@ -274,8 +277,8 @@ extension LauncherModel {
     func handleChoosing(_ key: LauncherKey) -> Bool? {
         switch key {
         case .close: stopChoosing()
-        case .run: whenSettled { $0.choose() }
-        case .enter, .up, .erase, .move, .editPath, .selectAll, .text, .other, .preview, .stepIn, .stepOut, .scroll, .page, .keepOpen, .settings: return nil
+        case .run: whenSettled { if $0.choice != nil { $0.choose(at: $0.choiceIndex) } else { $0.choose() } }
+        case .paste, .enter, .up, .erase, .move, .editPath, .selectAll, .text, .other, .preview, .stepIn, .stepOut, .scroll, .page, .keepOpen, .settings: return nil
         default: break
         }
         return true
@@ -290,7 +293,7 @@ extension LauncherModel {
 
     // MARK: Moving and copying
 
-    private func transfer(_ rows: [LauncherRow], into folder: LauncherRow, isCopy: Bool) {
+    func transfer(_ rows: [LauncherRow], into folder: LauncherRow, isCopy: Bool) {
         let (paths, asked, transfer) = (rows.map(\.path), session, outside.transfer)
         let stop = Flag()
         stopWork = { stop.withLock { $0 = true } }
@@ -315,6 +318,7 @@ extension LauncherModel {
         (work, stopWork) = (nil, nil)
         if !isCopy { for done in result.done { usage.value.moved(from: done.from, to: done.to) } }
         if !result.done.isEmpty { usage.value.record(folder.path, isFolder: true, opened: false, typed: "") }
+        search.changed(result.done.flatMap { [$0.from, $0.to] })
         if !isCopy, asked == session, !result.done.isEmpty { undoable = .move(result.done) }
         if isCopy { contents = nil } else { dropRows(Set(result.done.map(\.from))) }
         if isCopy, nav.query.isEmpty { refresh(background: true) }

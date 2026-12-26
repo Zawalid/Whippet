@@ -32,13 +32,13 @@ public enum KindFilter: String, CaseIterable, Sendable {
 
     public var isDate: Bool { self == .today || self == .week }
 
-    /// Said when nothing is found.
-    var only: String {
-        switch self {
-        case .folders, .pictures, .documents, .films: "Only \(rawValue) are shown."
-        case .code: "Only code is shown."
-        case .today: "Only what changed today is shown."
-        case .week: "Only what changed this week is shown."
+    /// Said when nothing is found. `name` is what was looked for.
+    func none(named name: String?) -> String {
+        let named = name.map { " named \($0)" } ?? ""
+        return switch self {
+        case .folders, .pictures, .documents, .code, .films: "No \(rawValue)\(name == nil ? " found" : named)"
+        case .today: "Nothing\(named) changed today"
+        case .week: "Nothing\(named) changed this week"
         }
     }
 

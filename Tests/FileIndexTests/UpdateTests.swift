@@ -175,7 +175,8 @@ private struct Live {
     @Test func followsTheDiskAndCatchesUpAfterARestart() {
         let tree = Tree(["a/one.txt"]), store = Tree()
         let file = URL(filePath: store.root + "/names.bin")
-        let keeper = IndexKeeper(rules: tree.rules, file: file)
+        let reports = Mutex(0)
+        let keeper = IndexKeeper(rules: tree.rules, file: file) { _ in reports.withLock { $0 += 1 } }
         keeper.start()
         #expect(waitUntil { !keeper.index.search(Query("one")).isEmpty } != nil)
 
@@ -184,6 +185,12 @@ private struct Live {
         #expect(took != nil && took! < 2)
         tree.move("a", "renamed")
         #expect(waitUntil { keeper.index.search(Query("live")).elsewhere.first?.path == tree.root + "/renamed/live.txt" } != nil)
+        // What the app did itself is known at once, and said even though the number of names is the same.
+        tree.move("renamed/live.txt", "renamed/other.txt")
+        keeper.look(in: [tree.root + "/renamed"])
+        let looked = waitUntil { !keeper.index.search(Query("other")).isEmpty && keeper.index.search(Query("live")).isEmpty }
+        #expect(looked != nil)
+        #expect(reports.withLock { $0 } > 1)
         keeper.stop()
 
         tree.add("renamed/while-closed.txt")

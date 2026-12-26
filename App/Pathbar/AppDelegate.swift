@@ -53,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         preferences.shortcutsChanged = { [weak self] in self?.updateHotKeys() }
         updateHotKeys()
         finderMenu.start()
+        // The first reading takes a tenth of a second, which the first opening must not wait for.
+        DispatchQueue.main.async { _ = Keyboards.enabled() }
         if !preferences.askedFullDiskAccess, !FullDiskAccess.isGranted {
             preferences.askedFullDiskAccess = true
             showWelcome()

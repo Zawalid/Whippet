@@ -171,7 +171,7 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
         #expect(list.rows[list.initial].name == ".git")
         #expect(builder.browse(folder, reveal: home + "/P/gone", searched: true).initial == 0)
         let empty = builder.browse(contents(home + "/P", []), reveal: nil, searched: true)
-        #expect(empty.initial == LauncherList.folderItself && empty.rows.isEmpty && empty.this != nil && empty.note == "This folder is empty.")
+        #expect(empty.initial == LauncherList.folderItself && empty.rows.isEmpty && empty.this != nil && empty.empty?.title == "P is empty")
     }
 
     @Test func namesWhatIsNotSearched() {
@@ -188,7 +188,7 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
         #expect(builder.typedPath(folder, name: "").rows.map(\.name) == ["Home", "Projects", "Projects old", "Public"])
         #expect(builder.typedPath(folder, name: "").initial == 0)
         #expect(builder.typedPath(folder, name: ".").rows.map(\.name) == [".zshrc"])
-        #expect(builder.typedPath(folder, name: "zzz").note != nil)
+        #expect(builder.typedPath(folder, name: "zzz").empty?.choices.map(\.action) == [.goTo(home)])
         // The exact name first, whatever the order.
         let files = contents(home, ["a b"], ["a"])
         #expect(builder.typedPath(files, name: "a").rows[0].name == "a")
@@ -209,19 +209,13 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
     @Test func aKindAlone() {
         let folder = contents(home + "/P", [], ["a.png"])
         let found = SearchResults(here: [Hit(path: home + "/P/a.png", name: "a.png", isFolder: false, kind: .prefix)])
-        #expect(builder.search("", in: home + "/P", contents: folder, results: found, command: nil, searched: true, kind: .pictures).rows.map(\.name) == ["a.png"])
-        let none = builder.search("", in: home + "/P", contents: folder, results: SearchResults(), command: nil, searched: true, kind: .films)
-        #expect(none.note == "Nothing found.\nOnly films are shown.")
-        let named = builder.search("zz", in: nil, contents: nil, results: SearchResults(), command: nil, searched: true, kind: .today)
-        #expect(named.note == "Nothing named \u{201C}zz\u{201D}.\nOnly what changed today is shown.")
+        #expect(builder.search("", in: home + "/P", contents: folder, results: found, command: nil, searched: true).rows.map(\.name) == ["a.png"])
     }
 
-    @Test func saysWhyNothingWasFound() {
-        let folder = contents(home + "/P", ["build"])
-        let list = builder.search("zz", in: home + "/P", contents: folder, results: SearchResults(), command: nil, searched: true)
-        #expect(list.note == "Nothing named \u{201C}zz\u{201D}.\nbuild is not searched.")
-        let outside = builder.search("zz", in: "/Applications", contents: contents("/Applications", []), results: SearchResults(), command: nil, searched: false)
-        #expect(outside.note?.contains("Folders inside Applications are not searched.") == true)
+    @Test func saysWhatIsNotSearchedBelowWhatWasFound() {
+        let found = SearchResults(here: [Hit(path: "/Applications/a", name: "a", isFolder: true, kind: .prefix)])
+        let list = builder.search("a", in: "/Applications", contents: contents("/Applications", ["a"]), results: found, command: nil, searched: false)
+        #expect(list.note == "Folders inside Applications are not searched.")
     }
 }
 

@@ -51,7 +51,11 @@ struct FooterView: View {
                 Hint(title: "Copy text", keys: ["⌘", "C"]) { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) },
             ]
         }
+        if let choice = model.choice {
+            return [hint(choice.short, ["↩"], .run)] + (model.choosing != nil ? [hint("Cancel", ["esc"], .close)] : model.item != nil ? [actions] : [])
+        }
         if let choosing = model.choosing {
+            guard model.selected != nil else { return [hint("Cancel", ["esc"], .close)] }
             let here = hint(choosing.isCopy ? "Copy here" : "Move here", ["↩"], .run)
             return model.isOnFolder ? [here, hint("Cancel", ["esc"], .close)] : [here, hint("Look inside", ["⇥"], .enter)]
         }
@@ -75,7 +79,8 @@ private struct WherePill: View {
     @State private var isHovered = false
 
     var body: some View {
-        let isLit = model.isOnFolder && model.marks.isEmpty
+        // An empty folder has choices of its own, which are not for the folder itself.
+        let isLit = model.isOnFolder && model.marks.isEmpty && (model.empty == nil || model.choosing != nil)
         Button { model.toggle(.panel) } label: {
             HStack(spacing: 9) {
                 if !model.marks.isEmpty {

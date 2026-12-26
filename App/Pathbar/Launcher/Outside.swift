@@ -27,6 +27,15 @@ struct Outside {
         case .item(let path): NSPasteboard.general.writeObjects([URL(filePath: path) as NSURL])
         }
     }
+    /// How many files were copied, in Finder or here. Only asks what kind of thing was copied, not what it is.
+    var copiedFiles: () -> Int = { NSPasteboard.general.pasteboardItems?.count { $0.types.contains(.fileURL) } ?? 0 }
+    var copiedPaths: () -> [String] = {
+        let found = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        return (found ?? []).compactMap { ($0 as? NSURL)?.filePathURL?.path(percentEncoded: false) }.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+    }
+    /// Opens a Finder window with everything macOS finds for this.
+    var searchInFinder: (_ words: String) -> Void = { words in NSWorkspace.shared.showSearchResults(forQueryString: words) }
+    var openAccessSettings: () -> Void = { FullDiskAccess.openSettings() }
     /// Never on the main thread.
     var make: @Sendable (_ path: String, _ template: NewFile.Template?) throws(NewFile.Failure) -> Void = { path, template throws(NewFile.Failure) in
         try NewFile.make(path, from: template)

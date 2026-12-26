@@ -96,6 +96,17 @@ func filters(_ index: FileIndex) {
     }
 }
 
+/// When nothing is found, the same keys on another keyboard and fewer words are searched too, all for one key press.
+func misses(_ index: FileIndex) {
+    for texts in [["qzxvk", "ضئءرن"], ["invoice qzxvk", "هىرخهؤث ضئءرن", "invoice", "qzxvk"], ["rent march qzxvk", "قثىف ةشقؤا ضئءرن", "rent march", "rent qzxvk", "march qzxvk", "qzxvk", "march"]] {
+        let times = (0..<15).map { _ in
+            usleep(20_000)
+            return milliseconds(clock.measure { for text in texts { _ = index.search(Query(text)) } })
+        }.sorted()
+        line("Nothing for \"\(texts[0])\"", String(format: "%.1f ms, slowest %.1f, %d searches", times[7], times[14], texts.count))
+    }
+}
+
 let index = FileIndex()
 func readAndSave() {
     var snapshot: Snapshot?
@@ -115,6 +126,7 @@ let opened = clock.measure { index.replace(with: Snapshot.open(file, rules: rule
 line("Opening the saved index", String(format: "%.1f ms", milliseconds(opened)))
 line("First search after opening", String(format: "%.1f ms", milliseconds(clock.measure { _ = index.search(Query("projects")) })))
 filters(index)
+misses(index)
 if CommandLine.arguments.contains("filters") { exit(0) }
 search(index)
 line("Memory at the end", String(format: "%.0f MB", footprint()))

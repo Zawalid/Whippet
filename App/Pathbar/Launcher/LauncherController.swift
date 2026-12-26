@@ -37,6 +37,10 @@ final class LauncherController: NSObject, NSWindowDelegate {
             // The field takes the focus while it is drawn, when nothing may change that did not.
             if let model, model.preview.isFocused != isInPreview { model.preview.isFocused = isInPreview }
         }
+        model.pasteText = { [weak self] in
+            self?.panel.focusField()
+            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+        }
         model.focusField = { [weak self] in self?.panel.focusField() }
         model.preview.returnFocus = { [weak self] in self?.panel.focusField() }
         model.focusPreview = { [weak self] in
@@ -98,6 +102,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         model.closed()
         usage.save()
     }
+
+    func windowDidBecomeKey(_ notification: Notification) { model.offerAgain() }
 
     func windowDidResignKey(_ notification: Notification) {
         if closesOnFocusLoss, !model.isKept { close() }

@@ -5,7 +5,9 @@ import Foundation
 @MainActor
 @Observable
 final class SearchService {
-    private(set) var status = IndexStatus.reading(0)
+    var status = IndexStatus.reading(0)
+    /// There is no list of names yet, not even an older one.
+    var isFirstReading = false
     private(set) var isErased = false
     @ObservationIgnored private(set) var rules: IndexRules
     @ObservationIgnored private var keeper: IndexKeeper
@@ -53,9 +55,14 @@ final class SearchService {
 
     func stop() { keeper.stop() }
 
+    /// These were just renamed, moved, made or thrown away here.
+    func changed(_ paths: [String]) { keeper.look(in: Set(paths.map { ($0 as NSString).deletingLastPathComponent })) }
+
     private func make() {
         isErased = false
+        isFirstReading = false
         status = .reading(0)
+        hasReported = false
         let id = UUID()
         current = id
         keeper = IndexKeeper(rules: rules, file: file) { [weak self] status in
@@ -63,6 +70,9 @@ final class SearchService {
                 // A stopped keeper may still have something to say.
                 guard let self, self.current == id, !self.isErased else { return }
                 self.status = status
+                // The first word is that it is ready, unless there was nothing to open.
+                if case .reading = status { if !self.hasReported { self.isFirstReading = true } } else { self.isFirstReading = false }
+                self.hasReported = true
                 self.changed()
             }
         }
@@ -70,4 +80,5 @@ final class SearchService {
     }
 
     @ObservationIgnored private var current = UUID()
+    @ObservationIgnored private var hasReported = false
 }

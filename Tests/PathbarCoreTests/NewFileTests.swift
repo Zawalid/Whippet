@@ -108,7 +108,6 @@ private func list(_ query: String, _ files: [String] = [], in place: String? = f
 
     @Test func theStartScreenHasNoFolderToMakeItIn() {
         #expect(list("new notes.md", in: nil).rows.isEmpty)
-        #expect(list("new notes.md", in: nil).note?.contains("Go into a folder first") == true)
     }
 
     @Test func rowsHaveDifferentIDs() {

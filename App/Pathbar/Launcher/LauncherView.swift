@@ -11,19 +11,19 @@ struct LauncherView: View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 HeaderView(model: model)
-                HStack(spacing: 0) {
-                    Group {
-                        if let note = model.emptyNote {
-                            EmptyNote(text: note, help: model.help, openSettings: model.openSettings)
-                        } else {
-                            ListView(model: model, visible: height)
+                ZStack {
+                    // Kept while there is nothing to list, since making both anew takes longer than a key press may.
+                    HStack(spacing: 0) {
+                        ListView(model: model, visible: height).frame(width: layout.list)
+                        if layout.isPreviewShown {
+                            PreviewView(model: model.preview, height: height)
+                                .overlay(alignment: .leading) { ListDivider(layout: layout) }
                         }
                     }
-                    .frame(width: layout.list)
-                    if layout.isPreviewShown {
-                        PreviewView(model: model.preview, height: height)
-                            .overlay(alignment: .leading) { ListDivider(layout: layout) }
-                    }
+                    .opacity(model.empty == nil ? 1 : 0)
+                    .allowsHitTesting(model.empty == nil)
+                    .accessibilityHidden(model.empty != nil)
+                    if let screen = model.empty { EmptyScreenView(model: model, screen: screen) }
                 }
             }
             FooterView(model: model)
@@ -406,26 +406,5 @@ struct CommandIcon: View {
         } else {
             Image(systemName: "terminal").frame(width: size, height: size).accessibilityHidden(true)
         }
-    }
-}
-
-private struct EmptyNote: View {
-    let text: String
-    let help: ListJob.Help?
-    let openSettings: () -> Void
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Text(text).multilineTextAlignment(.center).lineSpacing(4).foregroundStyle(Theme.text3)
-            switch help {
-            case .fullDiskAccess: Button("Open System Settings") { FullDiskAccess.openSettings() }.buttonStyle(AccentButtonStyle())
-            case .settings: Button("Open Settings", action: openSettings).buttonStyle(AccentButtonStyle())
-            case nil: EmptyView()
-            }
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, 32)
-        .padding(.top, 70)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

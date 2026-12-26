@@ -48,6 +48,10 @@ at the bottom left says where you are, and has Keep open, the preview and settin
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.
 
+When there is nothing to list, the panel says why and offers what to do about it: arrows choose, Return does it. In an empty
+folder Command-V copies in the files you copied in Finder. A name typed with the wrong keyboard is found all the same: it is
+tried as the same keys on the other keyboards turned on in System Settings.
+
 Renaming, moving and copying never overwrite anything. A move to another disk is copied and checked first, and only then does
 the original go to the Trash. Nothing kept only in the cloud is downloaded unless you press Download in the preview.
 

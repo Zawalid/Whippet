@@ -22,6 +22,7 @@ final class Check {
     private var menuBar: StatusItemController?
     private var desk: MenuDesk?
     private var finderMenu: MenuAnswer?
+    private var copied: [String] = []
     /// The part of each timing before drawing: finding and listing.
     private var deciding: [Double] = []
     private var layout: [Double] = []
@@ -49,11 +50,19 @@ final class Check {
         NSApp.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
         launcher.closesOnFocusLoss = false
         let model = launcher.model
+        // The same on every Mac.
+        let keyboards = Keyboards.named(["com.apple.keylayout.ABC", "com.apple.keylayout.Arabic"])
+        model.keyboards = { keyboards }
+        model.pasteText = { print("  PASTE TEXT") }
         model.outside = Outside(
             open: { path, app in print("  OPEN \(path)\(app.map { " WITH " + $0.lastPathComponent } ?? "")") },
             run: { command, path, _ in print("  RUN \(command.word) \(path)") },
             showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
             copy: { copied in print("  COPY \(copied)") },
+            copiedFiles: { [weak self] in self?.copied.count ?? 0 },
+            copiedPaths: { [weak self] in self?.copied ?? [] },
+            searchInFinder: { words in print("  FIND \(words)") },
+            openAccessSettings: { print("  ACCESS SETTINGS") },
             make: { [isOurs] path, template throws(NewFile.Failure) in
                 print("  MAKE \(path)\(template.map { " FROM " + $0.title } ?? "")")
                 if isOurs(path) { try NewFile.make(path, from: template) }
@@ -153,6 +162,22 @@ final class Check {
             _ = desk?.answer(message)
             try? await Task.sleep(for: .milliseconds(150))
         case "erase": search?.erase()
+        // As on the first start, with this many names read.
+        case "reading":
+            search?.isFirstReading = true
+            search?.status = .reading(Int(value) ?? 0)
+            launcher.model.indexChanged()
+        case "ready":
+            search?.isFirstReading = false
+            search?.status = .ready(0)
+            launcher.model.indexChanged()
+        // These were copied in Finder.
+        case "focus": launcher.model.offerAgain()
+        case "choice": launcher.model.choose(at: Int(value) ?? 0)
+        // A folder nobody may look into, and back.
+        case "lock", "unlock":
+            if isOurs(home + "/" + value) { try? FileManager.default.setAttributes([.posixPermissions: parts[0] == "lock" ? 0 : 0o755], ofItemAtPath: home + "/" + value) }
+        case "copied": copied = value.split(separator: "|").map { home + "/" + $0 }
         case "template":
             let folder = store.appending(path: "Templates")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -261,7 +286,7 @@ final class Check {
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
         let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
         print("STATE \(isVisible ? NSApp.isHidden ? "hidden" : "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
-        print("  rows \(model.rows.prefix(12).map(\.name))\(model.emptyNote.map { " note " + $0 } ?? "")\(model.notice.map { " notice " + $0.text } ?? "")")
+        print("  rows \(model.rows.prefix(12).map(\.name))\(model.empty.map { " empty \"\($0.title)\" \"\($0.text)\" \($0.choices.map(\.title)) choice \"\(model.choice?.title ?? "")\"" } ?? "")\(model.notice.map { " notice " + $0.text } ?? "")")
         if !model.marks.isEmpty { print("  marked \(model.marks.map(\.name))") }
         if let renaming = model.renaming { print("  renaming \(renaming.row.name)") }
         if let large = model.large { print("  large \((large as NSString).lastPathComponent)") }
@@ -305,7 +330,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),

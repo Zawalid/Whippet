@@ -164,9 +164,4 @@ private let now = date("2026-12-26T14:00")
             plain: SearchResults(elsewhere: [hit("p/.env", .exact), hit("q/.env.local", .exact)]))
         #expect(list.rows.map(\.name) == [".env", ".env.local", "prod.env"])
     }
-
-    @Test func saysWhyThereIsNothing() {
-        let list = builder.search("sun .png", in: nil, contents: nil, results: SearchResults(), command: nil, searched: true, plain: SearchResults())
-        #expect(list.rows.isEmpty && list.note?.hasPrefix("Nothing named \u{201C}sun .png\u{201D}.") == true)
-    }
 }

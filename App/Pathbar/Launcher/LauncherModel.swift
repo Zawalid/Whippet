@@ -35,9 +35,12 @@ final class LauncherModel {
     private(set) var rows: [LauncherRow] = []
     private(set) var lines: [Line] = []
     private(set) var height: CGFloat = 0
-    private(set) var emptyNote: String?
-    /// What the button under an empty list does.
-    private(set) var help: ListJob.Help?
+    /// Shown in place of the list and the preview when there are no rows.
+    private(set) var empty: EmptyScreen?
+    /// The highlighted one of its choices.
+    private(set) var choiceIndex = 0
+    /// What was searched for in place of what was typed: the same keys on another keyboard.
+    private(set) var reading: String?
     var highlighted = 0
     /// Changes when the list is a new one, which is shown from its highlighted row.
     private(set) var revision = 0
@@ -90,6 +93,8 @@ final class LauncherModel {
     @ObservationIgnored private var shown = LauncherList()
     /// The list was to be made again while a name was being written in it.
     @ObservationIgnored private(set) var isHeldBack = false
+    /// A file renamed in a search stays in sight until the next key, though its new name may not fit what was typed.
+    @ObservationIgnored var staysAsIs = false
     @ObservationIgnored private var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
@@ -116,6 +121,13 @@ final class LauncherModel {
     /// Where the owner keeps files to start new ones from.
     @ObservationIgnored let templatesFolder: String
     @ObservationIgnored var checksAccess: () -> Bool = { true }
+    @ObservationIgnored var keyboards: () -> [Keyboard] = { Keyboards.enabled() }
+    /// Asked for right after the panel opens, so that neither opening nor a key press waits for it.
+    @ObservationIgnored private var known: [Keyboard] = []
+    /// Tells the search under way that it is no longer needed.
+    @ObservationIgnored private var outdated = Flag()
+    /// Puts the text that was copied in the field.
+    @ObservationIgnored var pasteText: () -> Void = {}
     @ObservationIgnored var close: () -> Void = {}
     @ObservationIgnored var reopen: () -> Void = {}
     @ObservationIgnored var openSettings: () -> Void = {}
@@ -166,6 +178,14 @@ final class LauncherModel {
         findArrived()
         if let late = lateNotice { setNotice(late) }
         lateNotice = nil
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let new = self.keyboards()
+            guard new != self.known else { return }
+            self.known = new
+            // Something typed at once was searched without them.
+            if !self.nav.query.isEmpty { self.refresh(background: self.isSettled) }
+        }
         return session
     }
 
@@ -223,14 +243,21 @@ final class LauncherModel {
     func refresh(background: Bool = false) {
         // The row being renamed must not move away.
         if background, renaming != nil { return isHeldBack = true }
-        isHeldBack = false
+        if background, staysAsIs { return }
+        (isHeldBack, staysAsIs) = (false, false)
         generation += 1
+        outdated.withLock { $0 = true }
         if isAskingFinder {
             isSettled = false
             return
         }
         if nav.listed == nil, nav.query.isEmpty, kind == nil {
             contents = nil
+            if choosing == nil, showsReading, case .reading(let count) = search.status {
+                var list = LauncherList()
+                list.empty = builder.reading(count)
+                return apply(ListJob.Outcome(list: list), keepsHighlight: background)
+            }
             if choosing != nil {
                 let places = usage.value.folders()
                 return apply(ListJob.Outcome(list: builder.folders(places)), keepsHighlight: background)
@@ -240,9 +267,13 @@ final class LauncherModel {
         }
         let folder = nav.listed
         if contents?.folder != folder { contents = nil }
+        outdated = Flag()
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
-            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased, isNewest: isNewestFirst && choosing == nil, onlyFolders: choosing != nil, kind: choosing == nil ? kind : nil)
+            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value,
+            hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased,
+            isNewest: isNewestFirst && choosing == nil, kind: choosing == nil ? kind : nil,
+            putting: choosing.map { Putting(name: Self.name($0.rows), isCopy: $0.isCopy) }, keyboards: known, outdated: outdated)
         let current = generation
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
@@ -255,25 +286,18 @@ final class LauncherModel {
     }
 
     private func clear() {
-        (rows, lines, height, emptyNote, help, highlighted, this) = ([], [], 0, nil, nil, 0, nil)
+        (rows, lines, height, empty, reading, highlighted, this) = ([], [], 0, nil, nil, 0, nil)
     }
 
     private func apply(_ outcome: ListJob.Outcome, keepsHighlight: Bool) {
-        if isReopening, outcome.isMissing, !nav.isPath {
-            // The folder is gone since last time.
-            let gone = nav.folder.map { PathForms.display($0, home: home) }
-            nav = Navigator(home: home)
-            (left, waiting) = (nil, [])
-            refresh()
-            return setNotice(gone.map { Notice(text: "\($0) is no longer there.") })
-        }
-        let old = keepsHighlight ? selected?.id : left
+        // Where nothing was, nothing was chosen: what comes there is highlighted as in a new list.
+        let old = keepsHighlight ? empty == nil ? selected?.id : nil : left
         (isReopening, left) = (false, nil)
         let list = outcome.list
         (rows, this) = (list.rows, list.this)
         shown = list
-        help = outcome.help
-        emptyNote = rows.isEmpty ? list.note : nil
+        reading = outcome.reading
+        show(rows.isEmpty ? list.empty.map { $0.takesFiles ? $0.offering(copied: outside.copiedFiles()) : $0 } : nil)
         lay(out: list)
         // When the highlighted item is gone, the next one takes its place.
         highlighted = place(of: old, or: old == nil ? list.initial : highlighted)
@@ -285,6 +309,21 @@ final class LauncherModel {
         followHighlight()
         // In the order the keys were pressed. One of them may start another list, and the rest wait for that.
         while isSettled, !waiting.isEmpty { waiting.removeFirst()(self) }
+    }
+
+    /// The highlight stays on a choice that is still offered.
+    private func show(_ new: EmptyScreen?) {
+        guard new != empty else { return }
+        let chosen = choice?.action
+        empty = new
+        choiceIndex = new?.choices.firstIndex { $0.action == chosen } ?? 0
+    }
+
+    /// The only things found are gone. The index hears of it a moment later, or never, outside of what it covers.
+    func showNothingLeft() {
+        var miss = Miss(query: nav.query)
+        miss.putting = choosing.map { Putting(name: Self.name($0.rows), isCopy: $0.isCopy) }
+        show(builder.nothingFound(miss))
     }
 
     private func lay(out list: LauncherList) {
@@ -313,6 +352,7 @@ final class LauncherModel {
         work(&shown)
         guard shown.rows != rows else { return }
         rows = shown.rows
+        if !rows.isEmpty { empty = nil }
         lay(out: shown)
         highlighted = place(of: old, or: index)
         followHighlight()
@@ -357,10 +397,14 @@ final class LauncherModel {
         if case .row(_, let index) = lines(from: y, to: y + 0.1).first?.content { index } else { nil }
     }
 
-    /// The index changed while the panel is open. Only a search shows it.
+    /// The index changed while the panel is open. Only a search shows it, and how far the first reading is.
     func indexChanged() {
-        if !nav.query.isEmpty || kind != nil, isSettled { refresh(background: true) }
+        let showedReading = empty == builder.reading(0) || empty?.isCount == true
+        if isOpen, !nav.query.isEmpty || kind != nil || showsReading || showedReading, isSettled { refresh(background: true) }
     }
+
+    /// Reading everything again later on must not hide what was opened before.
+    private var showsReading: Bool { search.isFirstReading && usage.value.recent().isEmpty }
 
     /// Recent items that no longer exist are left out. Other drives are not asked: they may not answer.
     private func findGone() {
@@ -446,7 +490,10 @@ final class LauncherModel {
     /// The words that filter, for the field to colour.
     var filterRanges: [NSRange] { typed?.ranges ?? [] }
     /// The words that are looked for in names, for the rows to colour.
-    var words: String { typed.flatMap { $0.filter == nil ? nil : $0.words } ?? nav.query }
+    var words: String {
+        if let reading { return TypedSearch(reading).words }
+        return typed.flatMap { $0.filter == nil ? nil : $0.words } ?? nav.query
+    }
 
     private var everything: NSRange { NSRange(location: 0, length: (nav.text as NSString).length) }
 
@@ -499,7 +546,14 @@ final class LauncherModel {
         case .close:
             if large != nil { large = nil } else if !marks.isEmpty { clearMarks() } else if kind != nil, canFilter { show(only: nil) } else { close() }
         case .run: whenSettled { $0.run(isConfirmed: isConfirmed) }
-        case .finder: whenSettled { $0.showInFinder($0.targets) }
+        case .finder:
+            whenSettled { model in
+                // A folder that cannot be read has no item to stand for it, only this.
+                if model.targets.isEmpty, let index = model.empty?.choices.firstIndex(where: { if case .openInFinder = $0.action { true } else { false } }) {
+                    return model.choose(at: index)
+                }
+                model.showInFinder(model.targets)
+            }
         case .mark(let step, let isHeld): whenSettled { $0.mark(step, isHeld: isHeld) }
         case .rename: whenSettled { $0.startRenaming($0.targets) }
         case .moveTo: whenSettled { $0.startChoosing($0.targets, isCopy: false) }
@@ -529,6 +583,11 @@ final class LauncherModel {
         case .page(let step): return scroll { $0.page(step) }
         case .copyPath(let isOther): whenSettled { $0.copy($0.form(isOther: isOther), $0.targets) }
         case .copyItem: whenSettled { $0.copyItem($0.targets) }
+        case .paste:
+            // Files go into an empty folder. Anything else is text for the field.
+            guard nav.text.isEmpty, choosing == nil, !isSettled || empty?.takesFiles == true, outside.copiedFiles() > 0 else { return false }
+            // Finder may still have to say which folder this is.
+            whenSettled { if $0.nav.text.isEmpty, $0.empty?.takesFiles == true { $0.pasteFiles() } else { $0.pasteText() } }
         case .text:
             // Typing goes on in the field, wherever the keyboard is.
             if preview.isFocused { stepOut() }
@@ -546,6 +605,11 @@ final class LauncherModel {
 
     private func move(_ step: Int) {
         setNotice(nil)
+        if choice != nil, let count = empty?.choices.count {
+            let next = choiceIndex + step
+            choiceIndex = abs(step) == 1 ? (next + count) % count : min(max(next, 0), count - 1)
+            return
+        }
         guard !rows.isEmpty else { return }
         // One step goes around, by way of the folder itself; a page stops at the end.
         let next = highlighted + step
@@ -563,7 +627,7 @@ final class LauncherModel {
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
         case .preview: togglePreview()
-        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .other: break
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
@@ -577,6 +641,7 @@ final class LauncherModel {
     }
 
     private func run(isConfirmed: Bool) {
+        if choice != nil { return choose(at: choiceIndex) }
         if marks.count > 1 { return openAll(marks, isConfirmed: isConfirmed) }
         if let row = marks.first ?? selected { run(row) }
     }
@@ -605,6 +670,73 @@ final class LauncherModel {
         if choosing != nil { enter(row) } else { run(row) }
     }
 
+    // MARK: Nothing to list
+
+    /// What Return does on an empty screen. Marked files come first, unless they are being moved.
+    var choice: EmptyScreen.Choice? {
+        guard let empty, empty.choices.indices.contains(choiceIndex), marks.isEmpty || choosing != nil else { return nil }
+        return empty.choices[choiceIndex]
+    }
+
+    func highlightChoice(_ index: Int) {
+        if menu == nil, dropMenu == nil, choice != nil, empty?.choices.indices.contains(index) == true { choiceIndex = index }
+    }
+
+    func choose(at index: Int) {
+        guard isSettled, let empty, empty.choices.indices.contains(index) else { return }
+        choiceIndex = index
+        asksToOpen = false
+        switch empty.choices[index].action {
+        case .searchInFinder(let words):
+            if !isKept { close() }
+            outside.searchInFinder(words)
+        case .type(let text): type(text)
+        case .showAllTypes: show(only: nil)
+        // The space lets the name follow.
+        case .newFile: type(NewFile.word + " ")
+        case .paste:
+            // Others were copied since: say how many first.
+            offerAgain()
+            if self.empty == empty { pasteFiles() }
+        case .openInFinder(let folder): showInFinder([LauncherRow(kind: .thisFolder, path: folder, name: builder.title(folder), isFolder: true)])
+        case .putHere: choose()
+        case .goUp: goUp()
+        case .goTo(let folder): go { $0.goIn(folder) }
+        case .searchEverywhere: go { [home] in $0 = Navigator(home: home) }
+        case .systemSettings: outside.openAccessSettings()
+        case .settings: openSettings()
+        }
+    }
+
+    private func type(_ text: String) {
+        _ = nav.edit(text)
+        focusToken += 1
+        selection = nil
+        setNotice(nil)
+        refresh()
+    }
+
+    private func go(_ change: (inout Navigator) -> Void) {
+        change(&nav)
+        (contents, left, isReopening) = (nil, nil, false)
+        setNotice(nil)
+        refresh()
+    }
+
+    /// Files may have been copied while the panel stayed open.
+    func offerAgain() {
+        guard isOpen, isSettled, let empty = shown.empty, rows.isEmpty, empty.takesFiles else { return }
+        show(empty.offering(copied: outside.copiedFiles()))
+    }
+
+    private func pasteFiles() {
+        guard let this, empty?.takesFiles == true else { return }
+        if work != nil { return setNotice(Notice(text: "The last one is not finished yet.")) }
+        let paths = outside.copiedPaths()
+        guard !paths.isEmpty else { return setNotice(Notice(text: "The copied files could not be read.")) }
+        transfer(paths.map { LauncherRow(path: $0, name: ($0 as NSString).lastPathComponent, isFolder: false) }, into: this, isCopy: true)
+    }
+
     // MARK: New files
 
     /// Puts `new name.ending` in the field with the name selected.
@@ -630,6 +762,7 @@ final class LauncherModel {
             do throws(NewFile.Failure) { try make(path, template) } catch { return error }
             return nil
         }) { [weak self] failure in
+            if failure == nil { self?.search.changed([path]) }
             guard let self, asked == self.session else { return }
             self.contents = nil
             if failure == nil {
@@ -816,13 +949,13 @@ final class LauncherModel {
 
     func followHighlight() {
         if large != nil, large != selected?.path { if let selected { enlarge(selected) } else { large = nil } }
-        if layout.isPreviewShown { preview.follow(selected, among: marks) }
+        if layout.isPreviewShown { preview.follow(empty == nil ? selected : nil, among: marks) }
     }
 
     func togglePreview() {
         if preview.isFocused { stepOut() }
         layout.isPreviewShown.toggle()
-        if layout.isPreviewShown { preview.follow(selected, among: marks) } else { preview.clear() }
+        if layout.isPreviewShown { followHighlight() } else { preview.clear() }
     }
 
     /// A folder is gone into; anything that can be read takes the keyboard.
