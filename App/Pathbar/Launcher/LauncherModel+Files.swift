@@ -23,20 +23,30 @@ extension LauncherModel {
         var title: String { "\(isCopy ? "Copy" : "Move") \(LauncherModel.name(rows)) to" }
     }
 
-    /// A move or copy under way. It goes on when the panel closes.
+    /// Something that takes long under way. It goes on when the panel closes.
     struct Work: Equatable {
         var title: String
-        /// 0 to 1, once it is known.
-        var share: Double?
+        var unit = Make.Unit.bytes
+        /// How much is done and how much there is, once that is known.
+        var done: Int64 = 0
+        var all: Int64 = 0
         /// Short ones end before there is anything to say.
         var isShown = false
 
-        var words: String { title + (share.map { ", \(Int($0 * 100))%" } ?? "\u{2026}") }
+        var share: Double? { all > 0 ? min(Double(done) / Double(all), 1) : nil }
+        var amount: String? {
+            guard all > 0 else { return nil }
+            return switch unit {
+            case .bytes: Making.progress(done, of: all)
+            case .pictures: "\(done.formatted()) of \(all.formatted())"
+            }
+        }
     }
 
     enum Undo {
         case rename(FileWork.Done)
         case move([FileWork.Done])
+        case make([FileWork.Made])
     }
 
     nonisolated static func name(_ rows: [LauncherRow]) -> String { rows.count == 1 ? rows[0].name : "\(rows.count) items" }
@@ -163,7 +173,7 @@ extension LauncherModel {
     }
 
     /// These are no longer where the list shows them. The index hears of it a moment later.
-    private func dropRows(_ paths: Set<String>) {
+    func dropRows(_ paths: Set<String>) {
         guard !paths.isEmpty else { return }
         filesChanged(Array(paths))
         staysAsIs = false
@@ -207,7 +217,13 @@ extension LauncherModel {
             switch result {
             case .success(let done):
                 self.renaming = nil
-                self.undoable = .rename(done)
+                // Naming what was just made is part of making it.
+                if case .make(var made)? = self.undoable, let index = made.firstIndex(where: { $0.path == done.from }) {
+                    made[index] = made[index].renamed(done.to)
+                    self.undoable = .make(made)
+                } else {
+                    self.undoable = .rename(done)
+                }
                 self.focusField()
                 self.staysAsIs = !self.nav.query.isEmpty
                 self.catchUp()
@@ -238,6 +254,8 @@ extension LauncherModel {
         switch key {
         case .run: finishRenaming()
         case .close: cancelRenaming()
+        // Nothing was typed into the new name yet, so there is nothing else to undo.
+        case .undo where undoesMaking: undoMaking()
         case .erase, .text, .other, .selectAll, .undo, .stepIn, .side, .markSide, .paste: return false
         default: break
         }
@@ -287,6 +305,7 @@ extension LauncherModel {
 
     func choose() {
         guard let choosing, let row = selected, row.isFolder, row.exists else { return }
+        if work != nil { return setNotice(Notice(text: "The last one is not finished yet.")) }
         stopChoosing()
         marks = []
         transfer(choosing.rows, into: row, isCopy: choosing.isCopy)
@@ -296,24 +315,43 @@ extension LauncherModel {
 
     func transfer(_ rows: [LauncherRow], into folder: LauncherRow, isCopy: Bool) {
         let (paths, asked, transfer) = (rows.map(\.path), session, outside.transfer)
-        let stop = Flag()
-        stopWork = { stop.withLock { $0 = true } }
-        work = Work(title: "\(isCopy ? "Copying" : "Moving") \(Self.name(rows))")
-        let last = Mutex(-1)
-        let progress: @Sendable (Int64, Int64) -> Void = { [weak self] done, all in
-            let percent = all > 0 ? Int(Double(done) / Double(all) * 100) : 0
-            guard last.withLock({ before in defer { before = percent }; return before != percent }) else { return }
-            DispatchQueue.main.async { self?.work?.share = Double(percent) / 100 }
-        }
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
-            self?.work?.isShown = true
-        }
+        let (progress, isStopped) = begin(Work(title: "\(isCopy ? "Copying" : "Moving") \(Self.name(rows))"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = transfer(paths, folder.path, isCopy, progress, { stop.withLock { $0 } })
+            let result = transfer(paths, folder.path, isCopy, progress, isStopped)
             DispatchQueue.main.async { self?.finished(result, folder, isCopy: isCopy, session: asked) }
         }
     }
+
+    /// Shows it once it takes a moment. What it returns is for the thread that does the work.
+    func begin(_ new: Work) -> (progress: @Sendable (Int64, Int64) -> Void, isStopped: @Sendable () -> Bool) {
+        let stop = Flag()
+        stopWork = { stop.withLock { $0 = true } }
+        work = new
+        // Said a few times a second, and not for each of thousands of files.
+        let last = Mutex(ContinuousClock.Instant?.none)
+        let progress: @Sendable (Int64, Int64) -> Void = { [weak self] done, all in
+            let now = ContinuousClock.now
+            guard last.withLock({ before in
+                if let before, now - before < .milliseconds(80) { return false }
+                before = now
+                return true
+            }) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.isUnderWay(stop) else { return }
+                self.work?.done = done
+                self.work?.all = all
+            }
+        }
+        working = stop
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            if let self, self.isUnderWay(stop) { self.work?.isShown = true }
+        }
+        return (progress, { stop.withLock { $0 } })
+    }
+
+    /// Not when that one ended and another began since.
+    private func isUnderWay(_ stop: Flag) -> Bool { work != nil && working === stop }
 
     private func finished(_ result: FileWork.Result, _ folder: LauncherRow, isCopy: Bool, session asked: Int) {
         (work, stopWork) = (nil, nil)
@@ -335,10 +373,15 @@ extension LauncherModel {
     /// False when there is nothing to undo, or the field has text of its own to undo.
     func undo() -> Bool {
         guard nav.text.isEmpty, let last = undoable, work == nil else { return false }
+        if case .make = last {
+            undoMaking()
+            return true
+        }
         undoable = nil
-        let done = switch last {
+        let done: [FileWork.Done] = switch last {
         case .rename(let one): [one]
         case .move(let all): all
+        case .make: []
         }
         let (asked, undo) = (session, outside.undo)
         quickly({ undo(done) }) { [weak self] result in

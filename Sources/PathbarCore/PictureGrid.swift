@@ -99,8 +99,10 @@ public enum PictureGrid {
 
     // MARK: Names
 
+    private static let pictures: Set<String> = [".png", ".jpg", ".jpeg", ".heic", ".heif", ".tiff", ".webp"]
+
     /// What to write under each picture, section by section. Names that begin alike, as those of screenshots do, are said
-    /// without that and without their ending. Only whole words are left out, so `IMG_2041.heic` stays as it is.
+    /// without that and without their ending, unless two would then be the same. Only whole words are left out, so `IMG_2041.heic` stays as it is.
     public static func captions(_ sections: [[String]]) -> [[String]] {
         struct Name {
             var stem: Substring
@@ -114,7 +116,7 @@ public enum PictureGrid {
         }
         /// How many words they all begin with, leaving at least one.
         func shared(_ names: [Name]) -> Int {
-            guard names.count > 1, let first = names.first, names.allSatisfy({ $0.ending == first.ending }) else { return 0 }
+            guard names.count > 1, let first = names.first, names.allSatisfy({ $0.ending == first.ending }) || names.allSatisfy({ pictures.contains($0.ending.lowercased()) }) else { return 0 }
             var count = names.map(\.words.count).min().map { max($0 - 1, 0) } ?? 0
             for name in names { while count > 0, name.words[..<count] != first.words[..<count] { count -= 1 } }
             return count
@@ -128,13 +130,16 @@ public enum PictureGrid {
         let whole = Dictionary(grouping: names.joined(), by: key).mapValues(shared)
         return zip(sections, zip(names, groups)).map { full, section in
             let (names, groups) = section
-            return zip(full, names).map { full, name in
+            let short = zip(full, names).map { full, name -> (String, Substring)? in
                 let word = key(name)
                 var count = groups[word] ?? 0
                 if count == 0 { count = elsewhere[word] ?? whole[word] ?? 0 }
-                guard count > 0, name.words.count > count else { return full }
-                return String(name.stem[name.words[count].startIndex...])
+                guard count > 0, name.words.count > count else { return nil }
+                return (String(name.stem[name.words[count].startIndex...]), name.ending)
             }
+            // The same picture as a PNG and as a JPEG says which it is.
+            let twice = Dictionary(short.compactMap { $0.map { ($0.0, 1) } }, uniquingKeysWith: +)
+            return zip(full, short).map { full, short in short.map { twice[$0.0] == 1 ? $0.0 : $0.0 + $0.1 } ?? full }
         }
     }
 }

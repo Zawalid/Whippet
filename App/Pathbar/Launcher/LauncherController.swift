@@ -25,6 +25,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         panel.stripDoubleClicked = { [weak self] in self?.resetPlace() }
         panel.keyHandler = { [weak model] in model?.handle($0) ?? false }
         panel.isGrid = { [weak model] in model?.goesFourWays ?? false }
+        panel.hasActions = { [weak model] in model?.menu != nil }
         panel.text = { [weak model] in model?.nav.text ?? "" }
         model.close = { [weak self] in self?.close() }
         model.reopen = { [weak self] in self?.show() }

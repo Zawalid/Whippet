@@ -39,9 +39,10 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Command-G, on a changed file | The lines that changed, or the whole file |
 | Command-D | Newest first in this folder. Downloads starts that way |
 | Shift-Down, Shift-Up, Command-click, Shift-click | Mark several. Return, Command-C, Command-K and dragging are then for all of them |
+| Option-Up, Option-Down, while joining PDFs | Change their order |
 | Command-R | Rename |
 | Command-M | Move to another folder. Copy to is in the actions |
-| Command-Z, with nothing typed | Undo the last rename or move, until the panel closes |
+| Command-Z, with nothing typed | Undo the last rename or move, or put what was just made in the Trash, until the panel closes |
 | Command-P | Keep the panel open |
 | Escape | Take the marks away, then the chosen type, then close |
 
@@ -54,6 +55,12 @@ at the bottom left says where you are, and has Keep open, the preview and settin
 A folder that is mostly pictures shows them as a grid by itself, and so does a search with Pictures chosen. With Command-F
 the words are framed in each screenshot. The small pictures are only kept in memory, and given back a minute after the panel
 closes. One that is only in the cloud shows a cloud and is not downloaded.
+
+Command-K also makes new files out of what is highlighted or marked: smaller pictures, pictures as JPEG, PNG, HEIC or PDF,
+several PDFs joined into one, ZIP files, and what is in them. It says what pictures will weigh before you choose. Typing
+finds these too: `jpeg` goes straight to Convert to JPEG. The originals are never changed and nothing is written over. The new
+files are marked, ready to be dragged or copied. Copies of a photo keep its date but not the place where it was taken. The
+preview of a ZIP file lists what is in it without unpacking it.
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.

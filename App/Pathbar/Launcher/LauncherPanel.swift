@@ -19,6 +19,8 @@ enum LauncherKey: Equatable {
     case move(Int)
     /// To the left and right among pictures, and marking on the way.
     case side(Int), markSide(Int)
+    /// Moves what is highlighted up or down in the order, on the page for joining.
+    case reorder(Int)
     case showAs(pictures: Bool)
     case resize(larger: Bool)
     /// Letters, for the action list's filter.
@@ -31,7 +33,7 @@ extension LauncherKey {
     /// Moving and typing may repeat while a key is held; what acts on an item may not.
     var isChoice: Bool {
         switch self {
-        case .move, .mark, .side, .markSide, .resize, .erase, .up, .other, .scroll, .page: false
+        case .move, .mark, .side, .reorder, .markSide, .resize, .erase, .up, .other, .scroll, .page: false
         // A slash goes into the highlighted folder.
         case .text(let text): text == "/"
         default: true
@@ -59,6 +61,8 @@ final class LauncherPanel: NSPanel {
     var isInPreview: (() -> Bool)?
     /// The arrows go all four ways.
     var isGrid: (() -> Bool)?
+    /// The action list is open.
+    var hasActions: (() -> Bool)?
     /// The person clicked in the preview, or back in the field.
     var focusMoved: ((_ isInPreview: Bool) -> Void)?
     weak var field: FocusField?
@@ -253,6 +257,15 @@ final class LauncherPanel: NSPanel {
     private func key(for event: NSEvent) -> LauncherKey? {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if isInPreview?() == true, let key = Self.keyInPreview(event.keyCode, flags) { return key }
+        if hasActions?() == true {
+            switch (event.keyCode, flags) {
+            case (123, []): return .side(-1)
+            case (124, []): return .side(1)
+            case (125, .option): return .reorder(1)
+            case (126, .option): return .reorder(-1)
+            default: break
+            }
+        }
         switch (event.keyCode, flags) {
         case (123, []) where goesFourWays: return .side(-1)
         case (124, []) where goesFourWays: return .side(1)

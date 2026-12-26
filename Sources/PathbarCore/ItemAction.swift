@@ -13,6 +13,10 @@ public enum ItemAction: Equatable, Sendable {
     case run(Command)
     case quickLook
     case folderSize
+    /// These have a page of their own, with what it would weigh.
+    case smaller, convert, join
+    /// New files from it. The original stays.
+    case make(Make)
     case copyPath(CopyForm)
     case copyItem(isFolder: Bool)
     /// The words in a picture.
@@ -34,6 +38,10 @@ public enum ItemAction: Equatable, Sendable {
         case .run(let command): command.title
         case .quickLook: "Quick Look"
         case .folderSize: "Folder size"
+        case .smaller: "Make smaller"
+        case .convert: "Convert to"
+        case .join: "Join PDFs"
+        case .make(let make): make.title(count: 1)
         case .copyPath(.plain): "Copy path"
         case .copyPath(.quoted): "Copy path for the shell"
         case .copyPath(.fromProject): "Copy path from the project"
@@ -50,12 +58,13 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
-    /// What to do with it, what to take or change, and throwing it away. A line is drawn between them.
+    /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
         case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .openOnGitHub: 0
-        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo: 1
-        case .trash: 2
+        case .smaller, .convert, .join, .make: 1
+        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo: 2
+        case .trash: 3
         }
     }
 
@@ -79,6 +88,7 @@ public enum ItemAction: Equatable, Sendable {
         // What was made since the last commit cannot be there.
         let isOnGitHub = git?.github != nil && git?.mark(for: row.path, isFolder: row.isFolder) != .file(.new)
         if isOnGitHub { list.append(.openOnGitHub) }
+        list += Make.actions(for: [row], canZip: row.isItem ? row.path != "/" : row.kind == .thisFolder && canChange)
         list += [.copyPath(.plain), .copyPath(.quoted), .copyPath(.fromProject), .copyItem(isFolder: row.isFolder)]
         if !row.isFolder, InsideKind.pictures.contains((row.name as NSString).pathExtension.lowercased()) { list.append(.copyText) }
         if isOnGitHub { list.append(.copyGitHubLink) }
@@ -91,7 +101,7 @@ public enum ItemAction: Equatable, Sendable {
     /// Only what makes sense for all of them at once. Warp and command lines take one folder.
     public static func available(forSeveral rows: [LauncherRow], commands: [Command], canChange: Bool) -> [ItemAction] {
         let apps = commands.filter { if case .app = $0.target { true } else { false } }
-        return [.open, .showInFinder] + apps.map(ItemAction.run) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.moveTo, .copyTo, .trash] : [.copyTo])
+        return [.open, .showInFinder] + apps.map(ItemAction.run) + Make.actions(for: rows, canZip: true) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.moveTo, .copyTo, .trash] : [.copyTo])
     }
 
     /// Keeps the order; every typed word must be in the title.

@@ -124,7 +124,7 @@ import Testing
     @Test(arguments: [
         ("a.png", PreviewKind.picture), ("a.HEIC", .picture), ("a.svg", .quickLook), ("a.pdf", .pdf), ("a.swift", .text), ("a.md", .text), ("a.html", .text),
         ("Makefile", .text), ("a.weird", .text), ("a.mov", .quickLook), ("a.mp3", .quickLook), ("a.docx", .quickLook), ("a.rtf", .quickLook), ("a.ttf", .quickLook),
-        ("a.key", .quickLook), ("a.zip", .icon), ("a.dmg", .icon), ("Some.app", .icon),
+        ("a.key", .quickLook), ("a.zip", .archive), ("a.tar.gz", .archive), ("a.7z", .icon), ("a.dmg", .icon), ("Some.app", .icon),
     ])
     func byName(_ name: String, _ kind: PreviewKind) { #expect(PreviewKind.of(name) == kind) }
 }

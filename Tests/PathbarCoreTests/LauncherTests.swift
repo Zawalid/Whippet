@@ -290,7 +290,7 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
 
     @Test func inGroups() {
         let groups = ItemAction.available(for: LauncherRow(path: "/a.txt", name: "a.txt", isFolder: false), commands: [warp], isPinned: false, canChange: true).map(\.group)
-        #expect(groups == groups.sorted() && Set(groups).count == 3 && groups.last == ItemAction.trash.group)
+        #expect(groups == groups.sorted() && Set(groups).count == 4 && groups.last == ItemAction.trash.group)
     }
 
     @Test func typingFilters() {

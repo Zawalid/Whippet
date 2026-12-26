@@ -9,7 +9,7 @@ struct FooterView: View {
         HStack(spacing: 10) {
             WherePill(model: model)
             if let notice = model.notice {
-                NoticeView(notice: notice)
+                if notice.detail != nil { MadeView(notice: notice, hasKey: model.undoesMaking) { model.undoMaking() } } else { NoticeView(notice: notice) }
             } else if let work = model.work, work.isShown {
                 WorkView(work: work) { model.stopWork?() }
             } else if let about = model.about {
@@ -137,24 +137,67 @@ private struct AboutView: View {
     }
 }
 
-/// How far a long copy is.
+/// What was just made, and taking it back.
+private struct MadeView: View {
+    let notice: Notice
+    /// Whether Command-Z does it now. While something is typed, that key is for the text.
+    let hasKey: Bool
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(notice.text).fontWeight(.medium).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            Text(notice.detail ?? "").foregroundStyle(Theme.text2).monospacedDigit().lineLimit(1).truncationMode(.tail)
+            if notice.undoes {
+                Button(action: undo) {
+                    HStack(spacing: 3) {
+                        Text("Undo").foregroundStyle(Theme.text2).padding(.trailing, 4)
+                        if hasKey {
+                            KeyCap(text: "⌘", small: true)
+                            KeyCap(text: "Z", small: true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("Move it to the Trash")
+            }
+        }
+        .font(.system(size: 12.5))
+        .padding(.leading, 14)
+        .padding(.trailing, notice.undoes ? 9 : 14)
+        .modifier(FloatingPill())
+        .help([notice.text, notice.detail].compactMap(\.self).joined(separator: ", "))
+    }
+}
+
+/// How far something long is.
 private struct WorkView: View {
     let work: LauncherModel.Work
     let stop: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(work.words).foregroundStyle(Theme.text2).monospacedDigit().lineLimit(1).truncationMode(.middle)
+        HStack(spacing: 12) {
+            Text(work.title).fontWeight(.medium).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+            if let share = work.share {
+                Theme.hairline.frame(width: 130, height: 4)
+                    .overlay(alignment: .leading) { Theme.accentText.frame(width: 130 * share) }
+                    .clipShape(Capsule())
+                    .accessibilityLabel("\(Int(share * 100)) percent")
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+            if let amount = work.amount { Text(amount).foregroundStyle(Theme.text2).monospacedDigit().fixedSize() }
             Button(action: stop) { Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.text2).frame(width: 16, height: 16).contentShape(Circle()) }
                 .buttonStyle(.plain)
                 .help("Stop. Nothing half done is left behind.")
                 .accessibilityLabel("Stop")
         }
-        .font(.system(size: 12))
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
-        .frame(height: 28)
-        .background(Theme.chip, in: Capsule())
+        .font(.system(size: 12.5))
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .modifier(FloatingPill())
     }
 }
 

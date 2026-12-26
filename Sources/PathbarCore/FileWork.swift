@@ -165,7 +165,7 @@ public enum FileWork {
 
     // MARK: Parts
 
-    private static func join(_ folder: String, _ name: String) -> String { (folder == "/" ? "" : folder) + "/" + name }
+    static func join(_ folder: String, _ name: String) -> String { (folder == "/" ? "" : folder) + "/" + name }
 
     static func identity(_ path: String) -> Identity? {
         var info = stat()
@@ -191,7 +191,7 @@ public enum FileWork {
     }
 
     /// Gives an item another path on the same disk, if nothing is there.
-    private static func place(_ from: String, _ to: String) throws(Problem) {
+    static func place(_ from: String, _ to: String) throws(Problem) {
         if renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 { return }
         let reason = errno
         switch reason {
@@ -233,7 +233,7 @@ public enum FileWork {
         }
     }
 
-    private static func problem(_ reason: Int32, _ path: String) -> Problem {
+    static func problem(_ reason: Int32, _ path: String) -> Problem {
         switch reason {
         case EEXIST, ENOTEMPTY: .taken
         case EXDEV: .otherDisk
@@ -335,21 +335,32 @@ private final class Rules {
 }
 
 /// Everything in an item, without following links.
-private struct Tree {
-    private struct Entry: Hashable {
+struct Tree {
+    struct Entry: Hashable {
         /// Below the item; empty for itself.
         var path: String
         var kind: mode_t
         var size: Int64
         var changed: Int
+
+        /// `._name`, where disks that are not from a Mac keep what only macOS knows about `name`.
+        var isExtra: Bool { path.split(separator: "/").last?.hasPrefix("._") == true }
     }
 
-    private var entries: [Entry] = []
+    private(set) var entries: [Entry] = []
     private(set) var bytes: Int64 = 0
     /// Of the item itself.
     private(set) var flags: UInt32 = 0
 
     var stamp: Int { Set(entries).hashValue }
+    /// The same after looking at it in Finder, which leaves a file of its own in folders and so changes their date.
+    var ownStamp: Int {
+        Set(entries.lazy.filter { !$0.isExtra && !$0.path.hasSuffix("/.DS_Store") }.map { entry in
+            var entry = entry
+            if entry.kind == S_IFDIR { entry.changed = 0 }
+            return entry
+        }).hashValue
+    }
 
     init(_ path: String) throws(FileWork.Problem) {
         var problem: FileWork.Problem?

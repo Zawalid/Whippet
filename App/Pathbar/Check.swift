@@ -96,6 +96,17 @@ final class Check {
                     : FileWork.move(paths, into: folder, trash: trashed, progress: progress, isStopped: isStopped)
             },
             undo: { [trashed] done in FileWork.undo(done, trash: trashed) },
+            produce: { [isOurs] make, paths, progress, isStopped in
+                print("  PRODUCE \(make) \(paths.map { ($0 as NSString).lastPathComponent })")
+                return paths.allSatisfy(isOurs) ? Making.run(make, paths, progress: progress, isStopped: isStopped) : Making.Result()
+            },
+            unmake: { [isOurs] made in
+                FileWork.unmake(made) { path in
+                    print("  TRASH \(path)")
+                    if isOurs(path) { try FileManager.default.removeItem(atPath: path) }
+                    return path
+                }
+            },
             trash: { [isOurs] path in 
                 print("  TRASH \(path)")
                 if isOurs(path) { try FileManager.default.removeItem(atPath: path) }
@@ -323,6 +334,7 @@ final class Check {
         case .pdf(let document): "pdf \(document.pageCount)"
         case .folder(let items, let count, _): "folder \(items.prefix(5).map(\.name)) of \(count)"
         case .quickLook: "quick look"
+        case .archive(let list): "archive \(list.items.prefix(6).map(\.name)) of \(list.count)"
         case .project: "project \(model.gitDetails.map { $0.label + " " + $0.value })"
         case .changes(let text, let signs): "changes \(signs.count) lines \"\(text.string.prefix(40).replacingOccurrences(of: "\n", with: "|"))\""
         case .cloud: "cloud"
@@ -350,7 +362,8 @@ final class Check {
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
         let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
         print("STATE \(isVisible ? NSApp.isHidden ? "hidden" : "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
-        print("  rows \(model.rows.prefix(12).map(\.name))\(model.empty.map { " empty \"\($0.title)\" \"\($0.text)\" \($0.choices.map(\.title)) choice \"\(model.choice?.title ?? "")\"" } ?? "")\(model.notice.map { " notice " + $0.text } ?? "")")
+        print("  rows \(model.rows.prefix(12).map(\.name))\(model.empty.map { " empty \"\($0.title)\" \"\($0.text)\" \($0.choices.map(\.title)) choice \"\(model.choice?.title ?? "")\"" } ?? "")\(model.notice.map { " notice " + $0.text + ($0.detail.map { " | " + $0 } ?? "") + ($0.undoes ? " | Undo" : "") } ?? "")")
+        if let work = model.work { print("  work \(work.title) \(work.amount ?? "")") }
         if !model.marks.isEmpty { print("  marked \(model.marks.map(\.name))") }
         if let renaming = model.renaming { print("  renaming \(renaming.row.name)") }
         if let large = model.large { print("  large \((large as NSString).lastPathComponent)") }
@@ -360,7 +373,15 @@ final class Check {
         if model.isInside { print("  only inside files") }
         for row in model.rows { if let hit = row.hit { print("  SAYS \(row.name) line \(hit.line)\(hit.page.map { " page \($0)" } ?? "") \(hit.count) times \"\(hit.text)\" marks \(hit.marks.map { (hit.text as NSString).substring(with: $0) })") } }
         if let menu = model.dropMenu { print("  small menu \(model.entries(menu.which).map { ($0.isOn ? "*" : "") + $0.title }) highlight \(menu.highlighted)") }
-        if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"") }
+        if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"")
+            if menu.page != .actions || !menu.filter.isEmpty {
+                let lines = menu.shown.map { entry -> String in
+                    let part = if case .part(let row, _) = entry.kind { menu.pages[row.path].map { "\($0.pages)" } } else { String?.none }
+                    return [entry.title, menu.detail(entry), menu.weight(entry), part].compactMap(\.self).joined(separator: " | ")
+                }
+                print("  page \"\(menu.heading)\" \(lines) \(menu.foot ?? "")\(menu.page == .join ? " join " + menu.joinedWords : "")")
+            }
+        }
         if let editor = (NSApp.windows.first { $0 is LauncherPanel }?.firstResponder as? NSTextView) {
             print("  field \"\(editor.string)\" selection \(editor.selectedRange())")
         }
@@ -400,7 +421,7 @@ final class Check {
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),
-            "shift-left": ("\u{F702}", 123, [.shift, .numericPad, .function]), "shift-right": ("\u{F703}", 124, [.shift, .numericPad, .function]), "alt-left": ("\u{F702}", 123, [.option, .numericPad, .function]),
+            "shift-left": ("\u{F702}", 123, [.shift, .numericPad, .function]), "shift-right": ("\u{F703}", 124, [.shift, .numericPad, .function]), "alt-down": ("\u{F701}", 125, [.option, .numericPad, .function]), "alt-up": ("\u{F700}", 126, [.option, .numericPad, .function]), "alt-left": ("\u{F702}", 123, [.option, .numericPad, .function]),
             "page-up": ("\u{F72C}", 116, .function), "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
         ]
         if let key = keys[name] { press(key.0, key.1, key.2, launcher) } else { print("? key \(name)") }

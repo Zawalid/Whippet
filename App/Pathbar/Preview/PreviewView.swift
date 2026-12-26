@@ -75,6 +75,7 @@ struct PreviewView: View {
                     }
                 }
         case .folder(_, _, let icon): hero(LargeIcon(image: icon, row: model.row, side: 152), 178)
+        case .archive(let list): ArchivePreview(list: list, room: heroHeight + 6)
         case .quickLook(let url): well(QuickLookPreview(url: url))
         case .cloud(let size): hero(CloudPreview(size: size, isDownloading: model.isDownloading) { model.download() }, heroHeight)
         case .several(let rows, let icons): hero(StackPreview(rows: rows, icons: icons), heroHeight)
@@ -294,6 +295,39 @@ private struct FolderPreview: View {
                 Text("and \((count - shown.count).formatted()) more").font(.system(size: 13)).foregroundStyle(Theme.text3)
                     .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// The first things in a ZIP file, with what is in its folders below them.
+private struct ArchivePreview: View {
+    let list: ArchiveList
+    let room: CGFloat
+
+    var body: some View {
+        let places = max(Int((room - 34) / 32), 2)
+        let shown = list.items.count <= places && list.count <= places ? list.items : Array(list.items.prefix(places - 1))
+        VStack(alignment: .leading, spacing: 0) {
+            Text(list.items.isEmpty ? "There is nothing in it" : "In it").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text3)
+                .padding(.horizontal, 10).frame(height: 30)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, item in
+                HStack(spacing: 10) {
+                    Image(nsImage: Icons.byType(name: item.name, isFolder: item.isFolder)).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                    Text(item.name).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if !item.isFolder { Text(Making.size(item.size)).font(.system(size: 12)).foregroundStyle(Theme.text3).monospacedDigit().fixedSize() }
+                }
+                .font(.system(size: 13))
+                .padding(.leading, item.isInside ? 34 : 10)
+                .padding(.trailing, 10)
+                .frame(height: 32)
+                .background(index.isMultiple(of: 2) ? Theme.stripe : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+            if list.count > shown.count {
+                Text("and \((list.count - shown.count).formatted()) more").font(.system(size: 13)).foregroundStyle(Theme.text3).padding(.horizontal, 10).frame(height: 32)
             }
         }
     }

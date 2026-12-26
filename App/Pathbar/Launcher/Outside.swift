@@ -67,6 +67,12 @@ struct Outside {
     }
     var undo: @Sendable (_ done: [FileWork.Done]) -> FileWork.Result = { FileWork.undo($0, trash: Self.trashed) }
 
+    /// New files from these, each beside its original.
+    var produce: @Sendable (
+        _ make: Make, _ paths: [String], _ progress: @escaping @Sendable (Int64, Int64) -> Void, _ isStopped: @escaping @Sendable () -> Bool
+    ) -> Making.Result = { make, paths, progress, isStopped in Making.run(make, paths, progress: progress, isStopped: isStopped) }
+    var unmake: @Sendable (_ made: [FileWork.Made]) -> FileWork.Result = { FileWork.unmake($0, trash: Self.trashed) }
+
     /// Puts something in the Trash and says where it is now.
     nonisolated static let trashed: @Sendable (String) throws -> String = { path in
         var place: NSURL?

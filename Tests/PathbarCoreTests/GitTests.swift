@@ -172,9 +172,9 @@ struct GitTests {
         }
         #expect(titles("a.txt").contains("Copy branch name") && !titles("a.txt").contains("Open on GitHub"))
         state.settings.remotes = [.init(name: "origin", address: "git@github.com:me/thing.git")]
-        #expect(titles("a.txt") == ["Open", "Show in Finder", "Open with", "Quick Look", "Open on GitHub", "Copy path", "Copy path for the shell", "Copy path from the project", "Copy file", "Copy GitHub link", "Copy branch name", "Pin", "Rename", "Move to", "Copy to", "Move to Trash"])
+        #expect(titles("a.txt") == ["Open", "Show in Finder", "Open with", "Quick Look", "Open on GitHub", "Zip", "Copy path", "Copy path for the shell", "Copy path from the project", "Copy file", "Copy GitHub link", "Copy branch name", "Pin", "Rename", "Move to", "Copy to", "Move to Trash"])
         #expect(!titles("new.txt").contains("Open on GitHub") && titles("new.txt").contains("Copy branch name"))
-        #expect(ItemAction.available(for: LauncherRow(path: "/p/a", name: "a", isFolder: false), commands: [], isPinned: false, canChange: true, git: state).map(\.group) == [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2])
+        #expect(ItemAction.available(for: LauncherRow(path: "/p/a", name: "a", isFolder: false), commands: [], isPinned: false, canChange: true, git: state).map(\.group) == [0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3])
     }
 }
 

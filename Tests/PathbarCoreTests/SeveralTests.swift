@@ -12,9 +12,24 @@ private let warp = Command(word: "warp", title: "Open in Warp", target: .warp)
 @Suite struct ActionsForSeveral {
     @Test func onlyWhatWorksForAll() {
         let titles = ItemAction.available(forSeveral: [file, folder], commands: [warp, editor], canChange: true).map { $0.title(count: 2) }
-        #expect(titles == ["Open 2 items", "Show in Finder", "Open in Zed", "Copy paths", "Copy files", "Move to", "Copy to", "Move to Trash"])
+        #expect(titles == ["Open 2 items", "Show in Finder", "Open in Zed", "Zip", "Copy paths", "Copy files", "Move to", "Copy to", "Move to Trash"])
         let kept = ItemAction.available(forSeveral: [file, folder], commands: [], canChange: false)
         #expect(!kept.contains(.moveTo) && !kept.contains(.trash) && kept.contains(.copyTo))
+    }
+
+    @Test func newFilesFromWhatSuitsThem() {
+        func made(_ names: String...) -> [String] {
+            let rows = names.map { LauncherRow(path: "/h/" + $0, name: $0, isFolder: false) }
+            let all = rows.count > 1 ? ItemAction.available(forSeveral: rows, commands: [], canChange: true) : ItemAction.available(for: rows[0], commands: [], isPinned: false, canChange: true)
+            return all.filter { $0.group == 1 }.map(\.title)
+        }
+        #expect(made("a.png", "b.HEIC") == ["Make smaller", "Convert to", "Zip"] && made("a.jpg") == ["Make smaller", "Convert to", "Zip"] && made("a.gif") == ["Convert to", "Zip"])
+        #expect(made("a.pdf", "b.pdf") == ["Join PDFs", "Zip"] && made("a.pdf") == ["Zip"] && made("a.pdf", "b.png") == ["Zip"])
+        #expect(made("a.zip") == ["Unzip"] && made("a.zip", "b.tar.gz") == ["Unzip"] && made("a.zip", "b.txt") == ["Zip"] && made("a.svg") == ["Zip"])
+        #expect(Make.formats(for: ["a.png", "b.png"]).map { $0.title(count: 2) } == ["JPEG", "HEIC", "One PDF"] && Make.formats(for: ["a.heic"]).map { $0.title(count: 1) } == ["JPEG", "PNG", "PDF"])
+        #expect(Make.formats(for: ["a.png", "b.jpg"]).count == 4)
+        let disk = LauncherRow(kind: .thisFolder, path: "/", name: "Macintosh HD", isFolder: true)
+        #expect(!ItemAction.available(for: disk, commands: [], isPinned: false, canChange: false).contains(.make(.zip)))
     }
 
     @Test func oneFileHasRenameToo() {

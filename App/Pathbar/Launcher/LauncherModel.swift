@@ -7,7 +7,11 @@ import Synchronization
 struct Notice: Equatable {
     enum Action { case fullDiskAccess, automation }
     var text: String
+    /// Beside it, less strongly.
+    var detail: String?
     var action: Action?
+    /// Command-Z takes back what it tells of.
+    var undoes = false
     /// Stays until something else is done.
     var lasts = false
 
@@ -75,7 +79,9 @@ final class LauncherModel {
     /// Changes when the list is a new one, which is shown from its highlighted row.
     private(set) var revision = 0
     private(set) var notice: Notice?
-    private(set) var menu: ActionMenu?
+    private(set) var menu: ActionMenu? { didSet { if menu == nil { stopWeighing() } } }
+    /// Set to true to stop working out what the choices of the menu would weigh.
+    @ObservationIgnored var weighing: Flag?
     /// One of the small menus of the top bar and the footer.
     var dropMenu: DropMenu?
     /// Chosen in the All types menu. Only for this showing.
@@ -116,6 +122,8 @@ final class LauncherModel {
     var choosing: Choosing?
     var work: Work?
     @ObservationIgnored var stopWork: (() -> Void)?
+    /// Which one is under way.
+    @ObservationIgnored var working: Flag?
     /// Something waits for the work to end, such as quitting.
     @ObservationIgnored var workEnded: (() -> Void)?
     /// The last rename or move, until the panel closes.
@@ -753,6 +761,7 @@ final class LauncherModel {
             }
         case .mark(let step, let isHeld): whenSettled { $0.goesFourWays ? $0.markRun(down: step > 0) : $0.mark(step, isHeld: isHeld) }
         case .side(let step): whenSettled { $0.goSideways(step) }
+        case .reorder: break
         case .markSide(let step): whenSettled { $0.markRun(to: $0.highlighted + step) }
         case .showAs(let isGrid): show(asPictures: isGrid)
         case .resize(let larger): resizePictures(larger: larger)
@@ -828,11 +837,16 @@ final class LauncherModel {
         switch key {
         case .close, .actions: closeMenu()
         case .run: if let entry = menu?.selected { choose(entry) }
-        case .erase: if menu?.erase() == false { closeMenu() }
+        case .erase: if menu?.erase() == false { closeMenu() } else { weigh() }
         case .move(let step): menu?.move(step)
-        case .text(let text): menu?.type(text)
+        case .reorder(let step): menu?.reorder(step)
+        // Into a page, and back out of it.
+        case .side(let step): if step < 0 { _ = menu?.back() } else if let entry = menu?.selected, entry.page != nil { choose(entry) }
+        case .text(let text):
+            menu?.type(text)
+            weigh()
         case .preview: togglePreview()
-        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .side, .markSide, .showAs, .resize, .other: break
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .markSide, .showAs, .resize, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
@@ -1186,6 +1200,7 @@ final class LauncherModel {
         dropMenu = nil
         large = nil
         setNotice(nil)
+        stopWeighing()
         let canChange = rows.allSatisfy { !ProtectedPlaces.mustStay($0.path, home: home) }
         if rows.count > 1 {
             menu = ActionMenu(rows: rows, actions: ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange))
@@ -1240,8 +1255,10 @@ final class LauncherModel {
     func closeMenus() { (menu, dropMenu) = (nil, nil) }
 
     private func closeMenu() {
-        if let menu, menu.isOpenWith { openMenu(for: menu.rows) } else { menu = nil }
+        if menu?.back() != true { menu = nil }
     }
+
+    func changeMenu(_ work: (inout ActionMenu) -> Void) { if menu != nil { work(&menu!) } }
 
     func highlightInMenu(_ index: Int) { menu?.highlight(index) }
 
@@ -1251,6 +1268,11 @@ final class LauncherModel {
         case .app(let app):
             menu = nil
             openFile(row, with: app)
+        case .part: joinParts()
+        case .action(.smaller), .action(.convert), .action(.join):
+            guard let page = entry.page else { return }
+            menu?.open(page)
+            if page == .join { countPages() } else { weigh() }
         case .action(.openWith):
             let url = URL(filePath: row.path)
             quickly({ (NSWorkspace.shared.urlsForApplications(toOpen: url), NSWorkspace.shared.urlForApplication(toOpen: url)) }) { [weak self] apps, standard in
@@ -1269,6 +1291,15 @@ final class LauncherModel {
             menu = nil
             perform(action, rows)
         }
+    }
+
+    /// In the order the menu has them now, without those that cannot be.
+    func joinParts() {
+        guard let menu, menu.page == .join else { return }
+        // With only one left, making it says why.
+        let rows = menu.joined.count > 1 ? menu.joined : menu.parts
+        self.menu = nil
+        make(.join, rows)
     }
 
     private func perform(_ action: ItemAction, _ rows: [LauncherRow]) {
@@ -1305,7 +1336,8 @@ final class LauncherModel {
             usage.value.setPinned(on, .init(path: row.path, isFolder: row.isFolder))
             refresh(background: true)
             setNotice(Notice(text: on ? "Pinned \(row.name) to the start screen." : "Unpinned \(row.name)."))
-        case .openWith, .trash: break
+        case .make(let make): self.make(make, rows)
+        case .openWith, .smaller, .convert, .join, .trash: break
         }
     }
 }

@@ -75,6 +75,16 @@ pictures() {
   done
 }
 
+# Things to make others from: Trip is a folder, a and b are pictures, one and two are PDFs, pack.zip has a folder in it.
+materials() {
+  mkdir -p "$1"/{Trip,Pack}
+  echo hello >"$1/Trip/note.txt" && echo hello >"$1/Pack/inside.txt" && echo hello >"$1/Pack/more.txt"
+  (cd "$1" && zip -qr pack.zip Pack && rm -r Pack)
+  sips -s format jpeg -s formatOptions best -z 2000 3000 "$1/../../Pictures/Screenshots/bill.png" --out "$1/a.jpg" >/dev/null
+  cp "$1/a.jpg" "$1/b.jpg"
+  cp "$1/../../Downloads/pages.pdf" "$1/one.pdf" && cp "$1/one.pdf" "$1/two.pdf"
+}
+
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
 check() {
   local name="$1" options="$2" script="$3" home
@@ -86,7 +96,9 @@ check() {
   samples "$home"/Downloads
   [[ "$name" == git-* ]] && mkdir -p "$home/Personal/far" && projects "$home/Personal/Projects"
   [[ "$name" == inside-* ]] && sayings "$home"
-  [[ "$name" == grid-* ]] && pictures "$home"
+  [[ "$name" == grid-* || "$name" == make-* ]] && pictures "$home"
+  [[ "$name" == make-* ]] && materials "$home/Documents/Making"
+  [[ "$name" == make-long* ]] && head -c 150000000 /dev/urandom >"$home/Documents/Making/Trip/film.bin"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -377,6 +389,32 @@ run() {
   check grid-changed "" "$wide;wait:500;key:right;key:esc;vanish:Pictures/Shots/shot 02.png;open;wait:500;state;grid" 'rows ["Old", "shot 01.png", "shot 03.png"' 'highlight "shot 01.png"'
   check grid-reopen "" "$wide;key:right;key:down;key:esc;wait:200;open;wait:200;state;grid" 'highlight "shot 06.png"' 'GRID 5'
   check grid-words "--inside" "open;menu:kinds;key:down;key:down;key:return;type:late fee;key:cmd-f;key:cmd-y;wait:4000;state;grid" 'only inside files' '"bill.png"' '"letter.png"' 'GRID 4 in a row' 'SMALL bill.png: picture 600 × 400 framed 1' 'SMALL letter.png: picture 600 × 400 framed 1'
+
+  # New files from what is highlighted or marked: Trip, a.jpg, b.jpg, one.pdf, pack.zip, two.pdf.
+  local desk="open;paste:~/Documents/Making;key:return;wait:200" two pdfs
+  two="$desk;key:down;key:shift-down;key:shift-down;key:cmd-k"
+  pdfs="$desk;cmd-click:100,199;cmd-click:100,275;wait:100;key:cmd-k"
+  check make-list "" "$two;state;key:esc;key:esc;key:up;key:cmd-k;state" '"Make smaller", "Convert to", "Zip", "Copy paths"'
+  check make-smaller "" "$two;type:make sm;key:return;wait:1500;state;key:return;wait:900;state" 'page "Make 2 pictures smaller" ["For a message | 1600 × 1067, JPEG | ' 'now. The originals stay as they are.' 'notice 2 smaller pictures | ' ' | Undo' 'marked ["a small.jpg", "b small.jpg"]' 'highlight "b small.jpg"'
+  check make-smaller-one "" "$desk;key:down;key:cmd-k;type:message;state;key:return;wait:700;state" '"Make smaller for a message | ' 'notice Made a small.jpg | ' 'highlight "a small.jpg"' 'no:marked'
+  check make-convert-typed "" "$two;type:heic;state;key:return;wait:1200;state" 'page "heic" ["Convert to HEIC' 'marked ["a.heic", "b.heic"]'
+  check make-one-pdf "" "$two;type:one pdf;key:return;wait:900;state" 'highlight "Pictures.pdf"' '2 pages' 'no:renaming'
+  check make-page-and-back "" "$two;type:conv;key:right;wait:100;state;key:left;state;key:esc;state" 'page "Convert 2 pictures to"' 'highlight "Convert to"' 'marked ["a.jpg", "b.jpg"]'
+  check make-page-typing "" "$two;type:conv;key:return;type:zip;state" 'page "zip" ["Zip"]'
+  check make-undo "" "$two;type:heic;key:return;wait:1200;key:cmd-z;wait:500;state;key:cmd-z;wait:300;state" 'TRASH ' 'Moved 2 new files to the Trash.' 'rows ["Trip", "a.jpg", "b.jpg", "one.pdf"' 'no:marked ["a.jpg"'
+  check make-undo-changed "" "$desk;key:down;key:cmd-k;type:heic;key:return;wait:900;put:Documents/Making/a.heic;key:cmd-z;wait:500;state" 'changed' 'Nothing was undone.' 'no:TRASH'
+  check make-join "" "$pdfs;type:join;key:return;wait:500;state;key:alt-down;state;key:return;wait:900;state;key:cmd-a;paste:rent.pdf;key:return;wait:500;state;key:cmd-z;wait:500;state" 'page "Join 2 PDFs in this order" ["one.pdf | count(2)", "two.pdf | count(2)"]' 'join 4 pages' '["two.pdf | count(2)", "one.pdf | count(2)"]' 'PRODUCE join ["two.pdf", "one.pdf"]' 'renaming Joined.pdf' 'highlight "rent.pdf"' 'Moved rent.pdf to the Trash.'
+  check make-zip "" "$desk;key:cmd-k;type:zip;key:return;wait:700;state;preview" 'notice Made Trip.zip | ' 'highlight "Trip.zip"'
+  check make-zip-several "" "$two;type:zip;key:return;wait:700;state" 'highlight "Archive.zip"'
+  check make-unzip "" "$desk;type:pack;wait:300;preview;key:cmd-k;type:unzip;key:return;wait:900;state" 'archive ["Pack", "inside.txt", "more.txt"] of 3' 'notice Unzipped into pack | 2 files' 'highlight "pack"'
+  check make-unzip-damaged "" "put:Documents/Making/bad.zip;$desk;type:bad;wait:200;key:cmd-k;type:unzip;key:return;wait:700;state" 'bad.zip could not be done: it is damaged.' 'no:Undo'
+  check make-from-search "" "open;type:one.pdf;wait:300;key:cmd-k;type:zip;key:return;wait:900;state" 'at ~/Documents/Making text "" highlight "one.pdf.zip"'
+  check make-long-stays "" "$desk;key:cmd-k;type:zip;key:return;wait:900;state;key:down;key:cmd-k;type:zip;key:return;wait:100;state;wait:12000;state" 'work Zipping Trip' ' of 150 MB' 'The last one is not finished yet.' 'highlight "a.jpg"' 'notice Made Trip.zip'
+  check make-long-closed "" "$desk;key:cmd-k;type:zip;key:return;wait:600;key:esc;wait:12000;open;wait:200;state" 'STATE open' 'notice Made Trip.zip' 'no: | Undo'
+  check make-join-undo "" "$pdfs;type:join;key:return;wait:300;key:return;wait:900;key:cmd-z;wait:500;state" 'Moved Joined.pdf to the Trash.' 'no:renaming'
+  check make-erase-weighs "" "$two;type:heic;wait:900;key:back;key:back;key:back;wait:900;state" 'page "h" ' 'no:Convert to HEIC | …' 'no:Convert to one PDF | …'
+  check make-meanwhile-marks "" "$desk;key:down;key:cmd-k;type:heic;key:return;key:down;key:shift-down;key:shift-down;wait:900;state" 'marked ["b.jpg", "one.pdf"]' 'notice Made a.heic'
+  check make-meanwhile "" "$two;type:heic;key:return;type:trip;wait:1200;state" 'text "trip"' 'notice Made 2 new pictures'
 
   # Staying open, and the other form of the path.
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'

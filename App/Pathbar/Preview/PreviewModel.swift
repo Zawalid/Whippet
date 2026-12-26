@@ -21,6 +21,8 @@ final class PreviewModel {
         /// What changed in a file since the last commit.
         case changes(NSAttributedString, signs: [GitDiff.Line.Kind?])
         case quickLook(URL)
+        /// What is in a ZIP file.
+        case archive(ArchiveList)
         /// Only in the cloud, with its size.
         case cloud(Int64)
         /// The marked items together.
@@ -359,6 +361,12 @@ struct PreviewReader: Sendable {
         switch PreviewKind.of(row.name) {
         case .icon: return icon()
         case .quickLook: return answer(.quickLook(URL(filePath: row.path)))
+        case .archive:
+            guard let list = Making.contents(of: row.path) else { return icon("It cannot be read") }
+            let files = list.files == 1 && !list.isCut ? "1 file" : "\(list.isCut ? "More than " : "")\(list.files.formatted()) files"
+            var listed = answer(.archive(list), [.init("Holds", files)])
+            if !list.isCut { listed.details.insert(.init("Unzipped", Self.size(list.bytes)), at: (listed.details.firstIndex { $0.label == "Size" } ?? 0) + 1) }
+            return listed
         case .pdf:
             guard let document = PDFDocument(url: URL(filePath: row.path)) else { return icon() }
             if document.isLocked { return icon("Locked with a password") }

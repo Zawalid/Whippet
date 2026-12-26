@@ -7,8 +7,11 @@ public enum PreviewKind: Equatable, Sendable {
     /// To be read as text, and shown by its icon when it turns out not to be.
     case text
     case quickLook, icon
+    /// What is in it is listed.
+    case archive
 
     public static func of(_ name: String) -> PreviewKind {
+        if Archive.isArchive(name) { return .archive }
         if IndexRules.isPackage(name) {
             // Some documents are folders, such as those of Pages and Keynote.
             let ending = (name as NSString).pathExtension.lowercased()

@@ -62,7 +62,6 @@ private func folder(_ names: [String], folders: [String] = []) -> FolderContents
     }
 
     @Test func leavesOutWhatNamesShare() {
-        func shot(_ day: String, _ time: String) -> String { "Screenshot \(day) at \(time).png" }
         #expect(PictureGrid.captions([[shot("2026-12-26", "14.22.10"), shot("2026-12-26", "14.21.52")], [shot("2026-12-25", "11.08.15")]])
             == [["14.22.10", "14.21.52"], ["11.08.15"]])
         // Of several days at once, the day is what tells them apart.
@@ -74,8 +73,16 @@ private func folder(_ names: [String], folders: [String] = []) -> FolderContents
         #expect(PictureGrid.captions([[shot("2026-12-26", "14.22.10"), "logo.svg", shot("2026-12-26", "14.21.52"), "Edited"]]) == [["14.22.10", "logo.svg", "14.21.52", "Edited"]])
     }
 
+    private func shot(_ day: String, _ time: String) -> String { "Screenshot \(day) at \(time).png" }
+
+    @Test func shortensPicturesOfSeveralKinds() {
+        let old = shot("2026-12-26", "14.22.10")
+        #expect(PictureGrid.captions([["Screenshot 2026-12-26 at 14.22.10 small.jpg", old, shot("2026-12-26", "14.21.52")]]) == [["14.22.10 small", "14.22.10", "14.21.52"]])
+        #expect(PictureGrid.captions([["Screenshot 2026-12-26 at 14.22.10.jpg", old, shot("2026-12-26", "14.21.52")]]) == [["14.22.10.jpg", "14.22.10.png", "14.21.52"]])
+    }
+
     @Test func keepsOtherNamesWhole() {
-        let names = ["IMG_2041.heic", "IMG_2042.heic", "Tickets.pdf", ".env", "a b.png", "a b.jpg", "", " "]
+        let names = ["IMG_2041.heic", "IMG_2042.heic", "Tickets.pdf", ".env", "a b.png", "a b.pdf", "", " "]
         #expect(PictureGrid.captions([names]) == [names])
         #expect(PictureGrid.captions([["Lisbon 1.png", "Lisbon.png"]]) == [["Lisbon 1.png", "Lisbon.png"]])
         #expect(PictureGrid.captions([]) == [] && PictureGrid.captions([[]]) == [[]])

@@ -110,12 +110,13 @@ struct DropMenuView: View {
 struct MenuRow: ViewModifier {
     static let height: CGFloat = 33
     let isSelected: Bool
+    var height = MenuRow.height
 
     func body(content: Content) -> some View {
         content
             .font(.system(size: 13.5))
             .padding(.horizontal, 10)
-            .frame(height: Self.height)
+            .frame(height: height)
             .background(isSelected ? Theme.highlight : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
     }
