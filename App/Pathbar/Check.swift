@@ -83,6 +83,10 @@ final class Check {
             key(value, launcher)
             isHeld = false
         case "vanish": if isOurs(home + "/" + value) { try? FileManager.default.removeItem(atPath: home + "/" + value) }
+        // Runs in the real Warp: `real-warp:<command line>` in the folder shown.
+        case "real-warp":
+            let folder = launcher.model.nav.folder ?? home
+            do { try await Opener.run(Command(word: "check", title: "", target: .shell(value)), path: folder, isFolder: true) } catch { print("  \(error.localizedDescription)") }
         case "erase": search?.erase()
         case "template":
             let folder = store.appending(path: "Templates")

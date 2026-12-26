@@ -126,13 +126,59 @@ private let folder = "/Users/w/Projects"
         #expect(try JSONDecoder().decode(Shortcut.self, from: JSONEncoder().encode(Shortcut.bar)) == .bar)
     }
 
-    @Test func editorCommands() {
-        let names = ["com.microsoft.VSCode": "Visual Studio Code", "dev.zed.Zed": "Zed"]
-        let words = { (chosen: [String]) in Editors.commands(chosen) { names[$0] }.map(\.word) }
-        #expect(words(["com.microsoft.VSCode", "dev.zed.Zed"]) == ["warp", "code", "zed"])
-        #expect(words(["dev.zed.Zed"]) == ["warp", "code"])
-        #expect(words([]) == ["warp"])
-        #expect(words(["not.installed", "dev.zed.Zed"]) == ["warp", "code"])
+    private static let names = ["com.microsoft.VSCode": "Visual Studio Code", "dev.zed.Zed": "Zed"]
+    private func name(_ id: String) -> String? { Self.names[id] }
+
+    @Test func theFirstListKeepsTheEditorsChosenBefore() {
+        let words = { (chosen: [String]) in CommandList.first(editors: chosen, name: name).map(\.word) }
+        #expect(words(["com.microsoft.VSCode", "dev.zed.Zed"]) == ["warp", "code", "zed", "claude"])
+        #expect(words(["dev.zed.Zed"]) == ["warp", "code", "claude"])
+        #expect(words([]) == ["warp", "claude"])
+        #expect(words(["not.installed", "dev.zed.Zed"]) == ["warp", "code", "claude"])
+        #expect(CommandList.first(editors: [], name: name).last?.target == .shell("claude"))
+    }
+
+    @Test func onlyUsableCommandsAreOffered() throws {
+        let saved = [
+            SavedCommand(word: "z", target: .app(bundleID: "dev.zed.Zed")),
+            SavedCommand(word: "dev", target: .shell("npm run dev")),
+            SavedCommand(word: "Z", target: .warp),
+            SavedCommand(word: "", target: .warp),
+            SavedCommand(word: "two words", target: .warp),
+            SavedCommand(word: "a/b", target: .warp),
+            SavedCommand(word: "~x", target: .warp),
+            SavedCommand(word: "New", target: .warp),
+            SavedCommand(word: "gone", target: .app(bundleID: "not.installed")),
+            SavedCommand(word: "nothing", target: .shell("  ")),
+        ]
+        let offered = CommandList.commands(saved, name: name)
+        #expect(offered.map(\.word) == ["z", "dev"])
+        #expect(offered.map(\.title) == ["Open in Zed", "Run npm run dev in Warp"])
+        let problems = saved.map { CommandList.problem(with: $0, in: saved, name: name) }
+        #expect(problems.prefix(2).allSatisfy { $0 == nil } && problems.dropFirst(2).allSatisfy { $0 != nil })
+        #expect(problems[2]?.contains("already") == true)
+        #expect(try JSONDecoder().decode([SavedCommand].self, from: JSONEncoder().encode(saved)) == saved)
+    }
+
+    @Test func spacesAroundAWordDoNotCount() {
+        let saved = [SavedCommand(word: " z ", target: .warp)]
+        #expect(CommandList.commands(saved, name: name).map(\.word) == ["z"])
+    }
+
+    @Test func warpTabFile() {
+        #expect(WarpLink.tab(folder: "/a/it's \"b\" \\ #1\nx", command: "echo \"$HOME\" \\ é", title: "dev") == """
+            name = "dev"
+
+            [[panes]]
+            id = "main"
+            type = "terminal"
+            directory = "/a/it's \\"b\\" \\\\ #1\\u000Ax"
+            commands = ["echo \\"$HOME\\" \\\\ é"]
+
+            """)
+        // Warp would ask to fill this in.
+        #expect(WarpLink.tab(folder: "/a/{{x}}", command: "ls", title: "x") == nil)
+        #expect(WarpLink.openTab(named: "pathbar-1")?.absoluteString == "warp://tab_config/pathbar-1")
     }
 }
 

@@ -10,7 +10,15 @@ final class Preferences {
 
     var launcherShortcut: Shortcut { didSet { save(launcherShortcut, "barShortcut") } }
     var warpShortcut: Shortcut { didSet { save(warpShortcut, "warpShortcut") } }
-    var editors: [String] { didSet { store.set(editors, forKey: "editors") } }
+    /// As written in settings, finished or not.
+    var savedCommands: [SavedCommand] {
+        didSet {
+            store.set(try? JSONEncoder().encode(savedCommands), forKey: "commands")
+            commands = Self.offered(savedCommands)
+        }
+    }
+    /// The ones that can be used.
+    private(set) var commands: [Command]
     /// Folder names left out of searches.
     var skipped: [String] {
         didSet {
@@ -34,13 +42,17 @@ final class Preferences {
         }
         launcherShortcut = shortcut("barShortcut") ?? .bar
         warpShortcut = shortcut("warpShortcut") ?? .warp
-        editors = store.stringArray(forKey: "editors")
-            ?? ["com.microsoft.VSCode", "dev.zed.Zed"].first { Opener.appName($0) != nil }.map { [$0] } ?? []
+        let saved = store.data(forKey: "commands").flatMap { try? JSONDecoder().decode([SavedCommand].self, from: $0) }
+            ?? CommandList.first(
+                // Before commands could be edited, only editors were chosen.
+                editors: store.stringArray(forKey: "editors") ?? ["com.microsoft.VSCode", "dev.zed.Zed"].first { Opener.appName($0) != nil }.map { [$0] } ?? [],
+                name: Opener.appName)
+        (savedCommands, commands) = (saved, Self.offered(saved))
         skipped = store.stringArray(forKey: "skipped") ?? IndexRules.defaultSkipped.sorted()
     }
 
-    var commands: [Command] {
-        Editors.commands(editors) { Opener.appName($0) }
+    private static func offered(_ saved: [SavedCommand]) -> [Command] {
+        CommandList.commands(saved, name: Opener.appName)
     }
 
     private func save(_ shortcut: Shortcut, _ key: String) {

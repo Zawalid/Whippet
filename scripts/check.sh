@@ -74,6 +74,8 @@ run() {
   check new-start "" "open;type:new a.md;state;key:return" 'Go into a folder first' 'no:MAKE'
   check new-no-actions "" "$embers;type:new a.md;key:cmd-k;key:cmd-c;key:cmd-return;key:cmd-y;state" 'no:menu [' 'no:COPY' 'no:FINDER' 'STATE open'
   check new-item "" "$embers;type:./new a.md;state" 'no:Create a.md'
+  check claude "" "$embers;type:claude;state;key:return;wait:200;state" 'highlight "Run claude in Warp"' 'RUN claude /' 'STATE closed'
+  check claude-file "" "open;type:contr;key:cmd-k;type:claude;key:return;wait:200" 'RUN claude /' 'Contract.pdf'
   wait
   rm -r "${HOMES[@]}"
 }

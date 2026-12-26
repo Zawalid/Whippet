@@ -5,7 +5,7 @@ import Testing
 @testable import PathbarCore
 
 private let home = "/Users/me"
-private let warp = Editors.warp
+private let warp = CommandList.warp
 private let builder = ListBuilder(home: home, rules: IndexRules(home: home))
 
 private func contents(_ path: String, _ folders: [String], _ files: [String] = []) -> FolderContents {

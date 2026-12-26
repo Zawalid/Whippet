@@ -24,13 +24,22 @@ Control-Option-L opens and closes the panel in any app. Over Finder it starts in
 | Backspace with nothing typed, Command-Up | Up one folder |
 | Tab, `/` | Go into the highlighted folder |
 | Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
-| Command-K | All actions: open with, copy path, pin, move to Trash and more |
+| Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
 | Command-Y | Quick Look |
 | Command-C, Shift-Command-C | Copy the path, or the file itself |
 | Escape | Close |
 
-Inside a folder, `warp` and `code` (one word for each editor chosen in settings) open it there. Control-Option-W opens
-Warp in the folder of the Finder window in front.
+Command-A selects the path too. The panel reopens where you left it.
+
+Inside a folder, these words act on it:
+
+- `new notes.md` makes that file. `new` alone lists the sorts of file, with your own templates from the Templates folder
+  (open it from settings). A file is never overwritten.
+- `warp`, `code` and `claude` open the folder in Warp or an editor, or run a command there. Change the list in settings:
+  each word opens an app or runs a command line in Warp. For that Pathbar puts a small file in `~/.warp/tab_configs` and
+  removes it after half a minute.
+
+Control-Option-W opens Warp in the folder of the Finder window in front.
 
 ## Permissions
 

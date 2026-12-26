@@ -99,16 +99,16 @@ struct SettingsView: View {
                     }
                     .padding(.bottom, 12)
                 }
-                section("Editors")
+                section("Commands")
                 card {
-                    ForEach(editorChoices, id: \.self) { bundleID in
-                        line(Opener.appName(bundleID) ?? bundleID, word(bundleID)) {
-                            Toggle("", isOn: chosen(bundleID)).toggleStyle(.switch).labelsHidden().tint(Theme.accentText)
-                        }
-                        separator
+                    line("Words", "Typed inside a folder, they act on that folder. They are in the action list too.") {
+                        addMenu
                     }
-                    line("Another app", "Any app that opens a folder.") {
-                        Button("Add…") { add() }
+                    ForEach($preferences.savedCommands) { $command in
+                        separator
+                        CommandLine(command: $command, problem: CommandList.problem(with: command, in: preferences.savedCommands, name: Opener.appName)) {
+                            preferences.savedCommands.removeAll { $0.id == command.id }
+                        }
                     }
                 }
                 section("New files")
@@ -160,34 +160,35 @@ struct SettingsView: View {
         return refused ? "macOS refused these keys." : nil
     }
 
-    private var editorChoices: [String] {
-        var ids = Editors.known.map(\.bundleID).filter { Opener.appName($0) != nil }
-        ids += preferences.editors.filter { !ids.contains($0) && Opener.appName($0) != nil }
-        return ids
-    }
-
-    private func word(_ bundleID: String) -> String {
-        guard case let command? = preferences.commands.first(where: { $0.target == .app(bundleID: bundleID) }) else {
-            return "Not offered."
+    private var addMenu: some View {
+        Menu("Add") {
+            Button("Command Line in Warp") { add("", .shell("")) }
+            if !preferences.savedCommands.contains(where: { $0.target == .warp }) { Button("Open in Warp") { add("warp", .warp) } }
+            Divider()
+            ForEach(CommandList.editors.map(\.bundleID).filter { !has($0) }, id: \.self) { bundleID in
+                if let app = Opener.appName(bundleID) { Button(app) { add(app, bundleID) } }
+            }
+            Button("Other App…") { chooseApp() }
         }
-        return "Type \(command.word) inside a folder."
+        .fixedSize()
     }
 
-    private func chosen(_ bundleID: String) -> Binding<Bool> {
-        Binding(
-            get: { preferences.editors.contains(bundleID) },
-            set: { on in
-                preferences.editors.removeAll { $0 == bundleID }
-                if on { preferences.editors.append(bundleID) }
-            })
+    private func has(_ bundleID: String) -> Bool { preferences.savedCommands.contains { $0.target == .app(bundleID: bundleID) } }
+
+    private func add(_ app: String, _ bundleID: String) {
+        add(CommandList.word(for: bundleID, named: app, in: preferences.savedCommands), .app(bundleID: bundleID))
     }
 
-    private func add() {
+    private func add(_ word: String, _ target: Command.Target) {
+        preferences.savedCommands.append(SavedCommand(word: word, target: target))
+    }
+
+    private func chooseApp() {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(filePath: "/Applications")
         panel.allowedContentTypes = [.application]
         guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
-        if !preferences.editors.contains(id) { preferences.editors.append(id) }
+        add(url.deletingPathExtension().lastPathComponent, id)
     }
 
     private func section(_ title: String) -> some View {
@@ -214,6 +215,47 @@ struct SettingsView: View {
             control()
         }
         .padding(.vertical, 8)
+    }
+}
+
+/// One command: its word, what it does, and a button to remove it.
+private struct CommandLine: View {
+    @Binding var command: SavedCommand
+    let problem: String?
+    let remove: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                CommandIcon(command: Command(word: command.word, title: "", target: command.target), size: 18)
+                field("word", $command.word).frame(width: 110)
+                switch command.target {
+                case .warp: Text("Open in Warp")
+                case .app(let bundleID): Text("Open in \(Opener.appName(bundleID) ?? bundleID)").lineLimit(1)
+                case .shell(let line):
+                    field("npm run dev", Binding(get: { line }, set: { command.target = .shell($0) })).monospaced()
+                }
+                Spacer(minLength: 0)
+                Button(action: remove) {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.text3)
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(command.word)")
+            }
+            if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Theme.cautionText).padding(.leading, 28) }
+        }
+        .font(.system(size: 13))
+        .padding(.vertical, 8)
+    }
+
+    private func field(_ hint: String, _ text: Binding<String>) -> some View {
+        TextField(hint, text: text)
+            .textFieldStyle(.plain)
+            .autocorrectionDisabled()
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .overlay { Capsule().strokeBorder(Theme.keyEdge) }
     }
 }
 

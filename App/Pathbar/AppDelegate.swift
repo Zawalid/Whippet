@@ -132,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let context = try await FinderBridge.context()
                 guard let folder = context.folder else { throw OpenError("This Finder window does not show a folder.") }
                 launcher.close()
-                try await Opener.run(Editors.warp, path: folder, isFolder: true)
+                try await Opener.run(CommandList.warp, path: folder, isFolder: true)
             } catch {
                 launcher.open(overFinder: false)
                 launcher.model.report(error)

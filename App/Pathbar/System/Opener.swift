@@ -30,11 +30,47 @@ enum Opener {
                 throw OpenError("Warp is not installed.")
             }
             NSWorkspace.shared.open(link)
+        case .shell(let line):
+            try runInWarp(line, folder: isFolder ? path : PathForms.parent(path) ?? "/", title: command.word)
         case .app(let bundleID):
             guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
                 throw OpenError("That app is not installed.")
             }
             try await open(path, with: app)
+        }
+    }
+
+    /// Each run has a file of its own: with a shared one, a slow Warp could run the command in the folder asked for before.
+    private static func runInWarp(_ line: String, folder: String, title: String) throws {
+        let configs = URL.homeDirectory.appending(path: ".warp/tab_configs")
+        let name = "pathbar-" + UUID().uuidString.prefix(8).lowercased()
+        guard let link = WarpLink.openTab(named: name), NSWorkspace.shared.urlForApplication(toOpen: link) != nil else {
+            throw OpenError("Warp is not installed.")
+        }
+        guard let text = WarpLink.tab(folder: folder, command: line, title: title) else {
+            throw OpenError("Warp cannot run a command in a folder with {{ in its path.")
+        }
+        let file = configs.appending(path: name + ".toml")
+        try FileManager.default.createDirectory(at: configs, withIntermediateDirectories: true)
+        removeOldTabs(in: configs)
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        guard NSWorkspace.shared.open(link) else {
+            try? FileManager.default.removeItem(at: file)
+            throw OpenError("Warp did not open.")
+        }
+        // Long enough for Warp to start. Until then it is in Warp's menu of tabs.
+        Task {
+            try? await Task.sleep(for: .seconds(30))
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Those left when Pathbar was quit within the half minute.
+    private static func removeOldTabs(in configs: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: configs, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.lastPathComponent.wholeMatch(of: /pathbar-[0-9a-f]{8}\.toml/) != nil {
+            let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let date, date.timeIntervalSinceNow < -60 { try? FileManager.default.removeItem(at: file) }
         }
     }
 }

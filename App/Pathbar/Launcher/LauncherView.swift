@@ -283,7 +283,7 @@ private struct SectionHeader: View {
 extension Command {
     var bundleID: String {
         switch target {
-        case .warp: "dev.warp.Warp-Stable"
+        case .warp, .shell: "dev.warp.Warp-Stable"
         case .app(let id): id
         }
     }
