@@ -36,8 +36,8 @@ final class SettingsWindow {
     var number: Int { window.windowNumber }
 
     func present() {
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        if !Unseen.isOn { NSApp.activate() }
+        window.present()
     }
 
     func close() { window.close() }

@@ -5,7 +5,10 @@ import SwiftUI
 @MainActor
 final class StatusItemController: NSObject, NSPopoverDelegate {
     let model: MenuBarModel
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    /// None in checks, where it would push the other icons aside.
+    private let item = Unseen.isOn ? nil : NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    /// What the panel hangs from then.
+    private lazy var stand = NSPanel(contentRect: NSRect(x: 200, y: 600, width: 24, height: 24), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private let popover = NSPopover()
     private let menu: NSMenu
     private var monitors: [Any] = []
@@ -15,11 +18,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         (self.model, self.menu) = (model, menu)
         super.init()
         model.close = { [weak self] in self?.close() }
-        item.button?.image = Self.glyph()
-        item.button?.setAccessibilityLabel("Pathbar")
-        item.button?.target = self
-        item.button?.action = #selector(clicked)
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item?.button?.image = Self.glyph()
+        item?.button?.setAccessibilityLabel("Pathbar")
+        item?.button?.target = self
+        item?.button?.action = #selector(clicked)
+        item?.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         popover.behavior = .applicationDefined
         popover.animates = false
         popover.delegate = self
@@ -29,9 +32,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             close()
-            item.menu = menu
-            item.button?.performClick(nil)
-            item.menu = nil
+            item?.menu = menu
+            item?.button?.performClick(nil)
+            item?.menu = nil
         } else if popover.isShown {
             close()
         } else {
@@ -40,7 +43,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     }
 
     func show() {
-        guard let button = item.button else { return }
+        if Unseen.isOn { stand.present() }
+        guard let button = item?.button ?? stand.contentView else { return }
         // Closing Settings hides the app.
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         model.refresh()
@@ -50,6 +54,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         // It would take the menu bar's, which is dark over a dark wallpaper.
         popover.appearance = NSApp.effectiveAppearance
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if Unseen.isOn {
+            host.view.window?.alphaValue = 0
+            host.view.window?.ignoresMouseEvents = true
+            // What the person does meanwhile is not meant for it.
+            return
+        }
         host.view.window?.makeKey()
         // A panel of an app that is not in front is not told about clicks elsewhere.
         let outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
@@ -80,7 +90,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     /// A click on the icon itself is for `clicked`, which would open the panel again if it were closed already.
     private func closeFromOutside() {
-        if item.button?.window?.frame.contains(NSEvent.mouseLocation) == true, NSEvent.pressedMouseButtons != 0 { return }
+        if item?.button?.window?.frame.contains(NSEvent.mouseLocation) == true, NSEvent.pressedMouseButtons != 0 { return }
         close()
     }
 

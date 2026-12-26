@@ -6,6 +6,7 @@ import PathbarCore
 /// Runs the real app on a given folder with scripted keys and prints what happens, for tests and measurements:
 /// `Pathbar --check <home> [--light] --script "open;type:proj;return;state"`.
 /// It keeps its own index, settings and history, and only prints what it would open, copy or delete.
+/// Nothing is seen on screen and the keyboard stays where it is, unless `--show` is given, for pictures.
 @MainActor
 final class Check {
     let home: String
@@ -33,6 +34,7 @@ final class Check {
         self.home = home
         script = (value("--script") ?? "open").split(separator: ";").map(String.init)
         isLight = arguments.contains("--light")
+        Unseen.isOn = !arguments.contains("--show")
         hasAccess = !arguments.contains("--no-access")
         store = URL.temporaryDirectory.appending(path: "pathbar-check-\(getpid())")
         defaults = UserDefaults(suiteName: "com.zawalid.pathbar.scripted")!
@@ -162,7 +164,7 @@ final class Check {
             launcher.model.finderAnswered(.success(FinderContext(windowID: 7, folder: names[0], selection: names.count > 1 ? names[1] : nil)), session: sessions.last ?? 0)
         case "type": for letter in value { say("type \(letter)", timed(launcher) { press(String(letter), 0, [], launcher) }) }
         case "paste":
-            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+            (launcher.panel.firstResponder as? NSTextView)?.selectAll(nil)
             (launcher.panel.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
         case "click", "cmd-click", "shift-click":
             let flags: NSEvent.ModifierFlags = parts[0] == "cmd-click" ? .command : parts[0] == "shift-click" ? .shift : []
@@ -173,7 +175,7 @@ final class Check {
                 NSEvent.mouseEvent(
                     with: type, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: launcher.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-                ).map(NSApp.sendEvent)
+                ).map(launcher.panel.sendEvent)
                 try? await Task.sleep(for: .milliseconds(30))
             }
         case "key": say(step, timed(launcher) { key(value, launcher) })
@@ -278,7 +280,9 @@ final class Check {
             with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: launcher.panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
             isARepeat: isHeld, keyCode: code) else { return }
-        NSApp.sendEvent(event)
+        // As the system does it, but straight to the panel, which does not have the keyboard.
+        if !flags.isDisjoint(with: [.command, .control]), launcher.panel.performKeyEquivalent(with: event) { return }
+        launcher.panel.sendEvent(event)
     }
 
     private func key(_ name: String, _ launcher: LauncherController) {

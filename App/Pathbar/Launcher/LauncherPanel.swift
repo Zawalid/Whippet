@@ -77,7 +77,7 @@ final class LauncherPanel: NSPanel {
         title = "Pathbar"
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !Unseen.isOn }
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {

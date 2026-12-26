@@ -20,7 +20,7 @@ final class PreviewPanel {
         panel.setFrame(
             NSRect(x: launcher.frame.midX - size.width / 2, y: max(launcher.frame.midY - size.height / 2, screen.minY + 20), width: size.width, height: size.height),
             display: true)
-        panel.orderFrontRegardless()
+        panel.present(asKey: false)
     }
 
     var isVisible: Bool { panel?.isVisible == true }

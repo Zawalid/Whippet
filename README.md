@@ -94,8 +94,9 @@ Data stays in `~/Library/Application Support/Pathbar`. The app uses no network.
 ## Tests and measurements
 
 - `scripts/test.sh` runs the package tests.
-- `scripts/check.sh` drives the real, built panel with keys on made-up files and checks what it does.
+- `scripts/check.sh` drives the real, built panel with keys on made-up files and checks what it does. It runs unseen
+  and leaves the keyboard alone.
 - `swift run -c release pathbar-bench` times the index.
 - `Pathbar.app/Contents/MacOS/Pathbar --check <folder> [--light] --script "open;type:proj;key:return;state"` drives the real
   panel with keys, on its own index and settings, and prints what it would open instead of opening it. `measure` as a
-  step prints the timings. The steps are in `App/Pathbar/Check.swift`.
+  step prints the timings, and `--show` lets you see the panel. The steps are in `App/Pathbar/Check.swift`.

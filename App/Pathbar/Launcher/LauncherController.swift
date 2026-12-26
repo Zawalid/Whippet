@@ -59,7 +59,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     func toggle() {
         if !panel.isVisible { return open() }
         // Kept open while another app has the keyboard: the shortcut brings the keyboard back.
-        if panel.isKeyWindow { close() } else { panel.makeKeyAndOrderFront(nil) }
+        if panel.isKeyWindow { close() } else { panel.present() }
     }
 
     func open(overFinder: Bool? = nil) {
@@ -88,7 +88,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         panel.contentView?.layoutSubtreeIfNeeded()
         // Closing Settings hides the app, to give the keyboard back to the one before it.
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
-        panel.makeKeyAndOrderFront(nil)
+        panel.present()
     }
 
     func close() {

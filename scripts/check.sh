@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drives the real panel with keys on made-up files and checks what it does. Opens nothing, copies nothing, and keeps
-# its own index and settings. The panel shows on screen for a few seconds.
+# its own index and settings. Nothing is seen on screen and the keyboard stays yours, so it can run in the background.
 #   scripts/check.sh [path to Pathbar.app] [part of the names of the checks to run]
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -31,7 +31,7 @@ check() {
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
-    perl -e 'alarm 25; exec @ARGV' "$BINARY" --check "$home" $options --script "$script;wait:200" >"$OUT/$name" 2>&1
+    nice -n 10 perl -e 'alarm 25; exec @ARGV' "$BINARY" --check "$home" $options --script "$script;wait:200" >"$OUT/$name" 2>&1
     local line failed=""
     for line in "$@"; do
       if [[ "$line" == no:* ]]; then
@@ -121,7 +121,7 @@ run() {
   check preview-type-back "" "open;type:long;wait:400;key:right;wait:100;type:er;state;preview" 'text "longer"' 'no:focused'
   check preview-hide "" "open;type:long;wait:400;key:cmd-y;preview;key:cmd-y;wait:400;preview" 'PREVIEW hidden of "" nothing' 'PREVIEW shown of "long.txt" text'
   check preview-given-back "" "open;type:long;wait:400;key:esc;preview" 'of "" nothing'
-  check preview-changes "" "open;type:long;wait:400;key:cmd-a;type:dot;wait:400;preview" 'of "dot.png" picture' 'no:text'
+  check preview-changes "" "open;type:long;wait:400;key:cmd-a;type:dot;wait:1200;preview" 'of "dot.png" picture' 'no:text'
 
   # Order and filters.
   check newest-downloads "" "open;paste:~/Downloads;key:return;sections;key:cmd-d;sections" 'SECTION Today 5 items' 'SECTION In Downloads 5 items'

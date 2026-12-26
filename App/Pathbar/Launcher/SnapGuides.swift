@@ -23,7 +23,7 @@ final class SnapGuides {
         view.origin = screen.origin
         view.guides = guides
         view.needsDisplay = true
-        if !window.isVisible { window.orderFrontRegardless() }
+        if !window.isVisible { window.present(asKey: false) }
     }
 
     func hide() {
