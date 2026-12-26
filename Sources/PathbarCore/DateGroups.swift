@@ -42,18 +42,20 @@ public enum DateGroups {
         }
     }
 
-    /// How long ago, for the facts under a preview.
-    public static func phrase(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
-        let seconds = now.timeIntervalSince(date)
-        if seconds >= 0, calendar.isDate(date, inSameDayAs: now) || seconds < 3600 {
-            let minutes = Int(seconds / 60)
-            if minutes < 2 { return "just now" }
-            if minutes < 60 { return "\(minutes) minutes ago" }
-            return minutes < 120 ? "1 hour ago" : "\(minutes / 60) hours ago"
+    /// In the details of an item.
+    public static func sentence(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        switch age(date, now, calendar) {
+        case .today where calendar.isDate(date, inSameDayAs: now): return "Today at " + time
+        case .yesterday: return "Yesterday at " + time
+        default: return "\(parts.day ?? 1) \(months[(parts.month ?? 1) - 1]) \(parts.year ?? 0)"
         }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return "yesterday" }
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        let day = "\(parts.day ?? 1) \(months[(parts.month ?? 1) - 1])"
-        return parts.year == calendar.component(.year, from: now) ? day : day + " \(parts.year ?? 0)"
+    }
+
+    /// How long ago, in a corner of a row.
+    static func ago(_ date: Date, now: Date = .now) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        return minutes < 1 ? "now" : minutes < 60 ? "\(minutes) min" : minutes < 24 * 60 ? "\(minutes / 60) h" : "\(minutes / 60 / 24) d"
     }
 }

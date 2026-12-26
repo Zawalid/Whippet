@@ -26,4 +26,13 @@ public enum PreviewKind: Equatable, Sendable {
         if isOne(of: [.archive, .diskImage, .executable, .application, .bundle]) { return .icon }
         return .text
     }
+
+    /// What kind of file it is, in words.
+    public static func words(_ name: String) -> String {
+        let ending = (name as NSString).pathExtension.lowercased()
+        if ["ts", "mts", "tsx"].contains(ending) { return "TypeScript source" }
+        guard !ending.isEmpty else { return "File" }
+        guard let type = UTType(filenameExtension: ending), !type.isDynamic, let words = type.localizedDescription, !words.isEmpty else { return ending.uppercased() + " file" }
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
 }

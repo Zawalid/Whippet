@@ -157,21 +157,21 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
 @Suite struct Lists {
     @Test func browsingStartsOnTheFirstItem() {
         let list = builder.browse(contents(home + "/P", ["b", "a", ".git"], ["z.txt", ".env"]), reveal: nil, searched: true)
-        #expect(list.rows.map(\.name) == ["P", "a", "b", "z.txt"])
-        #expect(list.rows[0].kind == .thisFolder && list.initial == 1)
-        #expect(list.rows[3].detail == "1 kB")
-        #expect(list.sections.map(\.title) == ["", "In P"] && list.sections[1].count == "3 items")
+        #expect(list.rows.map(\.name) == ["a", "b", "z.txt"] && list.initial == 0)
+        // The folder itself is not a row, and is still there to act on.
+        #expect(list.this?.kind == .thisFolder && list.this?.path == home + "/P")
+        #expect(list.sections.map(\.title) == [""] && list.rows.allSatisfy(\.detail.isEmpty))
     }
 
     @Test func browsingBackHighlightsWhatWasLeft() {
         let folder = contents(home + "/P", ["a", "b", ".git"])
-        #expect(builder.browse(folder, reveal: home + "/P/b", searched: true).initial == 2)
+        #expect(builder.browse(folder, reveal: home + "/P/b", searched: true).initial == 1)
         // Even a hidden folder, so going up from it does not lose the place.
         let list = builder.browse(folder, reveal: home + "/P/.git", searched: true)
         #expect(list.rows[list.initial].name == ".git")
-        #expect(builder.browse(folder, reveal: home + "/P/gone", searched: true).initial == 1)
+        #expect(builder.browse(folder, reveal: home + "/P/gone", searched: true).initial == 0)
         let empty = builder.browse(contents(home + "/P", []), reveal: nil, searched: true)
-        #expect(empty.initial == 0 && empty.rows.count == 1 && empty.note == "This folder is empty.")
+        #expect(empty.initial == LauncherList.folderItself && empty.rows.isEmpty && empty.this != nil && empty.note == "This folder is empty.")
     }
 
     @Test func namesWhatIsNotSearched() {
@@ -201,9 +201,19 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
         let list = builder.search("warp", in: home + "/P", contents: contents(home + "/P", [], ["warp.txt"]), results: results, command: warp, searched: true)
         #expect(list.sections.map(\.title) == ["Command", "In P", "Everywhere else"])
         #expect(list.rows[0].path == home + "/P" && list.initial == 0)
-        #expect(list.rows[1].detail == "1 kB" && list.rows[2].detail == "~/Q")
+        #expect(list.rows[1].detail.isEmpty && list.rows[2].detail == "~/Q" && list.this == nil)
         let start = builder.search("warp", in: nil, contents: nil, results: results, command: nil, searched: true)
         #expect(start.sections.last?.title == "Results")
+    }
+
+    @Test func aKindAlone() {
+        let folder = contents(home + "/P", [], ["a.png"])
+        let found = SearchResults(here: [Hit(path: home + "/P/a.png", name: "a.png", isFolder: false, kind: .prefix)])
+        #expect(builder.search("", in: home + "/P", contents: folder, results: found, command: nil, searched: true, kind: .pictures).rows.map(\.name) == ["a.png"])
+        let none = builder.search("", in: home + "/P", contents: folder, results: SearchResults(), command: nil, searched: true, kind: .films)
+        #expect(none.note == "Nothing found.\nOnly films are shown.")
+        let named = builder.search("zz", in: nil, contents: nil, results: SearchResults(), command: nil, searched: true, kind: .today)
+        #expect(named.note == "Nothing named \u{201C}zz\u{201D}.\nOnly what changed today is shown.")
     }
 
     @Test func saysWhyNothingWasFound() {
@@ -282,6 +292,11 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
         #expect(folder.contains("Folder size") && !folder.contains("Quick Look"))
         #expect(titles(LauncherRow(path: "/a", name: "a", isFolder: true), pinned: true).contains("Unpin"))
         #expect(titles(LauncherRow(kind: .command(warp), path: "/a", name: "a", isFolder: true)) == ["Open in Warp"])
+    }
+
+    @Test func inGroups() {
+        let groups = ItemAction.available(for: LauncherRow(path: "/a.txt", name: "a.txt", isFolder: false), commands: [warp], isPinned: false, canChange: true).map(\.group)
+        #expect(groups == groups.sorted() && Set(groups).count == 3 && groups.last == ItemAction.trash.group)
     }
 
     @Test func typingFilters() {

@@ -41,6 +41,15 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
+    /// What to do with it, what to take or change, and throwing it away. A line is drawn between them.
+    public var group: Int {
+        switch self {
+        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize: 0
+        case .copyPath, .copyItem, .pin, .rename, .moveTo, .copyTo: 1
+        case .trash: 2
+        }
+    }
+
     public func title(count: Int) -> String {
         switch self {
         case .open where count > 1: "Open \(count) items"

@@ -162,7 +162,7 @@ extension ListBuilder {
         switch offer.request {
         case .create(let name):
             if let taken = item(named: name) {
-                let row = LauncherRow(path: base + taken.name, name: taken.name, isFolder: taken.isFolder, size: taken.size)
+                let row = LauncherRow(path: base + taken.name, name: taken.name, isFolder: taken.isFolder)
                 return LauncherList.Section("Already in \(title(contents.path))", [row], counted: false)
             }
             var sources: [NewFile.Template?] = [nil]

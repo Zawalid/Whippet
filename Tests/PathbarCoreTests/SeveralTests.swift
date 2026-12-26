@@ -48,15 +48,15 @@ private let warp = Command(word: "warp", title: "Open in Warp", target: .warp)
     @Test func aRowIsRenamedInPlace() {
         var list = list
         list.rename("/h/b", to: "/h/z")
-        #expect(list.rows.map(\.name).suffix(3) == ["a", "z", "c"] && list.rows[2].id == "/h/z")
+        #expect(list.rows.map(\.name) == ["a", "z", "c"] && list.rows[1].id == "/h/z")
     }
 
     @Test func rowsThatLeft() {
         var list = list
         list.remove(["/h/a", "/h/c"])
-        #expect(list.rows.map(\.name).suffix(1) == ["b"] && list.sections.last?.count == "1 item")
+        #expect(list.rows.map(\.name) == ["b"] && list.sections.last?.count == "1 item")
         list.remove(["/h/b"])
-        #expect(list.sections.count == 1)
+        #expect(list.sections.isEmpty && list.this != nil)
     }
 }
 

@@ -13,7 +13,7 @@ public enum Arrivals {
         for place in places {
             for item in place.items where !item.isHidden && !item.name.hasPrefix("~$") {
                 guard let added = item.added, added > oldest, !unfinished.contains((item.name as NSString).pathExtension.lowercased()) else { continue }
-                found.append(LauncherRow(path: place.path + "/" + item.name, name: item.name, isFolder: item.isFolder, size: item.size, date: added))
+                found.append(LauncherRow(path: place.path + "/" + item.name, name: item.name, isFolder: item.isFolder, date: added))
             }
         }
         return Array(found.sorted { $0.date! > $1.date! }.prefix(limit))

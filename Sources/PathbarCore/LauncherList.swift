@@ -4,7 +4,7 @@ import Foundation
 public struct LauncherRow: Equatable, Identifiable, Sendable {
     public enum Kind: Equatable, Sendable {
         case item
-        /// The folder being browsed: Return opens it in Finder.
+        /// The folder being browsed, which is not in the list: Return opens it in Finder.
         case thisFolder
         case command(Command)
         /// Writes `name` in the field, to be changed before anything is made.
@@ -17,16 +17,13 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     public var path: String
     public var name: String
     public var isFolder: Bool
-    private var note: String
-    private var size: Int64?
+    /// Where it is, when that has to be said.
+    public var detail: String
     /// Shown at the end of the row where dates matter.
     public var date: Date?
 
-    /// A folder can hold thousands of files, so a size is only written out for the rows that are drawn.
-    public var detail: String { size?.formatted(.byteCount(style: .file, spellsOutZero: false)) ?? note }
-
-    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", size: Int64? = nil, date: Date? = nil) {
-        (self.kind, self.path, self.name, self.isFolder, note, self.size, self.date) = (kind, path, name, isFolder, detail, size, date)
+    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", date: Date? = nil) {
+        (self.kind, self.path, self.name, self.isFolder, self.detail, self.date) = (kind, path, name, isFolder, detail, date)
     }
 
     /// False for a file that would still have to be made, which nothing else can act on.
@@ -66,7 +63,12 @@ public struct LauncherList: Equatable, Sendable {
         }
     }
 
+    /// In place of a row's number: the folder shown is highlighted, not something in it.
+    public static let folderItself = -1
+
     public var sections: [Section] = []
+    /// The folder shown, to act on. Nil in searches.
+    public var this: LauncherRow?
     /// The row highlighted first.
     public var initial = 0
     /// A quiet last line, or what is said when there are no rows.
@@ -100,11 +102,14 @@ public struct ListBuilder: Sendable {
         (self.home, self.rules) = (home, rules)
     }
 
-    public func start(pinned: [Usage.Place], recent: [Usage.Place], arrived: [LauncherRow] = []) -> LauncherList {
+    public func start(pinned: [Usage.Place], recent: [Usage.Place], arrived: [LauncherRow] = [], now: Date = .now) -> LauncherList {
         var list = LauncherList()
         let new = Set(arrived.map(\.path))
         list.sections = [
-            LauncherList.Section("Pinned", pinned.map(row)), LauncherList.Section("Just arrived", arrived, counted: false),
+            LauncherList.Section("Pinned", pinned.map { LauncherRow(path: $0.path, name: title($0.path), isFolder: $0.isFolder) }),
+            LauncherList.Section("Just arrived", arrived.map { row in
+                LauncherRow(path: row.path, name: row.name, isFolder: row.isFolder, detail: row.date.map { DateGroups.ago($0, now: now) } ?? "")
+            }, counted: false),
             LauncherList.Section("Recent", recent.filter { !new.contains($0.path) }.map(row)),
         ].filter { !$0.rows.isEmpty }
         if list.sections.isEmpty { list.note = "Type to find a file or folder." }
@@ -121,14 +126,14 @@ public struct ListBuilder: Sendable {
     /// `searched` is whether search looks below this folder. With `newest`, which is now, the last changed come first.
     public func browse(_ contents: FolderContents, reveal: String?, searched: Bool, newest: Date? = nil, calendar: Calendar = .current) -> LauncherList {
         var list = LauncherList()
-        let this = LauncherRow(kind: .thisFolder, path: contents.path, name: title(contents.path), isFolder: true, detail: "This folder")
+        list.this = LauncherRow(kind: .thisFolder, path: contents.path, name: title(contents.path), isFolder: true)
         // A hidden item stays out, unless it is the one just left.
         var items = rows(contents, dated: newest != nil) { !$0.isHidden || contents.path.appending("/" + $0.name) == reveal }
         // The sort keeps the order by name for equal dates.
         if newest != nil { items = items.enumerated().sorted { ($0.element.date ?? .distantPast, $1.offset) > ($1.element.date ?? .distantPast, $0.offset) }.map(\.element) }
-        let groups = newest.map { DateGroups.sections(items, now: $0, calendar: calendar) } ?? [LauncherList.Section("In \(title(contents.path))", items)]
-        list.sections = ([LauncherList.Section("", [this], counted: false)] + groups).filter { !$0.rows.isEmpty }
-        list.initial = reveal.flatMap { reveal in items.firstIndex { same($0.path, reveal) } }.map { $0 + 1 } ?? min(1, items.count)
+        let groups = newest.map { DateGroups.sections(items, now: $0, calendar: calendar) } ?? [LauncherList.Section("", items)]
+        list.sections = groups.filter { !$0.rows.isEmpty }
+        list.initial = items.isEmpty ? LauncherList.folderItself : reveal.flatMap { reveal in items.firstIndex { same($0.path, reveal) } } ?? 0
         list.note = items.isEmpty ? "This folder is empty." : searched ? unsearched(in: contents) : nil
         return list
     }
@@ -147,14 +152,14 @@ public struct ListBuilder: Sendable {
             let here = LauncherRow(path: contents.path, name: title(contents.path), isFolder: true, detail: detail(contents.path))
             list.sections = [LauncherList.Section("", [here], counted: false)]
         }
-        if !items.isEmpty { list.sections.append(LauncherList.Section("In \(title(contents.path))", items)) }
+        if !items.isEmpty { list.sections.append(LauncherList.Section("", items)) }
         if list.sections.isEmpty { list.note = "Nothing in \(title(contents.path)) starts with \u{201C}\(name)\u{201D}." }
         return list
     }
 
     public func search(
         _ query: String, in folder: String?, contents: FolderContents?, results: SearchResults, command: Command?, searched: Bool,
-        new offer: NewFile.Offer? = nil, plain: SearchResults? = nil, dated: Bool = false
+        new offer: NewFile.Offer? = nil, plain: SearchResults? = nil, dated: Bool = false, kind: KindFilter? = nil
     ) -> LauncherList {
         var list = LauncherList()
         let made = offer.flatMap { offer in contents.map { newFile(offer, in: $0) } }
@@ -165,14 +170,9 @@ public struct ListBuilder: Sendable {
         }
         // Dates are said where they were asked for.
         let showsDates = dated || plain != nil
-        var sizes: [String: Int64] = [:]
-        if !results.here.isEmpty { for item in contents?.items ?? [] { sizes[item.name] = item.size } }
         for (group, hits) in results.groups {
             let rows = hits.filter { hit in made?.rows.contains { $0.exists && $0.path == hit.path } != true }.map { hit in
-                let near = group == .here
-                return LauncherRow(
-                    path: hit.path, name: hit.name, isFolder: hit.isFolder,
-                    detail: near ? "" : detail(hit.path), size: near && !hit.isFolder ? sizes[hit.name] : nil, date: showsDates ? hit.date : nil)
+                LauncherRow(path: hit.path, name: hit.name, isFolder: hit.isFolder, detail: group == .here ? "" : detail(hit.path), date: showsDates ? hit.date : nil)
             }
             let title = switch group {
             case .here: "In \(folder.map(self.title) ?? "Home")"
@@ -197,8 +197,8 @@ public struct ListBuilder: Sendable {
             list.note = "Folders inside \(title(folder)) are not searched."
         }
         if list.sections.isEmpty {
-            let reason = offer != nil && folder == nil ? "Go into a folder first to make a file there." : list.note ?? contents.flatMap(unsearched) ?? "Build folders such as node_modules are not searched."
-            list.note = "Nothing named \u{201C}\(query)\u{201D}.\n" + reason
+            let reason = kind?.only ?? (offer != nil && folder == nil ? "Go into a folder first to make a file there." : list.note ?? contents.flatMap(unsearched) ?? "Build folders such as node_modules are not searched.")
+            list.note = (query.isEmpty ? "Nothing found.\n" : "Nothing named \u{201C}\(query)\u{201D}.\n") + reason
         }
         return list
     }
@@ -237,7 +237,7 @@ public struct ListBuilder: Sendable {
     private func rows(_ contents: FolderContents, dated: Bool = false, where include: (FolderContents.Item) -> Bool) -> [LauncherRow] {
         let base = contents.path == "/" ? "/" : contents.path + "/"
         return contents.items.filter(include).map {
-            LauncherRow(path: base + $0.name, name: $0.name, isFolder: $0.isFolder, size: $0.size, date: dated ? $0.changed : nil)
+            LauncherRow(path: base + $0.name, name: $0.name, isFolder: $0.isFolder, date: dated ? $0.changed : nil)
         }
     }
 

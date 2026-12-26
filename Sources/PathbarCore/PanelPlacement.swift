@@ -73,7 +73,7 @@ public enum PanelPlacement {
 
     // MARK: Size
 
-    public static func normal(preview: Bool) -> CGSize { preview ? CGSize(width: 980, height: 560) : CGSize(width: 680, height: 460) }
+    public static func normal(preview: Bool) -> CGSize { preview ? CGSize(width: 880, height: 560) : CGSize(width: 680, height: 460) }
     public static func smallest(preview: Bool) -> CGSize { CGSize(width: preview ? 760 : 520, height: 360) }
 
     /// Not too small to use, and never larger than the screen.

@@ -115,7 +115,7 @@ import Testing
         try Data("hello".utf8).write(to: URL(filePath: path))
         defer { try? FileManager.default.removeItem(atPath: path) }
         let facts = try #require(ItemFacts.read(path))
-        #expect(facts.size == 5 && !facts.isFolder && !facts.isCloudOnly && abs(facts.changed.timeIntervalSinceNow) < 60)
+        #expect(facts.size == 5 && !facts.isFolder && !facts.isCloudOnly && abs(facts.changed.timeIntervalSinceNow) < 60 && abs(facts.created.timeIntervalSinceNow) < 60)
         #expect(ItemFacts.read(path + "-gone") == nil)
     }
 }
@@ -129,21 +129,42 @@ import Testing
     func byName(_ name: String, _ kind: PreviewKind) { #expect(PreviewKind.of(name) == kind) }
 }
 
-@Suite struct DatePhrases {
-    private let calendar = { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Africa/Casablanca")!; return calendar }()
-    private func date(_ text: String) -> Date { try! Date(text + ":00Z", strategy: .iso8601) }
+@Suite struct KindNames {
+    @Test func inWords() {
+        #expect(PreviewKind.words("a.png") == "PNG image" && PreviewKind.words("a.pdf") == "PDF document")
+        // To macOS this is a kind of video.
+        #expect(PreviewKind.words("a.ts") == "TypeScript source")
+        #expect(PreviewKind.words("a.weird") == "WEIRD file" && PreviewKind.words("Makefile") == "File" && PreviewKind.words(".env") == "File")
+    }
+}
 
-    @Test func words() {
-        let now = date("2026-12-26T14:00")
-        func said(_ text: String) -> String { DateGroups.phrase(date(text), now: now, calendar: calendar) }
-        #expect(said("2026-12-26T13:59") == "just now")
-        #expect(said("2026-12-26T13:56") == "4 minutes ago")
-        #expect(said("2026-12-26T13:00") == "1 hour ago")
-        #expect(said("2026-12-26T09:10") == "4 hours ago")
-        #expect(said("2026-12-25T20:00") == "yesterday")
-        #expect(said("2026-12-12T09:00") == "12 December")
-        #expect(said("2025-03-02T09:00") == "2 March 2025")
-        // A clock that was wrong when the file was made.
-        #expect(said("2027-03-02T09:00") == "2 March 2027")
+@Suite struct MarkdownPages {
+    private func read(_ text: String) -> [MarkdownBlock] { MarkdownBlock.read(text) }
+
+    @Test func headingsAndParagraphs() {
+        #expect(read("# One\nfirst\nline\n\nsecond\n## Two ##") == [
+            .init(.heading(1), "One"), .init(.text, "first line"), .init(.text, "second"), .init(.heading(2), "Two"),
+        ])
+        #expect(read("Title\n===\nSub\n---") == [.init(.heading(1), "Title"), .init(.heading(2), "Sub")])
+        #expect(read("#notatitle") == [.init(.text, "#notatitle")])
+    }
+
+    @Test func lists() {
+        #expect(read("- a\n  more\n  - b\n- [x] c\n- [ ] d\n2. e") == [
+            .init(.item("\u{2022}"), "a more"), .init(.item("\u{2022}"), "b", depth: 1), .init(.task(isDone: true), "c"), .init(.task(isDone: false), "d"), .init(.item("2."), "e"),
+        ])
+    }
+
+    @Test func codeIsKeptAsItIs() {
+        #expect(read("```swift\n# not a title\n\n  - x\n```\nafter") == [.init(.code, "# not a title\n\n  - x"), .init(.text, "after")])
+        // Never closed.
+        #expect(read("```\na") == [.init(.code, "a")])
+        #expect(read("| a | b |\n|---|---|\n| 1 | 2 |") == [.init(.code, "| a | b |\n|---|---|\n| 1 | 2 |")])
+        #expect(read("---\ntitle: x\n---\nafter") == [.init(.code, "title: x"), .init(.text, "after")])
+    }
+
+    @Test func quotesAndRules() {
+        #expect(read("> a\n> b\n\n***\nend") == [.init(.quote, "a b"), .init(.rule, ""), .init(.text, "end")])
+        #expect(read("a\r\n\r\nb") == [.init(.text, "a"), .init(.text, "b")] && read("").isEmpty)
     }
 }
