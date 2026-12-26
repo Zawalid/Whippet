@@ -16,14 +16,12 @@ public struct Shortcut: Codable, Equatable, Sendable {
         self.key = key
     }
 
-    public var display: String {
-        var text = ""
-        if modifiers & Self.control != 0 { text += "⌃" }
-        if modifiers & Self.option != 0 { text += "⌥" }
-        if modifiers & Self.shift != 0 { text += "⇧" }
-        if modifiers & Self.command != 0 { text += "⌘" }
-        return text + key
+    /// Each key's label, modifiers first.
+    public var keys: [String] {
+        [(Self.control, "⌃"), (Self.option, "⌥"), (Self.shift, "⇧"), (Self.command, "⌘")].filter { modifiers & $0.0 != 0 }.map(\.1) + [key]
     }
+
+    public var display: String { keys.joined() }
 
     public static let bar = Shortcut(keyCode: 37, modifiers: control | option, key: "L")
     public static let warp = Shortcut(keyCode: 13, modifiers: control | option, key: "W")

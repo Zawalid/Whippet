@@ -78,6 +78,11 @@ run() {
   check claude-file "" "open;type:contr;key:cmd-k;type:claude;key:return;wait:200" 'RUN claude /' 'Contract.pdf'
   check size "" "$embers;key:cmd-k;type:size;key:return;wait:300;state" 'notice docs: ' ', 1 file'
   check size-stops "" "$embers;key:cmd-k;type:size;key:return;wait:200;key:down;state;key:esc;open;state" 'no:notice'
+  local two="open;type:contract;key:return;open;key:cmd-a;type:emb;key:cmd-return;wait:200"
+  check menubar "" "$two;menubar:Documents;wait:200;menubar-state;menubar-press:copy;menubar-press:warp;wait:100;menubar-state" 'MENUBAR open finder folder(' 'recent ["Embers", "Contract.pdf"]' 'COPY text(' 'RUN warp /' 'MENUBAR closed'
+  check menubar-none "" "menubar;wait:100;menubar-state;menubar-press:open;state" 'finder none recent []' 'STATE open at start'
+  check menubar-recent "" "$two;menubar;menubar-press:0;wait:100;state;menubar;menubar-press:1;wait:200" 'STATE open at ~/Personal/Projects/Embers' 'OPEN '
+  check menubar-gone "" "$two;vanish:Documents/Contract.pdf;menubar;wait:200;menubar-state" 'recent ["Embers"]'
   wait
   rm -r "${HOMES[@]}"
 }

@@ -122,7 +122,7 @@ private let folder = "/Users/w/Projects"
 @Suite struct Settings {
     @Test func shortcuts() throws {
         #expect(Shortcut.bar.display == "⌃⌥L")
-        #expect(Shortcut.warp.display == "⌃⌥W")
+        #expect(Shortcut.warp.display == "⌃⌥W" && Shortcut.warp.keys == ["⌃", "⌥", "W"])
         #expect(try JSONDecoder().decode(Shortcut.self, from: JSONEncoder().encode(Shortcut.bar)) == .bar)
     }
 

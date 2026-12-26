@@ -41,6 +41,9 @@ Inside a folder, these words act on it:
 
 Control-Option-W opens Warp in the folder of the Finder window in front.
 
+The menu bar icon opens a small panel: Finder's folder with Warp and copy path, Pathbar itself, and what you opened last.
+Right-click it for a plain menu.
+
 ## Permissions
 
 - Full Disk Access: optional. Without it, Desktop, Documents, Downloads, cloud folders and other disks are left out.

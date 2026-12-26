@@ -55,6 +55,12 @@ final class LauncherController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// In a folder chosen elsewhere.
+    func open(in folder: String) {
+        model.open(overFinder: false, in: folder)
+        show()
+    }
+
     func show() {
         place()
         // The field takes focus while it is laid out, so the first letter is not lost.

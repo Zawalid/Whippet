@@ -12,6 +12,16 @@ final class SearchService {
     @ObservationIgnored private let file: URL
     @ObservationIgnored var changed: () -> Void = {}
 
+    /// In a few words, for the menu bar.
+    var summary: String {
+        if isErased { return "List of files deleted" }
+        return switch status {
+        case .reading(let count): "Reading, \(count.formatted()) names so far"
+        case .ready(let count): "\(count.formatted()) names searched"
+        case .failed: "Home folder cannot be read"
+        }
+    }
+
     var index: FileIndex { keeper.index }
 
     init(rules: IndexRules, folder: URL) {

@@ -94,11 +94,12 @@ final class LauncherModel {
     /// which; anything typed or pressed meanwhile is kept.
     /// Returns the number to give back with Finder's answer.
     @discardableResult
-    func open(overFinder: Bool) -> Int {
+    func open(overFinder: Bool, in folder: String? = nil) -> Int {
         session += 1
         if overFinder { nav = Navigator(home: home) }
+        if let folder { nav = Navigator(home: home, place: .folder(folder)) }
         // The start screen lists the last thing used first, so there it begins at the top.
-        left = nav.listed == nil && nav.text.isEmpty ? nil : selected?.id
+        left = folder != nil || nav.listed == nil && nav.text.isEmpty ? nil : selected?.id
         isReopening = true
         (contents, menu, finder, waiting) = (nil, nil, nil, [])
         setNotice(nil)
@@ -668,7 +669,7 @@ private final class Flag: Sendable {
 }
 
 /// Whether something is at a path, without following a link.
-private func exists(_ path: String) -> Bool {
+func exists(_ path: String) -> Bool {
     var info = stat()
     return lstat(path, &info) == 0
 }

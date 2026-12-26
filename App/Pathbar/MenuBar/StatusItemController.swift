@@ -1,0 +1,94 @@
+import AppKit
+import SwiftUI
+
+/// The icon in the menu bar. A click opens the panel, a right-click the plain menu.
+@MainActor
+final class StatusItemController: NSObject, NSPopoverDelegate {
+    let model: MenuBarModel
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let popover = NSPopover()
+    private let menu: NSMenu
+    private var monitors: [Any] = []
+
+    init(model: MenuBarModel, menu: NSMenu) {
+        (self.model, self.menu) = (model, menu)
+        super.init()
+        model.close = { [weak self] in self?.close() }
+        item.button?.image = Self.glyph()
+        item.button?.setAccessibilityLabel("Pathbar")
+        item.button?.target = self
+        item.button?.action = #selector(clicked)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        popover.behavior = .applicationDefined
+        popover.animates = false
+        popover.delegate = self
+    }
+
+    @objc private func clicked() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            close()
+            item.menu = menu
+            item.button?.performClick(nil)
+            item.menu = nil
+        } else if popover.isShown {
+            close()
+        } else {
+            show()
+        }
+    }
+
+    func show() {
+        guard let button = item.button else { return }
+        // Closing Settings hides the app.
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        model.refresh()
+        let host = NSHostingController(rootView: MenuBarView(model: model))
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        host.view.window?.makeKey()
+        // A panel of an app that is not in front is not told about clicks elsewhere.
+        let outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return event }
+            MainActor.assumeIsolated { self?.close() }
+            return nil
+        }
+        monitors = [outside, escape].compactMap { $0 }
+    }
+
+    func close() {
+        if popover.isShown { popover.close() }
+    }
+
+    var window: NSWindow? { popover.isShown ? popover.contentViewController?.view.window : nil }
+
+    func popoverDidClose(_ notification: Notification) {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        popover.contentViewController = nil
+    }
+
+    /// The same prompt and slash as in the panel.
+    private static func glyph() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 3, y: 4.5))
+            path.line(to: NSPoint(x: 7.5, y: 9))
+            path.line(to: NSPoint(x: 3, y: 13.5))
+            path.move(to: NSPoint(x: 11, y: 14.5))
+            path.line(to: NSPoint(x: 14.5, y: 3.5))
+            path.lineWidth = 1.8
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            NSColor.black.setStroke()
+            path.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}

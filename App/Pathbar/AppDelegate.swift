@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launcher: LauncherController
     private let templates: String
     private let check: Check?
-    private var statusItem: NSStatusItem?
+    private var statusItem: StatusItemController?
     private var settings: SettingsWindow?
     private var welcome: SettingsWindow?
     private var launcherHotKey: HotKey?
@@ -36,11 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.openSettings = { [weak self] in self?.showSettings() }
         search.changed = { [weak model] in model?.indexChanged() }
         preferences.changed = { [weak self] in self?.preferencesChanged() }
-        if let check { return check.run(launcher, search, showSettings: { [weak self] in self?.showSettings() }) }
+        if let check { return check.run(launcher, search, showSettings: { [weak self] in self?.showSettings() }, menuBar: makeStatusItem) }
 
         model.checksAccess = { FullDiskAccess.isGranted }
-        makeStatusItem()
-        launcherHotKey = HotKey { [weak self] in self?.launcher.toggle() }
+        statusItem = makeStatusItem()
+        launcherHotKey = HotKey { [weak self] in
+            self?.statusItem?.close()
+            self?.launcher.toggle()
+        }
         warpHotKey = HotKey { [weak self] in self?.openWarp() }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -83,44 +86,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Menu bar
 
-    private func makeStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = Self.glyph()
-        item.button?.setAccessibilityLabel("Pathbar")
+    private func makeStatusItem() -> StatusItemController {
         let menu = NSMenu()
         menu.addItem(entry("Open Pathbar", #selector(openLauncher)))
         menu.addItem(entry("Open Warp in the Finder folder", #selector(openWarp)))
         menu.addItem(.separator())
         menu.addItem(entry("Settings…", #selector(showSettings)))
         menu.addItem(entry("Quit Pathbar", #selector(quit)))
-        item.menu = menu
-        statusItem = item
+        let model = MenuBarModel(launcher: launcher, search: search, shortcut: { [preferences] in preferences.launcherShortcut })
+        model.openSettings = { [weak self] in self?.showSettings() }
+        return StatusItemController(model: model, menu: menu)
     }
 
     private func entry(_ title: String, _ action: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
         return item
-    }
-
-    /// The same prompt and slash as in the panel.
-    private static func glyph() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: 3, y: 4.5))
-            path.line(to: NSPoint(x: 7.5, y: 9))
-            path.line(to: NSPoint(x: 3, y: 13.5))
-            path.move(to: NSPoint(x: 11, y: 14.5))
-            path.line(to: NSPoint(x: 14.5, y: 3.5))
-            path.lineWidth = 1.8
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            NSColor.black.setStroke()
-            path.stroke()
-            return true
-        }
-        image.isTemplate = true
-        return image
     }
 
     @objc private func openLauncher() { launcher.open() }

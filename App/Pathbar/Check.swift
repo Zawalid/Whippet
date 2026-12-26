@@ -16,6 +16,8 @@ final class Check {
     private var isHeld = false
     private var sessions: [Int] = []
     private weak var search: SearchService?
+    private var makeMenuBar: (() -> StatusItemController)?
+    private var menuBar: StatusItemController?
     /// The part of each timing before drawing: finding and listing.
     private var deciding: [Double] = []
     private var layout: [Double] = []
@@ -34,8 +36,9 @@ final class Check {
         defaults.removePersistentDomain(forName: "com.zawalid.pathbar.scripted")
     }
 
-    func run(_ launcher: LauncherController, _ search: SearchService, showSettings: @escaping () -> Void) {
+    func run(_ launcher: LauncherController, _ search: SearchService, showSettings: @escaping () -> Void, menuBar: @escaping () -> StatusItemController) {
         self.search = search
+        makeMenuBar = menuBar
         launcher.model.checksAccess = { [hasAccess] in hasAccess }
         NSApp.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
         launcher.closesOnFocusLoss = false
@@ -87,6 +90,26 @@ final class Check {
         case "real-warp":
             let folder = launcher.model.nav.folder ?? home
             do { try await Opener.run(Command(word: "check", title: "", target: .shell(value)), path: folder, isFolder: true) } catch { print("  \(error.localizedDescription)") }
+        // The menu bar panel, over a Finder window showing `value`, or none.
+        case "menubar":
+            let bar = menuBar ?? makeMenuBar!()
+            menuBar = bar
+            bar.model.hasFinderWindow = { !value.isEmpty }
+            let folder = home + "/" + value
+            bar.model.askFinder = { value.isEmpty ? nil : FinderContext(windowID: 1, folder: folder, selection: nil) }
+            bar.show()
+        case "menubar-press":
+            guard let bar = menuBar?.model else { break }
+            switch value {
+            case "open": bar.openPathbar()
+            case "folder": if case .folder(let folder) = bar.finder { bar.openPathbar(in: folder) }
+            case "warp": bar.openInWarp()
+            case "copy": bar.copyPath()
+            default: if let index = Int(value), bar.recent.indices.contains(index) { bar.open(bar.recent[index]) }
+            }
+        case "menubar-state":
+            guard let bar = menuBar else { break }
+            print("MENUBAR \(bar.window == nil ? "closed" : "open") finder \(bar.model.finder) recent \(bar.model.recent.map { ($0.path as NSString).lastPathComponent })")
         case "erase": search?.erase()
         case "template":
             let folder = store.appending(path: "Templates")
@@ -117,7 +140,7 @@ final class Check {
         case "settings": showSettings()
         case "close-settings": NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }?.close()
         case "frame":
-            let window = value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
+            let window = value == "menubar" ? menuBar?.window ?? launcher.panel : value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
             print("FRAME \(window.windowNumber)")
         case "state": state(launcher.model, launcher.panel.isVisible)
         case "measure": await measure(launcher)
