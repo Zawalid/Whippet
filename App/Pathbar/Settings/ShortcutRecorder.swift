@@ -15,7 +15,7 @@ struct ShortcutRecorder: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 14)
         .frame(minWidth: 92, minHeight: 28)
-        .background(Theme.fill, in: Capsule())
+        .background(Theme.chip, in: Capsule())
         .contentShape(Capsule())
         .onDisappear { stop() }
         // Clicking away or closing the window ends recording; the view itself stays alive.

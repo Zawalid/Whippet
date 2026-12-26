@@ -1,0 +1,63 @@
+import AppKit
+import SwiftUI
+
+/// Colours and sizes, taken from Apropos so the two apps read as one family: green-tinted glass, neutral selection and
+/// one mint accent (deep emerald in light mode) used sparingly.
+enum Theme {
+    static let panelRadius: CGFloat = 22
+    static let rowRadius: CGFloat = 12
+    static let iconSize: CGFloat = 24
+    static let rowHeight: CGFloat = 38
+    static let sectionHeight: CGFloat = 30
+    /// The list stops this far above the panel's bottom edge so the floating footer has its own strip.
+    static let footerInset: CGFloat = 54
+    static let listFade: CGFloat = 24
+    static let footerHeight: CGFloat = 34
+
+    private static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(
+            nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            })
+    }
+
+    private static func rgba(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double) -> NSColor {
+        NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: alpha)
+    }
+
+    // MARK: Text
+
+    static let text = adaptive(light: rgba(18, 28, 24, 1), dark: rgba(242, 245, 243, 1))
+    static let text2 = adaptive(light: rgba(18, 28, 24, 0.66), dark: rgba(242, 245, 243, 0.64))
+    static let text3 = adaptive(light: rgba(18, 28, 24, 0.5), dark: rgba(242, 245, 243, 0.44))
+
+    // MARK: Accent
+
+    /// The accent as text or an icon.
+    static let accentText = adaptive(light: rgba(10, 107, 80, 1), dark: rgba(140, 242, 204, 1))
+    /// The fill of the primary button, carrying `accentInk`.
+    static let accent = adaptive(light: rgba(10, 107, 80, 1), dark: rgba(140, 242, 204, 1))
+    static let accentInk = adaptive(light: rgba(244, 251, 248, 1), dark: rgba(11, 16, 15, 1))
+    static let accentSoft = adaptive(light: rgba(10, 107, 80, 0.13), dark: rgba(140, 242, 204, 0.16))
+
+    static let cautionText = adaptive(light: rgba(160, 74, 8, 1), dark: NSColor.systemOrange)
+
+    // MARK: Surfaces
+
+    static let glassTint = adaptive(light: rgba(247, 249, 248, 0.66), dark: rgba(26, 29, 28, 0.62))
+    /// A whisper of fill for the small glass controls floating over the list, so they read as glass and not as pills.
+    static let floatFill = adaptive(light: rgba(255, 255, 255, 0.18), dark: rgba(255, 255, 255, 0.04))
+    /// Under the action list, which lies over text.
+    static let menuFill = adaptive(light: rgba(247, 249, 248, 0.86), dark: rgba(24, 29, 27, 0.86))
+    /// The rim of a glass surface: a lit edge at the top left that fades along the sides and catches a little light again
+    /// at the bottom, so the panel looks cut from glass and not drawn with a line.
+    static let rimLit = adaptive(light: rgba(255, 255, 255, 0.95), dark: rgba(255, 255, 255, 0.42))
+    static let rimSide = adaptive(light: rgba(0, 0, 0, 0.10), dark: rgba(255, 255, 255, 0.11))
+    static let rimBottom = adaptive(light: rgba(0, 0, 0, 0.12), dark: rgba(255, 255, 255, 0.17))
+    static let rimInner = adaptive(light: rgba(255, 255, 255, 0.8), dark: rgba(255, 255, 255, 0.05))
+    static let highlight = adaptive(light: rgba(0, 0, 0, 0.06), dark: rgba(255, 255, 255, 0.09))
+    static let chip = adaptive(light: rgba(0, 0, 0, 0.05), dark: rgba(255, 255, 255, 0.07))
+    static let keyFill = adaptive(light: rgba(0, 0, 0, 0.04), dark: rgba(255, 255, 255, 0.07))
+    static let keyEdge = adaptive(light: rgba(0, 0, 0, 0.14), dark: rgba(255, 255, 255, 0.15))
+    static let divider = adaptive(light: rgba(0, 0, 0, 0.07), dark: rgba(255, 255, 255, 0.07))
+}

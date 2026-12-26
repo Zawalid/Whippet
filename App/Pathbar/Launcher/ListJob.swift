@@ -1,0 +1,70 @@
+import FileIndex
+import Foundation
+import PathbarCore
+
+/// Everything needed to work out the next list away from the main thread.
+struct ListJob: Sendable {
+    struct Outcome: Sendable {
+        var list = LauncherList()
+        /// The folder's contents, kept for the next key press.
+        var contents: FolderContents?
+        var needsAccess = false
+    }
+
+    var nav: Navigator
+    var builder: ListBuilder
+    var index: FileIndex
+    var usage: UsageSignal
+    var commands: [Command]
+    var known: FolderContents?
+    var hasFullDiskAccess: Bool
+    var status: IndexStatus
+
+    func run() -> Outcome {
+        var outcome = Outcome(contents: known)
+        var problem: String?
+        if let folder = nav.listed, known == nil {
+            if !hasFullDiskAccess, ProtectedPlaces.asksPermission(folder, home: nav.home) {
+                outcome.needsAccess = true
+                problem = "Pathbar needs Full Disk Access to read this folder."
+            } else {
+                do {
+                    outcome.contents = try FolderContents.read(folder)
+                } catch {
+                    problem = switch error {
+                    case .missing: "\(PathForms.display(folder, home: nav.home)) is not there."
+                    case .notAllowed: "macOS does not let Pathbar read this folder."
+                    case .unreadable: "This folder cannot be read."
+                    }
+                }
+            }
+        }
+        let query = nav.query
+        if !query.isEmpty {
+            search(query, &outcome)
+        } else if let contents = outcome.contents {
+            outcome.list = nav.typedPath.map { builder.typedPath(contents, name: $0.name) }
+                ?? builder.browse(contents, reveal: nav.reveal, searched: index.searches(contents.path) || !isReady)
+        }
+        if let problem, outcome.list.rows.isEmpty { outcome.list.note = problem }
+        return outcome
+    }
+
+    private var isReady: Bool { if case .ready = status { true } else { false } }
+
+    private func search(_ query: String, _ outcome: inout Outcome) {
+        let folder = outcome.contents?.path ?? nav.folder
+        let command = nav.allowsCommands ? commands.first { $0.word.caseInsensitiveCompare(query) == .orderedSame } : nil
+        let results = index.search(Query(query), in: folder, contents: outcome.contents, limit: ListBuilder.limit, usage: usage)
+        outcome.list = builder.search(
+            query, in: folder, contents: outcome.contents, results: results, command: command,
+            searched: folder.map(index.searches) ?? true || !isReady)
+        switch status {
+        case .ready: break
+        case .reading(let count):
+            let reading = "Still reading your files, \(count.formatted()) so far."
+            outcome.list.note = outcome.list.rows.isEmpty ? (outcome.list.note.map { $0 + "\n" } ?? "") + reading : reading
+        case .failed: outcome.list.note = "Pathbar could not read your home folder."
+        }
+    }
+}

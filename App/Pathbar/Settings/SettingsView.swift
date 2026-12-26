@@ -1,4 +1,5 @@
 import AppKit
+import FileIndex
 import PathbarCore
 import SwiftUI
 
@@ -22,10 +23,10 @@ final class SettingsWindow {
             rootView: view
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
                 .foregroundStyle(Theme.text)
-                .pathbarGlass(radius: 16)
+                .glassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .ignoresSafeArea())
         window.center()
-        // Hiding hands focus back to the app that was in front, so the Finder shortcuts work again.
+        // Hiding hands focus back to the app that was in front, so the next shortcut acts on it.
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
             MainActor.assumeIsolated { NSApp.hide(nil) }
         }
@@ -43,27 +44,65 @@ final class SettingsWindow {
 
 struct SettingsView: View {
     @Bindable var preferences: Preferences
+    let search: SearchService
+    @State private var newFolder = ""
     @State private var fullDiskAccess = FullDiskAccess.isGranted
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Pathbar").font(.system(size: 20, weight: .semibold))
-                section("Shortcuts, while Finder is in front")
+                section("Shortcuts")
                 card {
-                    line("Address bar", problem(preferences.barShortcutRefused) ?? "Open the bar over the Finder window.") {
-                        ShortcutRecorder(shortcut: $preferences.barShortcut)
+                    line("Open Pathbar", problem(preferences.launcherShortcutRefused) ?? "From any app. Over Finder it starts in that folder.") {
+                        ShortcutRecorder(shortcut: $preferences.launcherShortcut)
                     }
                     separator
-                    line("Open in Warp", problem(preferences.warpShortcutRefused) ?? "Warp in the folder, without the bar.") {
+                    line("Open in Warp", problem(preferences.warpShortcutRefused) ?? "While Finder is in front: Warp in that folder, without the panel.") {
                         ShortcutRecorder(shortcut: $preferences.warpShortcut)
                     }
+                }
+                section("Search")
+                card {
+                    line("Files and folders", status) {
+                        HStack {
+                            Button("Read again") { search.rebuild() }
+                            Button("Delete") { search.erase() }.disabled(search.isErased)
+                        }
+                    }
+                    separator
+                    line("Folders left out", "By name, wherever they are. You can still browse them. Hidden folders are always left out.") { EmptyView() }
+                    FlowLayout(spacing: 6) {
+                        ForEach(preferences.skipped, id: \.self) { name in
+                            Button { preferences.skipped.removeAll { $0 == name } } label: {
+                                HStack(spacing: 6) {
+                                    Text(name)
+                                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3)
+                                }
+                                .font(.system(size: 12))
+                                .padding(.horizontal, 10)
+                                .frame(height: 24)
+                                .background(Theme.chip, in: Capsule())
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Search \(name) again")
+                        }
+                        TextField("Add a name", text: $newFolder)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12))
+                            .padding(.horizontal, 10)
+                            .frame(width: 110, height: 24)
+                            .overlay { Capsule().strokeBorder(Theme.keyEdge) }
+                            .onSubmit(addFolder)
+                    }
+                    .padding(.bottom, 12)
                 }
                 section("Editors")
                 card {
                     ForEach(editorChoices, id: \.self) { bundleID in
                         line(Opener.appName(bundleID) ?? bundleID, word(bundleID)) {
-                            Toggle("", isOn: chosen(bundleID)).toggleStyle(.switch).labelsHidden().tint(Theme.mint)
+                            Toggle("", isOn: chosen(bundleID)).toggleStyle(.switch).labelsHidden().tint(Theme.accentText)
                         }
                         separator
                     }
@@ -90,8 +129,24 @@ struct SettingsView: View {
         }
     }
 
+    private var status: String {
+        if search.isErased { return "Deleted. It is made again when you choose Read again or reopen Pathbar." }
+        return switch search.status {
+        case .reading(let count): "Reading, \(count.formatted()) so far."
+        case .ready(let count): "\(count.formatted()) names, kept only on this Mac."
+        case .failed: "Your home folder could not be read."
+        }
+    }
+
+    private func addFolder() {
+        let name = newFolder.trimmingCharacters(in: .whitespaces)
+        newFolder = ""
+        guard !name.isEmpty, !name.contains("/"), name != "*", !preferences.skipped.contains(name) else { return }
+        preferences.skipped = (preferences.skipped + [name]).sorted()
+    }
+
     private func problem(_ refused: Bool) -> String? {
-        if preferences.barShortcut == preferences.warpShortcut { return "Both shortcuts use the same keys." }
+        if preferences.launcherShortcut == preferences.warpShortcut { return "Both shortcuts use the same keys." }
         return refused ? "macOS refused these keys." : nil
     }
 
@@ -103,9 +158,9 @@ struct SettingsView: View {
 
     private func word(_ bundleID: String) -> String {
         guard case let command? = preferences.commands.first(where: { $0.target == .app(bundleID: bundleID) }) else {
-            return "Not in the bar."
+            return "Not offered."
         }
-        return "Type \(command.word) in the bar."
+        return "Type \(command.word) inside a folder."
     }
 
     private func chosen(_ bundleID: String) -> Binding<Bool> {
@@ -126,24 +181,24 @@ struct SettingsView: View {
     }
 
     private func section(_ title: String) -> some View {
-        Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim).padding(.top, 10)
+        Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text2).padding(.top, 10)
     }
 
     private func card(@ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 0, content: content)
             .padding(.horizontal, 14)
-            .background(Theme.fill, in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.chip, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var separator: some View {
-        Theme.line.frame(height: 1)
+        Theme.divider.frame(height: 1)
     }
 
     private func line(_ title: String, _ detail: String, @ViewBuilder control: () -> some View) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.text2)
             }
             Spacer(minLength: 12)
             control()
@@ -158,10 +213,10 @@ struct WelcomeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Let Pathbar read your folders").font(.system(size: 20, weight: .semibold))
-            Text("With Full Disk Access, Pathbar can complete folder names everywhere, including Desktop, Documents and Downloads. Without it the bar still works and says what it cannot read. Pathbar has no network access.")
-                .foregroundStyle(Theme.dim)
+            Text("With Full Disk Access, Pathbar finds and browses files everywhere, including Desktop, Documents, Downloads and your cloud folders. Without it, it leaves those out and says so. It uses no network.")
+                .foregroundStyle(Theme.text2)
             Text("Turn on Pathbar in the list, then quit and reopen it.")
-                .foregroundStyle(Theme.dim)
+                .foregroundStyle(Theme.text2)
             Spacer()
             HStack {
                 Spacer()
@@ -174,5 +229,33 @@ struct WelcomeView: View {
             }
         }
         .padding(26)
+    }
+}
+
+/// Puts its children in rows, starting a new one when the width runs out.
+private struct FlowLayout: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        return CGSize(width: proposal.width ?? 0, height: places(subviews, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, point) in zip(subviews, places(subviews, width: bounds.width).points) {
+            subview.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
+    }
+
+    private func places(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], height: CGFloat) {
+        var (points, x, y, row): ([CGPoint], CGFloat, CGFloat, CGFloat) = ([], 0, 0, 0)
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { (x, y, row) = (0, y + row + spacing, 0) }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            row = max(row, size.height)
+        }
+        return (points, y + row)
     }
 }

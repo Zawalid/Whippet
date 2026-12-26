@@ -1,0 +1,109 @@
+import AppKit
+
+enum LauncherKey: Equatable {
+    case close, run, finder, enter, up, erase, editPath, actions, settings, quickLook, copyPath, copyItem
+    case move(Int)
+    /// Letters, for the action list's filter.
+    case text(String)
+}
+
+/// The floating window. Non-activating, so the app the person was in stays active and gets its focus back on close.
+final class LauncherPanel: NSPanel {
+    static let size = NSSize(width: 680, height: 460)
+
+    /// Returns true when the key was used.
+    var keyHandler: ((LauncherKey) -> Bool)?
+    /// What the field should hold. Drawing catches up later, so it is set right before each key reaches the field.
+    var text: (() -> String)?
+
+    init() {
+        super.init(
+            contentRect: NSRect(origin: .zero, size: Self.size),
+            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .popUpMenu
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        title = "Pathbar"
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown {
+            if use(event) { return }
+            if let editor = firstResponder as? NSTextView, !editor.hasMarkedText(), let field = editor.delegate as AnyObject? as? FocusField, let text {
+                field.hold(text())
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    /// AppKit offers Command keys here before `sendEvent`. An app with no menu bar also has no Edit menu to carry
+    /// the editing shortcuts.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if use(event) { return true }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let action: Selector? = switch (Self.letter(event), flags) {
+        case ("x", .command): #selector(NSText.cut(_:))
+        case ("c", .command): #selector(NSText.copy(_:))
+        case ("v", .command): #selector(NSText.paste(_:))
+        case ("a", .command): #selector(NSText.selectAll(_:))
+        case ("z", .command): Selector(("undo:"))
+        case ("z", [.command, .shift]): Selector(("redo:"))
+        default: nil
+        }
+        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func use(_ event: NSEvent) -> Bool {
+        // A Return pressed while an input method is composing confirms the text.
+        guard (firstResponder as? NSTextView)?.hasMarkedText() != true, let key = key(for: event) else { return false }
+        return keyHandler?(key) == true
+    }
+
+    /// The letter on the key with Command held, which is a Latin one on every keyboard layout.
+    private static func letter(_ event: NSEvent) -> String {
+        (event.characters(byApplyingModifiers: .command) ?? event.charactersIgnoringModifiers ?? "").lowercased()
+    }
+
+    private func key(for event: NSEvent) -> LauncherKey? {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch (event.keyCode, flags) {
+        case (53, []): return .close
+        case (36, []), (76, []): return .run
+        case (36, .command), (76, .command): return .finder
+        case (48, []): return .enter
+        case (51, []): return .erase
+        case (125, []), (45, .control): return .move(1)
+        case (126, []), (35, .control): return .move(-1)
+        case (121, []): return .move(8)
+        case (116, []): return .move(-8)
+        case (126, .command): return .up
+        default: break
+        }
+        switch (Self.letter(event), flags) {
+        case ("l", .command): return .editPath
+        case ("k", .command): return .actions
+        case (",", .command): return .settings
+        case ("y", .command): return .quickLook
+        // With text selected, Command-C copies that text.
+        case ("c", .command): return hasSelection ? nil : .copyPath
+        case ("c", [.command, .shift]): return .copyItem
+        default: break
+        }
+        guard flags.isDisjoint(with: [.command, .control]), let text = event.characters, !text.isEmpty,
+            text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && !(0xF700...0xF8FF).contains($0.value) })
+        else { return nil }
+        return .text(text)
+    }
+
+    private var hasSelection: Bool { ((firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0 }
+}

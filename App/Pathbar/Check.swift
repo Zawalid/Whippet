@@ -1,0 +1,182 @@
+import AppKit
+import FileIndex
+import PathbarCore
+
+/// Runs the real app on a given folder with scripted keys and prints what happens, for tests and measurements:
+/// `Pathbar --check <home> [--light] --script "open;type:proj;return;state"`.
+/// It keeps its own index, settings and history, and only prints what it would open, copy or delete.
+@MainActor
+final class Check {
+    let home: String
+    let store: URL
+    let defaults: UserDefaults
+    private let script: [String]
+    private let isLight: Bool
+
+    init?(arguments: [String]) {
+        func value(_ name: String) -> String? {
+            arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+        }
+        guard let home = value("--check") else { return nil }
+        self.home = home
+        script = (value("--script") ?? "open").split(separator: ";").map(String.init)
+        isLight = arguments.contains("--light")
+        store = URL.temporaryDirectory.appending(path: "pathbar-check-\(getpid())")
+        defaults = UserDefaults(suiteName: "com.zawalid.pathbar.scripted")!
+        defaults.removePersistentDomain(forName: "com.zawalid.pathbar.scripted")
+    }
+
+    func run(_ launcher: LauncherController, _ search: SearchService, showSettings: @escaping () -> Void) {
+        NSApp.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
+        launcher.closesOnFocusLoss = false
+        let model = launcher.model
+        model.outside = Outside(
+            open: { path, app in print("  OPEN \(path)\(app.map { " WITH " + $0.lastPathComponent } ?? "")") },
+            run: { command, path, _ in print("  RUN \(command.word) \(path)") },
+            showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
+            copy: { copied in print("  COPY \(copied)") },
+            trash: { path in print("  TRASH \(path)"); try FileManager.default.removeItem(atPath: path) })
+        Task {
+            while true {
+                if case .ready = search.status { break }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            for step in script { await run(step, launcher, showSettings) }
+            try? FileManager.default.removeItem(at: store)
+            search.stop()
+            exit(0)
+        }
+    }
+
+    private func run(_ step: String, _ launcher: LauncherController, _ showSettings: () -> Void) async {
+        let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
+        let value = parts.count > 1 ? parts[1] : ""
+        switch parts[0] {
+        case "open": say(step, timed(launcher) { launcher.open(overFinder: false) })
+        case "real-finder": say(step, timed(launcher) { launcher.open(overFinder: true) })
+        case "finder":
+            launcher.model.open(overFinder: true)
+            launcher.show()
+        case "answer":
+            let names = value.split(separator: "|").map { home + "/" + $0 }
+            launcher.model.finderAnswered(.success(FinderContext(windowID: 7, folder: names[0], selection: names.count > 1 ? names[1] : nil)))
+        case "type": for letter in value { say("type \(letter)", timed(launcher) { press(String(letter), 0, [], launcher) }) }
+        case "paste":
+            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+            (launcher.panel.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
+        case "key": say(step, timed(launcher) { key(value, launcher) })
+        case "wait": try? await Task.sleep(for: .milliseconds(Int(value) ?? 100))
+        case "settings": showSettings()
+        case "frame":
+            let window = NSApp.windows.first { $0.isVisible && $0.isKeyWindow } ?? launcher.panel
+            print("FRAME \(window.windowNumber)")
+        case "state": state(launcher.model, launcher.panel.isVisible)
+        case "measure": await measure(launcher)
+        default: print("? \(step)")
+        }
+        fflush(stdout)
+    }
+
+    private func say(_ step: String, _ time: Double) { print(String(format: "%@  %.1f ms", step, time)) }
+
+    private func state(_ model: LauncherModel, _ isVisible: Bool) {
+        let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
+        print("STATE \(isVisible ? "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
+        print("  rows \(model.rows.prefix(12).map(\.name))\(model.emptyNote.map { " note " + $0 } ?? "")\(model.notice.map { " notice " + $0.text } ?? "")")
+        if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"") }
+        if let editor = (NSApp.windows.first { $0 is LauncherPanel }?.firstResponder as? NSTextView) {
+            print("  field \"\(editor.string)\" selection \(editor.selectedRange())")
+        }
+    }
+
+    /// From the key to the finished drawing, handed to the screen.
+    private func timed(_ launcher: LauncherController, _ work: () -> Void) -> Double {
+        let start = ContinuousClock.now
+        work()
+        launcher.panel.contentView?.layoutSubtreeIfNeeded()
+        launcher.panel.displayIfNeeded()
+        CATransaction.flush()
+        let time = ContinuousClock.now - start
+        return Double(time.components.attoseconds) / 1e15 + Double(time.components.seconds) * 1000
+    }
+
+    private func press(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags, _ launcher: LauncherController) {
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: launcher.panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: code) else { return }
+        NSApp.sendEvent(event)
+    }
+
+    private func key(_ name: String, _ launcher: LauncherController) {
+        let keys: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
+            "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
+            "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
+            "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "cmd-k": ("k", 40, .command),
+            "cmd-y": ("y", 16, .command), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
+            "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
+        ]
+        if let key = keys[name] { press(key.0, key.1, key.2, launcher) } else { print("? key \(name)") }
+    }
+
+    /// The design's pass or fail numbers, in the running app.
+    private func measure(_ launcher: LauncherController) async {
+        func report(_ title: String, _ times: [Double]) {
+            let sorted = times.sorted()
+            print(String(format: "%@: half under %.1f ms, 95%% under %.1f ms, worst %.1f ms (%d times)",
+                title, sorted[sorted.count / 2], sorted[min(sorted.count * 95 / 100, sorted.count - 1)], sorted.last!, sorted.count))
+        }
+        func pause() async { try? await Task.sleep(for: .milliseconds(25)) }
+        var opening: [Double] = []
+        for _ in 0..<30 {
+            opening.append(timed(launcher) { launcher.open(overFinder: false) })
+            await pause()
+            launcher.close()
+            await pause()
+        }
+        report("Opening, to drawn", opening)
+        var typing: [Double] = []
+        for word in ["projects", "readme", "invoice 2026", "design", "a b c", "proejct", "screenshot", "package.json", "cv", "notes"] {
+            launcher.open(overFinder: false)
+            for letter in word {
+                typing.append(timed(launcher) { press(String(letter), 0, [], launcher) })
+                await pause()
+            }
+        }
+        report("Key press, to drawn", typing)
+        let folder = store.appending(path: "thousand").path(percentEncoded: false)
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        for item in 0..<1000 { FileManager.default.createFile(atPath: folder + "/Report number \(item).pdf", contents: nil) }
+        var stepping: [Double] = []
+        for _ in 0..<30 {
+            launcher.open(overFinder: false)
+            _ = launcher.model.edited(folder)
+            await pause()
+            stepping.append(timed(launcher) { key("return", launcher) })
+            await pause()
+        }
+        print("  in it: \(launcher.model.rows.count) rows")
+        report("Into 1,000 items, to drawn", stepping)
+        var arrows: [Double] = []
+        for _ in 0..<60 {
+            arrows.append(timed(launcher) { key("down", launcher) })
+            await pause()
+        }
+        report("Arrow key, to drawn", arrows)
+        launcher.close()
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        _ = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        print("Memory: \(info.phys_footprint / 1_048_576) MB")
+        var before = rusage(), after = rusage()
+        getrusage(RUSAGE_SELF, &before)
+        try? await Task.sleep(for: .seconds(20))
+        getrusage(RUSAGE_SELF, &after)
+        func seconds(_ usage: rusage) -> Double {
+            Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+        }
+        print(String(format: "Processor while closed: %.2f%% of one core over 20 s", (seconds(after) - seconds(before)) / 20 * 100))
+    }
+}

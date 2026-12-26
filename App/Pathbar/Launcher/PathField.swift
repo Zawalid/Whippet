@@ -1,0 +1,100 @@
+import SwiftUI
+
+/// The text field: AppKit's, for exact control of the selection.
+struct PathField: NSViewRepresentable {
+    let text: String
+    let placeholder: String
+    let focusToken: Int
+    let selectsAll: Bool
+    /// Given what was typed, returns what the field should hold.
+    let edited: (String) -> String
+
+    func makeCoordinator() -> Coordinator { Coordinator(edited: edited) }
+
+    func makeNSView(context: Context) -> FocusField {
+        let field = FocusField()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 18)
+        field.textColor = NSColor(Theme.text)
+        field.cell?.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = context.coordinator
+        field.setAccessibilityLabel("Search files and folders, or type a path")
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: FocusField, context: Context) {
+        context.coordinator.edited = edited
+        if field.placeholderString != placeholder {
+            field.placeholderAttributedString = NSAttributedString(
+                string: placeholder, attributes: [.foregroundColor: NSColor(Theme.text3), .font: NSFont.systemFont(ofSize: 18)])
+        }
+        field.hold(text)
+        if context.coordinator.token != focusToken {
+            context.coordinator.token = focusToken
+            field.focus(selectingAll: selectsAll)
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var edited: (String) -> String
+        var token = 0
+
+        init(edited: @escaping (String) -> String) { self.edited = edited }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? FocusField else { return }
+            field.hold(edited(field.stringValue))
+        }
+    }
+}
+
+final class FocusField: NSTextField {
+    private var pending: Bool?
+
+    /// Shows `text`, with typing going on at its end.
+    func hold(_ text: String) {
+        guard stringValue != text else { return }
+        stringValue = text
+        currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+    }
+
+    func focus(selectingAll: Bool) {
+        pending = selectingAll
+        takeFocus()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        takeFocus()
+    }
+
+    private func takeFocus() {
+        guard let selectingAll = pending, let window else { return }
+        pending = nil
+        if currentEditor() == nil { window.makeFirstResponder(self) }
+        let length = (stringValue as NSString).length
+        currentEditor()?.selectedRange = selectingAll ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0)
+        style()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        style()
+        return became
+    }
+
+    private func style() {
+        guard let editor = currentEditor() as? NSTextView else { return }
+        editor.insertionPointColor = NSColor(Theme.accentText)
+        editor.selectedTextAttributes = [.backgroundColor: NSColor(Theme.accentSoft)]
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextCompletionEnabled = false
+    }
+}

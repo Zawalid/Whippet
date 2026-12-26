@@ -116,7 +116,7 @@ private struct Live {
                 let folder = "f\(Int.random(in: 0..<9, using: &random))"
                 touched = ["", folder]
                 live.tree.add(folder + "/new\(step).txt")
-            case 2: live.tree.move(victim, victim + "-moved")
+            case 2: live.tree.move(victim, victim + "-moved\(step)")
             default:
                 touched = ["", "h\(step)"]
                 live.tree.add("h\(step)/k/m/deep\(step).txt")

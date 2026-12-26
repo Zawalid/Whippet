@@ -1,6 +1,11 @@
 import AppKit
 import PathbarCore
 
+struct OpenError: LocalizedError {
+    var errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
 @MainActor
 enum Opener {
     static func appName(_ bundleID: String) -> String? {
@@ -8,22 +13,28 @@ enum Opener {
         return url.deletingPathExtension().lastPathComponent
     }
 
-    /// Returns why it could not, or nil.
-    static func run(_ command: Command, folder: String) -> String? {
+    static func open(_ path: String, with app: URL? = nil) async throws {
+        let url = URL(filePath: path)
+        if let app {
+            _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            _ = try await NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    static func run(_ command: Command, path: String, isFolder: Bool) async throws {
         switch command.target {
         case .warp:
+            let folder = isFolder ? path : PathForms.parent(path) ?? "/"
             guard let link = WarpLink.newTab(path: folder), NSWorkspace.shared.urlForApplication(toOpen: link) != nil else {
-                return "Warp is not installed."
+                throw OpenError("Warp is not installed.")
             }
             NSWorkspace.shared.open(link)
         case .app(let bundleID):
             guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-                return "That editor is not installed."
+                throw OpenError("That app is not installed.")
             }
-            NSWorkspace.shared.open(
-                [URL(filePath: folder, directoryHint: .isDirectory)], withApplicationAt: app,
-                configuration: NSWorkspace.OpenConfiguration())
+            try await open(path, with: app)
         }
-        return nil
     }
 }

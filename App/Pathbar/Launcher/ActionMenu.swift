@@ -1,0 +1,66 @@
+import AppKit
+import PathbarCore
+
+/// The Command-K list for one row.
+struct ActionMenu {
+    struct Entry: Identifiable {
+        enum Kind {
+            case action(ItemAction)
+            case app(URL)
+        }
+
+        var kind: Kind
+        var title: String
+        var id: String
+
+        init(_ action: ItemAction) {
+            (kind, title, id) = (.action(action), action.title, "\(action)")
+        }
+
+        init(app: URL, isDefault: Bool) {
+            let name = app.deletingPathExtension().lastPathComponent
+            (kind, title, id) = (.app(app), isDefault ? name + " (default)" : name, app.path)
+        }
+    }
+
+    let row: LauncherRow
+    private(set) var entries: [Entry]
+    private(set) var isOpenWith = false
+    private(set) var filter = ""
+    private(set) var highlighted = 0
+    /// Move to Trash was chosen once; the same Return again does it.
+    private(set) var isConfirming = false
+
+    init(row: LauncherRow, actions: [ItemAction]) {
+        (self.row, entries) = (row, actions.map(Entry.init))
+    }
+
+    var shown: [Entry] { entries.filter { ItemAction.matches($0.title, filter) } }
+    var selected: Entry? { shown.indices.contains(highlighted) ? shown[highlighted] : nil }
+
+    mutating func type(_ text: String) { (filter, highlighted, isConfirming) = (filter + text, 0, false) }
+
+    /// False when there was nothing to erase.
+    mutating func erase() -> Bool {
+        if filter.isEmpty { return false }
+        (filter, highlighted, isConfirming) = (String(filter.dropLast()), 0, false)
+        return true
+    }
+
+    mutating func move(_ step: Int) {
+        let count = shown.count
+        guard count > 0 else { return }
+        (highlighted, isConfirming) = ((highlighted + step + count) % count, false)
+    }
+
+    mutating func highlight(_ index: Int) {
+        if index != highlighted { (highlighted, isConfirming) = (index, false) }
+    }
+
+    mutating func confirm() { isConfirming = true }
+
+    mutating func showApps(_ apps: [URL], standard: URL?) {
+        entries = apps.map { Entry(app: $0, isDefault: $0 == standard) }
+        (isOpenWith, filter, highlighted, isConfirming) = (true, "", 0, false)
+    }
+}

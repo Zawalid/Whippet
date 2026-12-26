@@ -21,11 +21,13 @@ targets:
     dependencies:
       - package: PathbarCore
         product: PathbarCore
+      - package: PathbarCore
+        product: FileIndex
     info:
       path: Pathbar/Info.plist
       properties:
         LSUIElement: true
-        NSAppleEventsUsageDescription: Pathbar reads the folder of your Finder window and moves it where you ask.
+        NSAppleEventsUsageDescription: Pathbar opens in the folder your Finder window shows, and takes that window where you ask.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zawalid.pathbar
