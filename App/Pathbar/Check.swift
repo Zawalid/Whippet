@@ -138,6 +138,21 @@ final class Check {
         case "key": say(step, timed(launcher) { key(value, launcher) })
         case "wait": try? await Task.sleep(for: .milliseconds(Int(value) ?? 100))
         case "settings": showSettings()
+        // Presses the button with this label in Settings.
+        case "press":
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { break }
+            func find(_ element: Any, _ depth: Int = 0) -> NSObject? {
+                guard depth < 40, let element = element as? NSObject else { return nil }
+                if element.value(forKey: "accessibilityLabel") as? String == value { return element }
+                return (element.value(forKey: "accessibilityChildren") as? [Any] ?? []).lazy.compactMap { find($0, depth + 1) }.first
+            }
+            // SwiftUI only describes its views once something asks for them.
+            NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
+            _ = window.contentView?.accessibilityChildren()
+            try? await Task.sleep(for: .milliseconds(300))
+            let button = window.contentView.flatMap { find($0) }
+            print("  PRESS \(value) \(button == nil ? "not found" : "found")")
+            _ = button?.perform(NSSelectorFromString("accessibilityPerformPress"))
         case "close-settings": NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }?.close()
         case "frame":
             let window = value == "menubar" ? menuBar?.window ?? launcher.panel : value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel

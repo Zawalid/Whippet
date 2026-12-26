@@ -106,8 +106,10 @@ struct SettingsView: View {
                     }
                     ForEach($preferences.savedCommands) { $command in
                         separator
+                        // Read now: once the list is changing, reading it through the binding would crash.
+                        let id = command.id
                         CommandLine(command: $command, problem: CommandList.problem(with: command, in: preferences.savedCommands, name: Opener.appName)) {
-                            preferences.savedCommands.removeAll { $0.id == command.id }
+                            preferences.savedCommands.removeAll { $0.id == id }
                         }
                     }
                 }

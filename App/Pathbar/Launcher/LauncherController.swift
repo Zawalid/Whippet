@@ -46,6 +46,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     func open(overFinder: Bool? = nil) {
         let overFinder = overFinder ?? FinderBridge.isInFront
         let session = model.open(overFinder: overFinder)
+        panel.isSelectedOnOpening = model.selection != nil
         show()
         guard overFinder else { return }
         Task {

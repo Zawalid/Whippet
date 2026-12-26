@@ -87,7 +87,9 @@ public enum CommandList {
         switch command.target {
         case .warp: return nil
         case .app(let bundleID): return name(bundleID) == nil ? "This app is not installed." : nil
-        case .shell(let line): return line.trimmingCharacters(in: .whitespaces).isEmpty ? "Type what to run." : nil
+        case .shell(let line):
+            if line.trimmingCharacters(in: .whitespaces).isEmpty { return "Type what to run." }
+            return line.contains("{{") ? "Warp asks what to put where {{ is. Run a script that has this line instead." : nil
         }
     }
 

@@ -147,7 +147,12 @@ public struct ListBuilder: Sendable {
         }
         if let made, let offer {
             // Something really named like this is more likely wanted, and a name without an ending may be any search.
-            let isNamed = results.groups.contains { $0.hits.contains { $0.name.caseInsensitiveCompare(query) == .orderedSame } }
+            func plain(_ name: String) -> String {
+                let folded = name.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+                return String(folded.map { $0 == "-" || $0 == "_" ? " " : $0 })
+            }
+            let wanted = plain(query)
+            let isNamed = results.groups.contains { $0.hits.contains { plain($0.name) == wanted } }
             let isFirst = if case .kinds(.some) = offer.request { false } else { !isNamed }
             list.sections.insert(made, at: isFirst ? 0 : list.sections.count)
         }

@@ -16,7 +16,7 @@ extension LauncherKey {
     /// Moving and typing may repeat while a key is held; what acts on an item may not.
     var isChoice: Bool {
         switch self {
-        case .move, .erase, .up, .selectAll, .other: false
+        case .move, .erase, .up, .other: false
         // A slash goes into the highlighted folder.
         case .text(let text): text == "/"
         default: true
@@ -32,6 +32,8 @@ final class LauncherPanel: NSPanel {
     var keyHandler: ((LauncherKey) -> Bool)?
     /// What the field should hold. Drawing catches up later, so it is set right before each key reaches the field.
     var text: (() -> String)?
+    /// The text was selected on opening, for typing to replace. The person did not choose it, so Command-C is not for it.
+    var isSelectedOnOpening = false
 
     init() {
         super.init(
@@ -53,6 +55,7 @@ final class LauncherPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { isSelectedOnOpening = false }
         if event.type == .keyDown {
             if use(event) { return }
             if let editor = firstResponder as? NSTextView, !editor.hasMarkedText(), let field = editor.delegate as AnyObject? as? FocusField, let text {
@@ -85,7 +88,9 @@ final class LauncherPanel: NSPanel {
         let key = key(for: event) ?? .other
         // A key kept down a moment too long must not count as a second choice.
         if event.isARepeat, key.isChoice { return true }
-        if keyHandler?(key) == true { return true }
+        let isUsed = keyHandler?(key) == true
+        if !isUsed || key == .selectAll(again: true) || key == .editPath || key == .run { isSelectedOnOpening = false }
+        if isUsed { return true }
         guard case .selectAll = key else { return false }
         // Control-A too, which would otherwise only move to the start.
         (firstResponder as? NSTextView)?.selectAll(nil)
@@ -119,7 +124,7 @@ final class LauncherPanel: NSPanel {
         case (",", .command): return .settings
         case ("y", .command): return .quickLook
         // With text selected, Command-C copies that text.
-        case ("c", .command): return hasSelection ? nil : .copyPath
+        case ("c", .command): return hasSelection && !isSelectedOnOpening ? nil : .copyPath
         case ("c", [.command, .shift]): return .copyItem
         default: break
         }

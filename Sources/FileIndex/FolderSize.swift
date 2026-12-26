@@ -44,7 +44,9 @@ public enum FolderSize {
 
         init(_ path: String) {
             // Only the folder asked for may be a link.
-            waiting = [URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)]
+            let real = realpath(path, nil)
+            defer { free(real) }
+            waiting = [real.map { String(cString: $0) } ?? path]
         }
 
         func work(_ progress: (Total) -> Void, _ isCancelled: () -> Bool) {

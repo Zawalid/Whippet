@@ -37,6 +37,15 @@ import Testing
         #expect(total.bytes == (try du(root)))
     }
 
+    @Test func theFolderAskedForMayBeALink() throws {
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try file("real/x", 9000)
+        try FileManager.default.createSymbolicLink(atPath: root + "/link", withDestinationPath: root + "/real")
+        #expect(count(root + "/link")?.files == 1)
+        // Foundation gives the first for the second.
+        #expect((count("/private/etc")?.files ?? 0) > 0 && (count("/etc")?.files ?? 0) > 0)
+    }
+
     @Test func linksCountOnceAndAreNotFollowed() throws {
         defer { try? FileManager.default.removeItem(atPath: root) }
         try file("a/big", 100_000)

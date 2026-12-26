@@ -60,8 +60,8 @@ final class LauncherModel {
     @ObservationIgnored private var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
-    /// The template picked after typing `new`, until another folder is shown.
-    @ObservationIgnored private var template: NewFile.Template?
+    /// The template picked after typing `new`, and the folder it is for.
+    @ObservationIgnored private var template: (folder: String?, value: NewFile.Template?)?
     @ObservationIgnored private var goneFromRecent: Set<String> = []
     @ObservationIgnored private var hasFullDiskAccess = true
     /// Set to true to stop counting a folder's size. Whatever changes the message stops it.
@@ -162,10 +162,10 @@ final class LauncherModel {
             return apply(ListJob.Outcome(list: builder.start(pinned: usage.value.pinned, recent: recent)), keepsHighlight: background)
         }
         let folder = nav.listed
-        if contents?.folder != folder { (contents, template) = (nil, nil) }
+        if contents?.folder != folder { contents = nil }
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
-            templatesFolder: templatesFolder, chosen: template, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased)
+            templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased)
         let current = generation
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
@@ -185,7 +185,7 @@ final class LauncherModel {
         if isReopening, outcome.isMissing, !nav.isPath {
             // The folder is gone since last time.
             nav = Navigator(home: home)
-            left = nil
+            (left, waiting) = (nil, [])
             return refresh()
         }
         let old = keepsHighlight ? selected?.id : left
@@ -274,7 +274,9 @@ final class LauncherModel {
         setNotice(nil)
         waiting = []
         (menu, left, isReopening) = (nil, nil, false)
-        if nav.edit(new) == .enter {
+        let edit = nav.edit(new)
+        if NewFile.request(nav.query) == nil { template = nil }
+        if edit == .enter {
             whenSettled { $0.enterHighlighted() }
         } else {
             refresh()
@@ -286,6 +288,7 @@ final class LauncherModel {
         menu = nil
         if isAskingFinder { return whenSettled { $0.editPath(withText: withText) } }
         guard nav.editPath(withText: withText) else { return }
+        (left, isReopening) = (nil, false)
         focusToken += 1
         selection = everything
         refresh()
@@ -312,7 +315,7 @@ final class LauncherModel {
     private func goUp() {
         if isAskingFinder { return whenSettled { $0.goUp() } }
         guard nav.goUp() else { return }
-        waiting = []
+        (waiting, left, isReopening) = ([], nil, false)
         setNotice(nil)
         refresh()
     }
@@ -346,7 +349,8 @@ final class LauncherModel {
         case .editPath: editPath()
         case .selectAll(let again):
             // The dimmed path is not text. Once what was typed is selected, or nothing was, it joins in.
-            guard again, !nav.isPath, nav.folder != nil else { return false }
+            // Which path that is may still have to come from Finder.
+            guard again, isAskingFinder || !nav.isPath && nav.folder != nil else { return false }
             editPath(withText: true)
         case .actions: whenSettled { model in model.item.map(model.openMenu) }
         case .settings: openSettings()
@@ -408,9 +412,9 @@ final class LauncherModel {
     private func write(_ name: String, _ template: NewFile.Template?) {
         let start = NewFile.word + " "
         _ = nav.edit(start + name)
-        self.template = template
+        self.template = (nav.listed, template)
         focusToken += 1
-        let ending = (name as NSString).pathExtension
+        let ending = NewFile.ending(of: name)
         let stem = (name as NSString).length - (ending.isEmpty ? 0 : (ending as NSString).length + 1)
         selection = NSRange(location: (start as NSString).length, length: stem)
         setNotice(nil)
@@ -430,6 +434,7 @@ final class LauncherModel {
             guard let self, asked == self.session else { return }
             self.contents = nil
             if failure == nil {
+                self.template = nil
                 self.record(LauncherRow(path: path, name: name, isFolder: false), opened: true)
                 self.nav.goIn(folder, reveal: path)
             }

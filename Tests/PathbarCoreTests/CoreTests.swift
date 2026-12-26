@@ -150,6 +150,8 @@ private let folder = "/Users/w/Projects"
             SavedCommand(word: "New", target: .warp),
             SavedCommand(word: "gone", target: .app(bundleID: "not.installed")),
             SavedCommand(word: "nothing", target: .shell("  ")),
+            // Warp would ask what to put there.
+            SavedCommand(word: "blank", target: .shell("docker ps --format {{.Names}}")),
         ]
         let offered = CommandList.commands(saved, name: name)
         #expect(offered.map(\.word) == ["z", "dev"])

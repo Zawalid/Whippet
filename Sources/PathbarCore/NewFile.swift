@@ -15,8 +15,9 @@ public enum NewFile {
 
         public init(path: String) { self.path = path }
 
-        public var title: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
-        public var ending: String { (path as NSString).pathExtension }
+        private var name: String { (path as NSString).lastPathComponent }
+        public var title: String { ending.isEmpty ? name : (name as NSString).deletingPathExtension }
+        public var ending: String { NewFile.ending(of: name) }
     }
 
     /// What was typed, with everything needed to list it.
@@ -27,7 +28,9 @@ public enum NewFile {
         let chosen: Template?
 
         public init?(_ query: String, templates: [Template], chosen: Template?) {
-            guard let request = NewFile.request(query) else { return nil }
+            guard var request = NewFile.request(query) else { return nil }
+            // What follows a template such as Makefile is the whole name.
+            if case .kinds(let stem?) = request, chosen?.ending == "" { request = .create(name: stem) }
             (self.request, self.templates, self.chosen) = (request, templates, chosen)
         }
     }
@@ -47,11 +50,15 @@ public enum NewFile {
         if rest.isEmpty { return .kinds(stem: nil) }
         guard rest.first == " ", !rest.contains("/") else { return nil }
         let name = rest.trimmingCharacters(in: .whitespaces)
-        let ending = (name as NSString).pathExtension
-        let isFull = ending.contains(where: \.isLetter) && !ending.contains(where: \.isWhitespace)
-        if isFull || name.hasPrefix(".") && name.contains(where: { $0 != "." }) { return .create(name: name) }
+        if !ending(of: name).isEmpty || name.hasPrefix(".") && name.contains(where: { $0 != "." }) { return .create(name: name) }
         let stem = String(name.reversed().drop { $0 == "." }.reversed())
         return stem.isEmpty ? nil : .kinds(stem: stem)
+    }
+
+    /// Empty when what follows the last dot is not one, as in `Dr. Smith` and `plan 2.0`.
+    public static func ending(of name: String) -> String {
+        let ending = (name as NSString).pathExtension
+        return ending.contains(where: \.isLetter) && !ending.contains(where: \.isWhitespace) ? ending : ""
     }
 
     /// The visible files directly in the Templates folder, by name.
@@ -64,14 +71,36 @@ public enum NewFile {
     public static func make(_ path: String, from template: Template?) throws(Failure) {
         if let template {
             let source = URL(filePath: template.path).resolvingSymlinksInPath().path(percentEncoded: false)
-            // A quick copy that never replaces anything.
-            guard copyfile(source, path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else { throw failure(errno) }
+            var info = stat()
+            if stat(source, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
+                try copyFolder(source, path)
+            } else {
+                // A quick copy that never replaces anything.
+                guard copyfile(source, path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else { throw failure(errno) }
+            }
+            // The template may be locked, to keep it as it is. What is made from it must not be.
+            if lstat(path, &info) == 0 {
+                lchflags(path, info.st_flags & ~UInt32(UF_IMMUTABLE | UF_APPEND))
+                lchmod(path, info.st_mode & 0o7777 | S_IWUSR)
+            }
             let now = Date()
             try? FileManager.default.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: path)
         } else {
             let file = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
             guard file >= 0 else { throw failure(errno) }
             close(file)
+        }
+    }
+
+    /// Some documents, such as rich text with pictures, are folders.
+    private static func copyFolder(_ source: String, _ path: String) throws(Failure) {
+        do {
+            try FileManager.default.copyItem(atPath: source, toPath: path)
+        } catch {
+            let error = error as NSError
+            if error.code == NSFileWriteFileExistsError { throw .taken }
+            let reason = error.underlyingErrors.first as NSError?
+            throw reason?.domain == NSPOSIXErrorDomain ? failure(Int32(reason!.code)) : .other(error.localizedDescription)
         }
     }
 
@@ -100,7 +129,7 @@ extension ListBuilder {
                 return LauncherList.Section("Already in \(title(contents.path))", [row], counted: false)
             }
             var sources: [NewFile.Template?] = [nil]
-            sources += offer.templates.filter { $0.ending.caseInsensitiveCompare((name as NSString).pathExtension) == .orderedSame }
+            sources += offer.templates.filter { $0.ending.caseInsensitiveCompare(NewFile.ending(of: name)) == .orderedSame }
             if let chosen = offer.chosen, let index = sources.firstIndex(of: chosen) { sources.insert(sources.remove(at: index), at: 0) }
             let rows = sources.map { source in
                 LauncherRow(
@@ -112,7 +141,7 @@ extension ListBuilder {
             let kinds: [(title: String, ending: String, template: NewFile.Template?)] =
                 [("Text file", "txt", nil), ("Markdown file", "md", nil)] + offer.templates.map { ($0.title, $0.ending, $0) }
             let rows = kinds.map { kind in
-                let name = free(stem ?? "untitled", kind.ending, isTaken: { stem == nil && item(named: $0) != nil })
+                let name = free(stem ?? (kind.ending.isEmpty ? kind.title : "untitled"), kind.ending, isTaken: { stem == nil && item(named: $0) != nil })
                 return LauncherRow(kind: .newKind(kind.template, name: name), path: base + name, name: kind.title, isFolder: false, detail: name)
             }
             return LauncherList.Section("New file", rows, counted: false)

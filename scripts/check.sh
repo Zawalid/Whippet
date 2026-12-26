@@ -78,6 +78,13 @@ run() {
   check claude-file "" "open;type:contr;key:cmd-k;type:claude;key:return;wait:200" 'RUN claude /' 'Contract.pdf'
   check size "" "$embers;key:cmd-k;type:size;key:return;wait:300;state" 'notice docs: ' ', 1 file'
   check size-stops "" "$embers;key:cmd-k;type:size;key:return;wait:200;key:down;state;key:esc;open;state" 'no:notice'
+  check reopen-copy "" "open;type:contr;key:esc;open;wait:100;key:cmd-c;wait:100;state" 'COPY text(' 'Copied ~/Documents/Contract.pdf'
+  check reopen-copy-down "" "open;type:documents;key:return;type:n;key:esc;open;wait:100;key:down;key:cmd-c;wait:100" 'COPY text('
+  check select-all-held "" "$embers;type:des;key:cmd-a;held:cmd-a;held:cmd-a;state" 'text "des"' 'selection {0, 3}'
+  check select-all-finder "" "finder;key:ctrl-a;answer:Documents;wait:100;state" 'text "~/Documents"' 'selection {0, 11}'
+  check new-no-ending "" "template:Makefile;$embers;type:new;key:down;key:down;key:return;state;key:return;wait:100;read:Personal/Projects/Embers/Makefile" 'text "new Makefile" highlight "Create Makefile"' 'FROM Makefile' 'READ from Makefile'
+  check new-reopen "" "template:Letter.md;$embers;type:new;key:down;key:down;key:return;type:plan;key:esc;open;wait:100;key:return;wait:100" 'FROM Letter'
+  check remove-command "" "settings;wait:300;press:Remove warp;wait:200;press:Remove warp;close-settings;wait:200;$embers;type:warp;state" 'PRESS Remove warp found' 'PRESS Remove warp not found' 'no:Open in Warp' 'STATE open'
   local two="open;type:contract;key:return;open;key:cmd-a;type:emb;key:cmd-return;wait:200"
   check menubar "" "$two;menubar:Documents;wait:200;menubar-state;menubar-press:copy;menubar-press:warp;wait:100;menubar-state" 'MENUBAR open finder folder(' 'recent ["Embers", "Contract.pdf"]' 'COPY text(' 'RUN warp /' 'MENUBAR closed'
   check menubar-none "" "menubar;wait:100;menubar-state;menubar-press:open;state" 'finder none recent []' 'STATE open at start'

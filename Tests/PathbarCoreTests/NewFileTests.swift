@@ -60,6 +60,34 @@ private func list(_ query: String, _ files: [String] = [], in place: String? = f
         #expect(list("new york.pdf", results: results).rows.map(\.name) == ["Create york.pdf", "new york.pdf.zip"])
     }
 
+    @Test func accentsAndSeparatorsDoNotHideWhatIsThere() {
+        for (typed, name) in [("new resume.pdf", "New Résumé.pdf"), ("new logo.png", "new-logo.png"), ("new site_map.md ", "New Site Map.md")] {
+            var results = SearchResults()
+            results.here = [Hit(path: folder + "/" + name, name: name, isFolder: false, kind: .prefix)]
+            #expect(list(typed, results: results).rows.first?.name == name)
+        }
+    }
+
+    @Test func aTemplateWithoutAnEndingKeepsItsName() {
+        let make = NewFile.Template(path: "/T/Makefile"), license = NewFile.Template(path: "/T/LICENSE-2.0")
+        #expect(license.ending == "" && license.title == "LICENSE-2.0")
+        func offer(_ query: String, _ files: [String] = [], chosen: NewFile.Template?) -> LauncherList {
+            builder.search(
+                query, in: folder, contents: FolderContents(path: folder, items: files.map { FolderContents.Item(name: $0, isFolder: false, size: 1) }),
+                results: SearchResults(), command: nil, searched: true, new: NewFile.Offer(query, templates: [make, license], chosen: chosen))
+        }
+        #expect(offer("new", chosen: nil).rows.map(\.detail) == ["untitled.txt", "untitled.md", "Makefile", "LICENSE-2.0"])
+        #expect(offer("new", ["makefile"], chosen: nil).rows[2].detail == "Makefile 2")
+        // Choosing it wrote its name, and that is the whole name.
+        #expect(offer("new Makefile", chosen: make).rows.first?.kind == .create(make))
+        #expect(offer("new Makefile", chosen: make).rows.first?.path == folder + "/Makefile")
+        #expect(offer("new york", chosen: make).rows.first?.kind == .create(make))
+        #expect(offer("new Makefile", ["Makefile"], chosen: make).rows.map(\.kind) == [.item])
+        // Not chosen, it may be any search.
+        #expect(offer("new york", chosen: nil).rows.first?.kind == .newKind(nil, name: "york.txt"))
+        #expect(offer("new york.txt", chosen: make).rows.map(\.kind) == [.create(nil)])
+    }
+
     @Test func kindsComeFirstOnlyForTheWordAlone() {
         let hit = Hit(path: folder + "/newest", name: "newest", isFolder: true, kind: .prefix)
         var results = SearchResults()
@@ -124,6 +152,34 @@ private func list(_ query: String, _ files: [String] = [], in place: String? = f
         try FileManager.default.createSymbolicLink(atPath: folder + "/l.md", withDestinationPath: folder + "/gone.md")
         #expect(throws: NewFile.Failure.taken) { try NewFile.make(folder + "/l.md", from: nil) }
         #expect(text("gone.md") == nil)
+    }
+
+    @Test func aTemplateStoredAsAFolderIsCopiedWhole() throws {
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let template = NewFile.Template(path: folder + "/T.rtfd")
+        try FileManager.default.createDirectory(atPath: template.path, withIntermediateDirectories: true)
+        try "inside".write(toFile: template.path + "/TXT.rtf", atomically: true, encoding: .utf8)
+        try NewFile.make(folder + "/b.rtfd", from: template)
+        #expect(text("b.rtfd/TXT.rtf") == "inside")
+        try "changed".write(toFile: folder + "/b.rtfd/TXT.rtf", atomically: true, encoding: .utf8)
+        #expect(throws: NewFile.Failure.taken) { try NewFile.make(folder + "/B.rtfd", from: template) }
+        #expect(text("b.rtfd/TXT.rtf") == "changed" && text("b.rtfd/T.rtfd/TXT.rtf") == nil)
+        #expect(throws: NewFile.Failure.folderGone) { try NewFile.make(folder + "/no/b.rtfd", from: template) }
+    }
+
+    @Test func aLockedTemplateMakesAFileThatCanBeChanged() throws {
+        let template = folder + "/T.md"
+        defer {
+            for name in ["T.md", "b.md"] { chflags(folder + "/" + name, 0) }
+            try? FileManager.default.removeItem(atPath: folder)
+        }
+        try "hello".write(toFile: template, atomically: true, encoding: .utf8)
+        chmod(template, 0o444)
+        chflags(template, UInt32(UF_IMMUTABLE))
+        try NewFile.make(folder + "/b.md", from: NewFile.Template(path: template))
+        let file = try FileHandle(forWritingTo: URL(filePath: folder + "/b.md"))
+        try file.close()
+        #expect(text("b.md") == "hello")
     }
 
     @Test func saysWhyItCannot() throws {
