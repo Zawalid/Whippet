@@ -1,6 +1,7 @@
 import Darwin
 import FileIndex
 import Foundation
+import Inside
 import PathbarCore
 import Synchronization
 
@@ -151,6 +152,89 @@ func projects(_ index: FileIndex) {
     }
 }
 
+/// Puts a part of the text and code files in an index of what they say, and times searching it. Prints counts and times only.
+func insides(_ index: FileIndex, words: [String]) {
+    let place = FileManager.default.temporaryDirectory.appending(path: "pathbar-bench-inside.index")
+    InsideStore.remove(place)
+    defer { InsideStore.remove(place) }
+    guard let store = InsideStore(file: place) else { return print("no store") }
+    var files: [IndexedFile] = []
+    line("Listing files to read", String(format: "%.0f ms", milliseconds(clock.measure { files = index.files(endingIn: InsideKind.textEndings) { InsideRules.isOthers($0, home: home) } })))
+    let share = CommandLine.arguments.contains("whole") ? 1 : 8
+    let chosen = files.enumerated().filter { $0.offset % share == 0 }.map(\.element)
+    let start = clock.now
+    var (count, letters) = (0, 0)
+    for batch in stride(from: 0, to: chosen.count, by: 200).map({ Array(chosen[$0..<min($0 + 200, chosen.count)]) }) {
+        let entries = Mutex<[InsideStore.Entry]>([])
+        DispatchQueue.concurrentPerform(iterations: batch.count) { index in
+            let file = batch[index]
+            guard let text = FileText.read(file.path) else { return }
+            entries.withLock { $0.append(.init(path: file.path, changed: file.changed, kind: InsideKind(file.path) ?? .code, text: text)) }
+        }
+        let all = entries.withLock { $0 }
+        (count, letters) = (count + all.count, letters + all.reduce(0) { $0 + $1.text.utf8.count })
+        store.put(all)
+        if start.duration(to: .now) > .seconds(420) { break }
+    }
+    line("Read one in \(share) of \(files.count)", "\(count) files, \(letters / 1_000_000) MB in " + String(format: "%.1f s", milliseconds(start.duration(to: .now)) / 1000))
+    line("Tidying", String(format: "%.1f s", milliseconds(clock.measure { store.tidy() }) / 1000))
+    line("On disk", String(format: "%.0f MB", Double(store.size) / 1_048_576))
+    time(words, store)
+}
+
+/// Reads everything as the app does the first time, into an index that is thrown away. Prints counts and times only.
+func erase(_ keeper: InsideKeeper) {
+    let done = DispatchSemaphore(value: 0)
+    keeper.erase { done.signal() }
+    done.wait()
+}
+
+func keeper(_ index: FileIndex) {
+    let place = FileManager.default.temporaryDirectory.appending(path: "pathbar-bench-inside.index")
+    InsideStore.remove(place)
+    let saved = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String
+    let status = Mutex(InsideStatus.off)
+    let keeper = InsideKeeper(file: place, rules: InsideRules(home: home, screenshots: saved.map { NSString(string: $0).expandingTildeInPath } ?? home + "/Desktop"), report: { new in status.withLock { $0 = new } })
+    keeper.start()
+    keeper.follow(.all, of: index)
+    let start = clock.now
+    var last = -1
+    while start.duration(to: .now) < .seconds(1500) {
+        usleep(500_000)
+        switch status.withLock({ $0 }) {
+        case .reading(let percent) where percent / 10 != last / 10 || last < 0:
+            last = percent
+            line("\(percent) %", String(format: "%.0f s, %.0f MB on disk, %.0f MB of memory", milliseconds(start.duration(to: .now)) / 1000, Double(keeper.store?.size ?? 0) / 1_048_576, footprint()))
+        case .ready(let count):
+            line("Ready", String(format: "%.0f s, %d files, %.0f MB on disk, %.0f MB of memory", milliseconds(start.duration(to: .now)) / 1000, count, Double(keeper.store?.size ?? 0) / 1_048_576, footprint()))
+            let kinds = keeper.store.map { store in Dictionary(grouping: store.all().keys) { ($0 as NSString).pathExtension.lowercased() }.mapValues(\.count).sorted { $0.value > $1.value }.prefix(12) }
+            line("Kinds", kinds.map { $0.map { "\($0.key) \($0.value)" }.joined(separator: ", ") } ?? "")
+            if let store = keeper.store { time(["the", "import", "invoice", "late fee", "sparks(at", "facture", "function return", "zqxwv", "deadline friday", "useState", "résumé", "contract", "error"], store) }
+            erase(keeper)
+            return
+        default: break
+        }
+    }
+    erase(keeper)
+}
+
+func time(_ words: [String], _ store: InsideStore) {
+    for word in words {
+        guard let query = InsideQuery(word) else { continue }
+        var found: InsideFound?
+        let times = (0..<7).map { _ in milliseconds(clock.measure { found = InsideSearch.everywhere(query, in: store, limit: 25, patience: .milliseconds(80)) }) }
+        line("\"\(word)\"", String(format: "first %.0f ms, then %.0f ms; %d shown, %d possible", times[0], times.sorted()[3], found?.hits.count ?? 0, found?.possible ?? 0))
+    }
+}
+
+if CommandLine.arguments.contains("keeper") {
+    keeper(index)
+    exit(0)
+}
+if CommandLine.arguments.contains("insides") {
+    insides(index, words: ["the", "import", "invoice", "late fee", "sparks(at", "facture", "function return", "zqxwv", "deadline friday", "useState", "résumé"])
+    exit(0)
+}
 if CommandLine.arguments.contains("projects") {
     projects(index)
     exit(0)

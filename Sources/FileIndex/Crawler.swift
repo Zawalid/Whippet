@@ -8,6 +8,9 @@ struct ItemFlags: OptionSet {
     static let dot = ItemFlags(rawValue: 4)
     /// A folder whose contents were not read.
     static let closed = ItemFlags(rawValue: 8)
+
+    /// Not a folder, a package or something hidden.
+    var isPlainFile: Bool { isDisjoint(with: [.folder, .package, .dot]) }
 }
 
 /// What one folder holds.

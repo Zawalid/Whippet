@@ -40,6 +40,8 @@ final class Preferences {
             menuChanged()
         }
     }
+    /// Looks for what files say too.
+    var looksInside: Bool { didSet { store.set(looksInside, forKey: "looksInside") } }
     /// Folder names left out of searches.
     var skipped: [String] {
         didSet {
@@ -81,6 +83,7 @@ final class Preferences {
                 name: Opener.appName)
         (savedCommands, commands) = (saved, Self.offered(saved))
         menuParts = (store.object(forKey: "menuParts") as? Int).map(FinderMenu.Parts.init) ?? .all
+        looksInside = store.object(forKey: "looksInside") as? Bool ?? true
         skipped = store.stringArray(forKey: "skipped") ?? IndexRules.defaultSkipped.sorted()
     }
 

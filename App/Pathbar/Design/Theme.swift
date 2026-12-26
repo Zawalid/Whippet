@@ -9,6 +9,8 @@ enum Theme {
     static let rowRadius: CGFloat = 10
     static let iconSize: CGFloat = 24
     static let rowHeight: CGFloat = 38
+    /// A row with the line that says it.
+    static let insideHeight: CGFloat = 56
     static let sectionHeight: CGFloat = 30
     /// What is free at the end of the list, so its last row can stand clear of the footer that floats over it.
     static let footerInset: CGFloat = 66
@@ -39,6 +41,11 @@ enum Theme {
     static let accent = adaptive(light: rgba(10, 107, 80, 1), dark: rgba(140, 242, 204, 1))
     static let accentInk = adaptive(light: rgba(244, 251, 248, 1), dark: rgba(11, 16, 15, 1))
     static let accentSoft = adaptive(light: rgba(10, 107, 80, 0.13), dark: rgba(140, 242, 204, 0.16))
+
+    /// Behind what was found inside a file, except the one that is shown.
+    static let found = adaptive(light: rgba(10, 107, 80, 0.17), dark: rgba(140, 242, 204, 0.22))
+    /// Around words in a picture, which can be of any colour.
+    static let onPicture = Color(nsColor: rgba(20, 168, 122, 1))
 
     static let cautionText = adaptive(light: rgba(160, 74, 8, 1), dark: NSColor.systemOrange)
     /// Throwing away.

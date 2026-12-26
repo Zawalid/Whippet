@@ -16,6 +16,15 @@ public struct Hit: Equatable, Sendable {
     }
 }
 
+/// A file as the index knows it.
+public struct IndexedFile: Equatable, Sendable {
+    public var path: String
+    /// In seconds since 1970.
+    public var changed: UInt32
+
+    public init(path: String, changed: UInt32) { (self.path, self.changed) = (path, changed) }
+}
+
 /// What the person's past choices say about this search.
 public struct UsageSignal: Sendable {
     /// From 0 to 1 for each item used, by path.
@@ -179,6 +188,38 @@ public final class FileIndex: Sendable {
             guard let flags = state.flags(folder) else { return false }
             return flags.contains(.folder) && !flags.contains(.closed)
         }
+    }
+
+    /// Every file it knows with one of these endings, in small letters. Nothing in the folders that `omits` names, by path.
+    public func files(endingIn endings: Set<String>, omits: (String) -> Bool = { _ in false }) -> [IndexedFile] {
+        let state = state.withLock { $0 }
+        var found: [IndexedFile] = []
+        func fits(_ name: [UInt8]) -> Bool {
+            guard let dot = name.lastIndex(of: 0x2E), dot > 0, name.count - dot <= 12 else { return false }
+            return endings.contains(String(decoding: name[(dot + 1)...], as: UTF8.self))
+        }
+        if let snapshot = state.snapshot {
+            let names = (0..<snapshot.header.names).map { id in snapshot.foldedName(id).withMemoryRebound(to: UInt8.self) { fits(Array($0)) } }
+            var entry = 1
+            while entry < snapshot.header.entries {
+                let flags = snapshot.itemFlags(entry)
+                if flags.contains(.folder) {
+                    entry = state.isDead(entry) || flags.contains(.closed) || omits(snapshot.path(entry)) ? max(Int(snapshot.end[entry]), entry + 1) : entry + 1
+                    continue
+                }
+                if names[Int(snapshot.nameID[entry])], flags.isPlainFile, !state.isDead(entry) {
+                    found.append(IndexedFile(path: snapshot.path(entry), changed: state.changed(entry, in: snapshot)))
+                }
+                entry += 1
+            }
+        }
+        for item in state.added.values.flatMap(\.values) where item.flags.isPlainFile && fits(Letters.fold(item.name)) {
+            var folder = item.folder
+            while folder.count > (state.snapshot?.home.count ?? 0), !omits(folder) { folder = String(folder[..<(folder.lastIndex(of: "/") ?? folder.startIndex)]) }
+            guard folder.count <= (state.snapshot?.home.count ?? 0) else { continue }
+            found.append(IndexedFile(path: item.path, changed: item.changed))
+        }
+        return found
     }
 
     /// The folders it knows that hold something with this name. That itself need not be in the index: the disk is asked.

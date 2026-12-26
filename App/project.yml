@@ -30,6 +30,8 @@ targets:
         product: FileIndex
       - package: PathbarCore
         product: FinderLink
+      - package: PathbarCore
+        product: Inside
       - target: PathbarFinder
     info:
       path: Pathbar/Info.plist

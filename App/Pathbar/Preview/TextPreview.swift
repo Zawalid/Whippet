@@ -34,6 +34,16 @@ struct TextPreview: NSViewRepresentable {
     var signs: [GitDiff.Line.Kind?] = []
     let wraps: Bool
     let model: PreviewModel
+    /// What was looked for, and which one of them is shown.
+    var marks: [NSRange] = []
+    var place = 0
+
+    /// Text from a document that is not shown as it looks.
+    nonisolated static func page(_ text: String) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        (style.lineHeightMultiple, style.paragraphSpacing) = (1.2, 5)
+        return NSAttributedString(string: text.replacing("\u{0C}", with: ""), attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(Theme.text), .paragraphStyle: style])
+    }
 
     nonisolated static func attributes(isCode: Bool) -> [NSAttributedString.Key: Any] {
         let style = NSMutableParagraphStyle()
@@ -47,6 +57,7 @@ struct TextPreview: NSViewRepresentable {
 
     func updateNSView(_ view: CodeView, context: Context) {
         view.show(text, lineStarts, signs, wraps: wraps)
+        view.mark(marks, place)
         model.scroller = view
     }
 
@@ -58,6 +69,7 @@ final class CodeView: NSScrollView, PreviewScroller {
     private let numbers: LineNumbers
     private let lines: ColouredLines
     private var shown: NSAttributedString?
+    private var marked: (ranges: [NSRange], place: Int) = ([], 0)
 
     var responder: NSView { text }
     var scrolled: NSScrollView? { self }
@@ -112,6 +124,7 @@ final class CodeView: NSScrollView, PreviewScroller {
             text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         }
         text.textStorage?.setAttributedString(new)
+        marked = ([], 0)
         let places = signs.isEmpty ? starts : Self.starts(of: new.string)
         lines.signs = Dictionary(zip(places, signs).compactMap { place, sign in sign.map { (place, $0) } }, uniquingKeysWith: { $1 })
         (numbers.signs, numbers.starts) = (signs, places)
@@ -124,6 +137,42 @@ final class CodeView: NSScrollView, PreviewScroller {
         contentView.scroll(to: .zero)
         reflectScrolledClipView(contentView)
         numbers.needsDisplay = true
+    }
+
+    /// Colours what was looked for and brings one of them into view.
+    func mark(_ ranges: [NSRange], _ place: Int) {
+        guard ranges != marked.ranges || place != marked.place else { return }
+        let whole = NSRange(location: 0, length: text.textStorage?.length ?? 0)
+        if ranges != marked.ranges { for range in marked.ranges { paint(range, nil, in: whole) } } else if ranges.indices.contains(marked.place) { paint(ranges[marked.place], false, in: whole) }
+        if ranges != marked.ranges { for range in ranges { paint(range, false, in: whole) } }
+        marked = (ranges, place)
+        guard ranges.indices.contains(place) else { return }
+        paint(ranges[place], true, in: whole)
+        // Once it has its size.
+        DispatchQueue.main.async { [weak self] in self?.reveal(ranges[place]) }
+    }
+
+    private func paint(_ range: NSRange, _ isShown: Bool?, in whole: NSRange) {
+        guard NSMaxRange(range) <= whole.length else { return }
+        lines.removeTemporaryAttribute(.backgroundColor, forCharacterRange: range)
+        lines.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
+        guard let isShown else { return }
+        lines.addTemporaryAttributes(isShown ? [.backgroundColor: NSColor(Theme.accent), .foregroundColor: NSColor(Theme.accentInk)] : [.backgroundColor: NSColor(Theme.found)], forCharacterRange: range)
+    }
+
+    /// A third from the top, where the lines around it can be read too.
+    private func reveal(_ range: NSRange) {
+        guard let container = text.textContainer, NSMaxRange(range) <= text.textStorage?.length ?? 0 else { return }
+        lines.ensureLayout(forCharacterRange: range)
+        let frame = lines.boundingRect(forGlyphRange: lines.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+            .offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y)
+        let clip = contentView
+        var origin = clip.bounds.origin
+        if frame.minY < origin.y + 24 || frame.maxY > origin.y + clip.bounds.height - 24 { origin.y = frame.minY - clip.bounds.height / 3 }
+        let width = clip.bounds.width - (rulersVisible ? numbers.ruleThickness : 0)
+        origin.x = frame.maxX > width - 16 ? frame.minX - width / 3 : 0
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        reflectScrolledClipView(clip)
     }
 
     private static func starts(of text: String) -> [Int] {
@@ -152,6 +201,17 @@ private final class ColouredLines: NSLayoutManager {
         case .same: nil
         case .added: NSColor(Theme.added)
         case .removed: NSColor(Theme.removed)
+        }
+    }
+
+    /// What was found has round corners, unlike what is selected.
+    override func fillBackgroundRectArray(_ frames: UnsafePointer<NSRect>, count: Int, forCharacterRange range: NSRange, color: NSColor) {
+        guard temporaryAttribute(.backgroundColor, atCharacterIndex: range.location, effectiveRange: nil) as? NSColor == color else {
+            return super.fillBackgroundRectArray(frames, count: count, forCharacterRange: range, color: color)
+        }
+        color.setFill()
+        for frame in UnsafeBufferPointer(start: frames, count: count) {
+            NSBezierPath(roundedRect: frame.insetBy(dx: -1.5, dy: min(1, frame.height / 10)), xRadius: 4, yRadius: 4).fill()
         }
     }
 
@@ -230,6 +290,8 @@ private final class LineNumbers: NSRulerView {
 struct PDFPreview: NSViewRepresentable {
     let document: PDFDocument
     let model: PreviewModel
+    var marks: [PreviewFinds.PagePlace] = []
+    var place = 0
 
     func makeNSView(context: Context) -> PDFPages {
         let view = PDFPages()
@@ -249,6 +311,7 @@ struct PDFPreview: NSViewRepresentable {
             // Nothing is announced for the page it starts on.
             view.tell()
         }
+        view.mark(marks, place)
         model.scroller = view
     }
 
@@ -259,6 +322,51 @@ final class PDFPages: PDFView, PreviewScroller {
     var responder: NSView { self }
     var scrolled: NSScrollView? { documentView?.enclosingScrollView }
     var pageChanged: ((String?) -> Void)?
+    private var marked: (places: [PreviewFinds.PagePlace], place: Int) = ([], 0)
+    /// The marks on the pages, for each place. They are never saved.
+    private var notes: [[PDFAnnotation]] = []
+
+    /// Pages are white, whatever the panel is.
+    private static let (found, current) = (NSColor(srgbRed: 0.72, green: 0.95, blue: 0.86, alpha: 1), NSColor(srgbRed: 0.32, green: 0.86, blue: 0.67, alpha: 1))
+
+    func mark(_ places: [PreviewFinds.PagePlace], _ place: Int) {
+        let isNew = places.count != marked.places.count || zip(places, marked.places).contains { $0.page !== $1.page || $0.lines != $1.lines }
+        guard isNew || place != marked.place else { return }
+        if isNew {
+            for note in notes.joined() { note.page?.removeAnnotation(note) }
+            notes = places.map { place in
+                place.lines.map { line in
+                    let note = PDFAnnotation(bounds: line.insetBy(dx: -1, dy: 0), forType: .highlight, withProperties: nil)
+                    note.color = Self.found
+                    place.page.addAnnotation(note)
+                    return note
+                }
+            }
+        } else if notes.indices.contains(marked.place) {
+            paint(marked.place, Self.found)
+        }
+        marked = (places, place)
+        guard places.indices.contains(place) else { return }
+        paint(place, Self.current)
+        // Once it has its size.
+        DispatchQueue.main.async { [weak self] in self?.reveal(places[place]) }
+    }
+
+    private func paint(_ place: Int, _ colour: NSColor) {
+        for note in notes[place] {
+            note.color = colour
+            note.page.map(annotationsChanged)
+        }
+    }
+
+    private func reveal(_ place: PreviewFinds.PagePlace) {
+        guard place.page.document === document, let line = place.lines.first else { return }
+        layoutDocumentView()
+        let whole = place.page.bounds(for: displayBox)
+        // With the lines above it in sight, but not the page before.
+        let top = min(line.maxY + bounds.height / 3 / max(scaleFactor, 0.1), whole.maxY)
+        go(to: PDFDestination(page: place.page, at: NSPoint(x: whole.minX, y: top)))
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

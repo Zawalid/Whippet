@@ -42,6 +42,22 @@ projects() {
   echo x >"$1/Embers/new.txt"
 }
 
+# Files that say "late fee", the last one changed first, and one that only has it in its name.
+sayings() {
+  mkdir -p "$1/Personal/Projects/Embers/vendor"
+  printf '# Flat\n\nIs the late fee due?\nThe late fee is 2 %%.\n' >"$1/Documents/flat.md"
+  printf 'let a = 1\nlet b = 2\n// late fee\nlet lateFee = 2\n// a late fee again\n' >"$1/Personal/Projects/Embers/fee.swift"
+  printf 'one\nno late fee for students\n' >"$1/Documents/Studies/essay.txt"
+  printf 'things to pay\n' >"$1/Documents/late fee list.md"
+  printf 'late fee\n' >"$1/Personal/Projects/Embers/vendor/theirs.go"
+  printf 'the late fee\n' >"$1/Documents/my passwords.txt"
+  printf '<p>Offer</p><p>The late fee is waived.</p>' | textutil -stdin -format html -convert docx -output "$1/Documents/offer.docx"
+  touch -t 202601050101 "$1/Documents/flat.md"
+  touch -t 202601040101 "$1/Personal/Projects/Embers/fee.swift"
+  touch -t 202601030101 "$1/Documents/Studies/essay.txt"
+  touch -t 202601020101 "$1/Documents/offer.docx"
+}
+
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
 check() {
   local name="$1" options="$2" script="$3" home
@@ -52,6 +68,7 @@ check() {
   touch "$home"/Desktop/todo.txt "$home"/Documents/{Contract,Invoice}.pdf "$home"/Personal/Projects/Embers/{README.md,docs/design.md}
   samples "$home"/Downloads
   [[ "$name" == git-* ]] && mkdir -p "$home/Personal/far" && projects "$home/Personal/Projects"
+  [[ "$name" == inside-* ]] && sayings "$home"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -270,6 +287,42 @@ run() {
   check git-no-longer "" "$all;wait:700;git;vanish:Personal/Projects/Lopper/.git;key:esc;open;wait:700;git" 'Lopper: 1 to push' '["Embers: 3 changed, 2 to push", "Mizzle: main"]'
   check git-quick-steps "" "$embers;point:1;point:2;wait:900;preview;point:1;wait:700;preview" 'of "more.txt" text' 'changes 5 lines'
   check git-no-access "--no-access" "open;paste:~/Documents;key:return;wait:400;git" 'GIT here none []'
+
+  # Inside files: below the names, or alone after Command-F.
+  local late="open;type:late fee;wait:500" only="open;type:late fee;key:cmd-f;wait:300" fee="open;type:~/Personal/Projects/Embers;key:return"
+  check inside-below-names "--inside" "$late;state;sections" 'rows ["late fee list.md", "flat.md", "fee.swift", "essay.txt", "All 4 files"]' 'highlight "late fee list.md"' 'SECTION Inside files' 'SAYS flat.md line 3 2 times "Is the late fee due?" marks ["late fee"]' 'no:passwords' 'no:theirs'
+  check inside-off-at-first "" "$late;state" 'rows ["late fee list.md"]'
+  check inside-when-no-name "--inside" "open;type:lateFee;wait:600;state" 'highlight "fee.swift"' 'line 4 1 times' 'no:empty'
+  check inside-stays-while-typing "--inside" "open;type:late;wait:900;type: fe;state" 'SAYS flat.md line 3' 'marks ["late fe"]'
+  check inside-keeps-highlight "--inside" "open;type:late;wait:500;key:down;key:down;type: f;wait:500;key:down;wait:300;state" 'highlight "flat.md"'
+  check inside-only "--inside" "$only;state;sections" 'only inside files' 'rows ["flat.md", "essay.txt", "offer.docx", "fee.swift"]' 'SECTION Documents' 'SECTION Code' 'no:late fee list'
+  check inside-names-again "--inside" "$only;key:cmd-f;wait:500;state" 'rows ["late fee list.md", "flat.md"' 'no:only inside files'
+  check inside-all-row "--inside" "$late;key:up;key:return;wait:300;state" 'only inside files' 'rows ["flat.md"' 'STATE open'
+  check inside-open-at-line "--inside" "open;type:lateFee;key:cmd-f;wait:300;key:return;wait:200;state" 'fee.swift AT 4' 'STATE closed'
+  check inside-next-place "--inside" "$only;key:up;wait:400;preview;key:cmd-g;preview;key:return;wait:200" 'Line 3' 'found 1 of 2' 'Line 5' 'found 2 of 2' 'fee.swift AT 5'
+  check inside-place-before "--inside" "$only;key:up;wait:400;key:shift-cmd-g;preview;key:cmd-g;preview" 'found 2 of 2' 'found 1 of 2'
+  check inside-open-plainly "--inside" "$only;key:return;wait:200;state" 'flat.md' 'no: AT ' 'STATE closed'
+  check inside-office "--inside" "$only;key:down;key:down;wait:500;preview" 'of "offer.docx" text' 'found 1 of 1'
+  check inside-filter "--inside" "open;type:late fee .swift;key:cmd-f;wait:300;state" 'rows ["fee.swift"]'
+  check inside-kind "--inside" "$only;menu:kinds;key:down;key:down;key:down;key:down;key:return;wait:300;state" 'only Code' 'rows ["fee.swift"]'
+  check inside-together "--inside" "open;paste:\"fee late\";key:cmd-f;wait:300;state;paste:fee late;wait:300;state" 'empty "No file says' 'rows ["flat.md"'
+  check inside-nothing "--inside" "open;type:latte fee;key:cmd-f;wait:400;state;key:return;wait:300;state" 'empty "No file says “latte fee”"' 'Files that say “fee”' 'text "fee" highlight "flat.md"'
+  check inside-too-short "--inside" "open;key:cmd-f;state;type:la;wait:200;state" 'empty "Look inside your files"' 'no:SAYS'
+  check inside-first-reading "--inside" "$only;inside-reading:38;wait:300;state;key:return;wait:300;state" 'empty "38 %"' 'Show the 4 files found so far' 'rows ["flat.md"'
+  check inside-turned-off "--inside" "$only;inside-off;wait:300;state;wait:300;inside-state;inside-on;wait:3000;state" 'empty "Looking inside files is off"' 'INSIDE off kept false' 'rows ["flat.md"'
+  check inside-a-folder "--inside" "$fee;type:late fee;key:cmd-f;wait:400;state" 'at ~/Personal/Projects/Embers' 'rows ["fee.swift"]'
+  check inside-a-folder-when-off "" "$fee;type:late fee;wait:400;state;key:cmd-f;wait:400;state" 'rows ["late fee list.md"]' 'rows ["fee.swift"]'
+  check inside-a-folder-left-out "--inside" "$fee;type:vendor;key:tab;type:late fee;key:cmd-f;wait:400;state" 'rows ["theirs.go"]'
+  check inside-a-folder-now "" "$fee;type:late fee;say:Personal/Projects/Embers/now.md|a late fee;key:cmd-f;wait:400;state" 'now.md'
+  check inside-reopen "--inside" "$only;key:down;key:esc;state;wait:200;open;wait:300;state" 'STATE closed' 'STATE open at start text "late fee" highlight "essay.txt"' 'only inside files'
+  check inside-reopen-type "--inside" "$only;key:esc;wait:200;open;wait:200;type:emb;wait:500;state" 'text "emb" highlight "Embers"' 'no:only inside files'
+  check inside-reopen-names "--inside" "$late;key:down;key:down;key:esc;wait:200;open;wait:600;state" 'highlight "fee.swift"'
+  check inside-follows "--inside" "$only;say:Documents/later.md|one more late fee;vanish:Documents/Studies/essay.txt;wait:5500;state" 'rows ["later.md", "flat.md", "offer.docx", "fee.swift"]'
+  check inside-rename "--inside" "$only;key:cmd-r;wait:100;key:cmd-a;paste:house.md;key:return;wait:400;state;key:return;wait:200" 'rows ["house.md", "essay.txt"' 'house.md'
+  check inside-rename-below-names "--inside" "$late;key:down;key:cmd-r;wait:100;key:cmd-a;paste:house.md;key:return;wait:400;state" 'rows ["late fee list.md", "house.md", "fee.swift"' 'highlight "house.md"'
+  check inside-trash "--inside" "$only;key:cmd-k;type:trash;key:return;key:return;wait:500;state" 'TRASH ' 'rows ["essay.txt", "offer.docx", "fee.swift"]'
+  check inside-no-words-here "--inside" "open;type:git;wait:300;state;key:cmd-a;type:new late.txt;wait:300;state;key:cmd-a;paste:~/Documents/;wait:300;state" 'no:SAYS'
+  check inside-copy-text "" "open;type:dot.png;key:cmd-k;type:the text;key:return;wait:2500;state" 'No text was found in dot.png.'
 
   # Staying open, and the other form of the path.
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'

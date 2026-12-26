@@ -67,6 +67,8 @@ struct FooterView: View {
         case .newKind: "Name it"
         case .create: "Create"
         case .item: row.isFolder ? "Go in" : "Open"
+        case .inside: model.line(for: row).map { "Open at line \($0.formatted())" } ?? "Open"
+        case .allInside: "Show all"
         }
         return [hint(title, ["↩"], .run)] + (row.exists ? [actions] : [])
     }

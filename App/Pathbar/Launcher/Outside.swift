@@ -8,6 +8,9 @@ struct Outside {
     enum Copied { case text(String), item(String), items([String]) }
 
     var open: (_ path: String, _ app: URL?) async throws -> Void = { path, app in try await Opener.open(path, with: app) }
+    var openAt: (_ path: String, _ line: Int) async throws -> Void = { path, line in try await Opener.open(path, at: line) }
+    /// Whether the app that opens it can go to a line.
+    var goesToLine: @Sendable (_ path: String) -> Bool = { path in Opener.goesToLine(path) }
     var run: (_ command: Command, _ path: String, _ isFolder: Bool) async throws -> Void = { command, path, isFolder in
         try await Opener.run(command, path: path, isFolder: isFolder)
     }

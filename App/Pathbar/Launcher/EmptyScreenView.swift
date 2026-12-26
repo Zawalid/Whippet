@@ -29,6 +29,7 @@ struct EmptyScreenView: View {
                 Group {
                     switch picture {
                     case .folder(let path): FolderPicture(path: path).frame(width: 112, height: 112)
+                    case .page: Image(systemName: "doc.text").font(.system(size: 46, weight: .light)).foregroundStyle(Theme.text2).frame(height: 60)
                     case .lock: Image(systemName: "lock").font(.system(size: 50, weight: .light)).foregroundStyle(Theme.text2).frame(height: 64)
                     }
                 }
@@ -84,7 +85,7 @@ struct EmptyScreenView: View {
         }
         .buttonStyle(.plain)
         .onContinuousHover { phase in
-            guard case .active = phase, NSEvent.mouseLocation != pointer.location else { return }
+            guard case .active = phase, NSEvent.mouseLocation != pointer.location, !Unseen.isOn else { return }
             pointer.location = NSEvent.mouseLocation
             model.highlightChoice(index)
         }
@@ -95,7 +96,8 @@ struct EmptyScreenView: View {
     private func symbol(_ action: EmptyScreen.Action) -> String {
         switch action {
         case .searchInFinder, .openInFinder: "macwindow"
-        case .type, .showAllTypes: "list.bullet"
+        case .type where model.isInside, .showSoFar: "doc.text"
+        case .type, .showAllTypes, .toggleInside: "list.bullet"
         case .newFile: "doc.badge.plus"
         case .paste: "doc.on.clipboard"
         case .putHere: "arrow.right.doc.on.clipboard"

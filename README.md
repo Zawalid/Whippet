@@ -31,6 +31,8 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Shift-Command-Y | Quick Look, large |
 | Command-C, Shift-Command-C | Copy the path, or the file itself |
 | Option-Command-C | Copy the other form of the path: whole, or from the project |
+| Command-F | Look only at what files say, and back to names. In a folder it looks there and below |
+| Command-G, Shift-Command-G, on a file found by what it says | The next place that says it, and the one before |
 | Command-G, on a changed file | The lines that changed, or the whole file |
 | Command-D | Newest first in this folder. Downloads starts that way |
 | Shift-Down, Shift-Up, Command-click, Shift-click | Mark several. Return, Command-C, Command-K and dragging are then for all of them |
@@ -48,6 +50,12 @@ at the bottom left says where you are, and has Keep open, the preview and settin
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.
+
+From three letters on, files that say what you type come below the names: text, code, PDF and Office files, and the words
+in your screenshots. All words must be in the file; `"quotation marks"` ask for them together. Return opens code at that line
+in Visual Studio Code, Cursor, Windsurf, Zed, Sublime Text and Xcode. The first reading takes a while, quietly, and waits
+for power or half a battery. What was read stays on this Mac, without files that commonly hold passwords or keys, and
+Settings can turn it off, which deletes it.
 
 Projects with Git say their branch, or how many files are not committed and how many commits are not pushed. Inside one,
 changed files are marked and the preview shows the lines that changed since the last commit. Type `git` anywhere to list every
@@ -99,6 +107,7 @@ Turn on Open at login in settings to have the shortcut and these entries after a
 
 - `Sources/FileIndex`: the names of your files in one saved file, kept current from macOS's change events. Hidden folders
   and build folders are left out. Browsing always reads the disk itself.
+- `Sources/Inside`: what files say, in one more saved file. It follows the names, and every line shown is read again from its file.
 - `Sources/PathbarCore`: moving around, ranking by use, the actions, reading for previews, and renaming, moving and copying. No interface.
 - `App/Pathbar`: the panel, settings, Finder.
 - `App/PathbarFinder`: the entries in Finder's right-click menu. macOS keeps it in a sandbox, so it only asks the app what to
@@ -111,7 +120,8 @@ Data stays in `~/Library/Application Support/Pathbar`. The app uses no network.
 - `scripts/test.sh` runs the package tests.
 - `scripts/check.sh` drives the real, built panel with keys on made-up files and checks what it does. It runs unseen
   and leaves the keyboard alone.
-- `swift run -c release pathbar-bench` times the index; with `projects`, looking at every project with Git.
+- `swift run -c release pathbar-bench` times the index; with `projects`, looking at every project with Git; with
+  `insides` and `keeper`, reading what files say.
 - `Pathbar.app/Contents/MacOS/Pathbar --check <folder> [--light] --script "open;type:proj;key:return;state"` drives the real
   panel with keys, on its own index and settings, and prints what it would open instead of opening it. `measure` as a
   step prints the timings, and `--show` lets you see the panel. The steps are in `App/Pathbar/Check.swift`.

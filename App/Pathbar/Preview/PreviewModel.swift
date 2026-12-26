@@ -1,5 +1,6 @@
 import AppKit
 import FileIndex
+import Inside
 import PathbarCore
 import PDFKit
 
@@ -45,6 +46,10 @@ final class PreviewModel {
     private(set) var problem: String?
     /// Names of the marked items; one alone is named by its row.
     private(set) var title = ""
+    /// Where it says what was looked for inside files, and which of those is shown.
+    private(set) var finds: PreviewFinds?
+    private(set) var place = 0
+    @ObservationIgnored private var finding: InsideQuery?
     /// "1 of 6", in a document of several pages.
     var page: String?
     /// The keyboard is in it.
@@ -89,6 +94,27 @@ final class PreviewModel {
         ] + (state.hasCommits ? [Detail(labels[3], commit?.subject ?? ""), Detail(labels[4], commit?.when() ?? "")] : [Detail(labels[3], "None yet")])
     }
 
+    /// The line of the place shown.
+    var line: Int? { finds.flatMap { $0.pages == nil && $0.numbers.indices.contains(place) ? $0.numbers[place] : nil } }
+
+    /// With the line or page of the place shown.
+    var shownDetails: [Detail] {
+        guard let finds, finds.numbers.indices.contains(place), !details.isEmpty else { return details }
+        let number = finds.numbers[place]
+        var all = details.filter { $0.label != "Pages" }
+        all.insert(finds.pages.map { Detail("Page", "\(number) of \($0.formatted())") } ?? Detail("Line", number.formatted()), at: min(1, all.count))
+        return all
+    }
+
+    /// To the next place, or the one before, and around. False when nothing was looked for in it.
+    func step(_ step: Int) -> Bool {
+        guard let finds, finds.count > 0 else { return false }
+        place = (place + step + finds.count) % finds.count
+        return true
+    }
+
+    private func use(_ new: PreviewFinds?) { (finds, place) = (new, new?.start ?? 0) }
+
     /// The lines that changed, or the whole file. False when there is nothing to choose.
     func toggleChanges() -> Bool {
         guard hasChanges else { return false }
@@ -102,17 +128,18 @@ final class PreviewModel {
     /// Git said something new about what is shown.
     func marksChanged() {
         // Until the next one is read, what is shown is not what `mark` is about.
-        guard let row, row.path == wanted?.path, !row.isFolder, case let new = git.mark(for: row.path, isFolder: false), new != mark, new?.hasLines == true || mark?.hasLines == true else { return }
+        guard finding == nil, let row, row.path == wanted?.path, !row.isFolder, case let new = git.mark(for: row.path, isFolder: false), new != mark, new?.hasLines == true || mark?.hasLines == true else { return }
         readAgain()
     }
 
     /// Follows the highlight, once it has rested. On a marked item it shows all of them.
-    func follow(_ new: LauncherRow?, among marks: [LauncherRow] = []) {
+    /// `finding` is what the file was found by, when that was not its name.
+    func follow(_ new: LauncherRow?, among marks: [LauncherRow] = [], finding query: InsideQuery? = nil) {
         if marks.count > 1, let new, marks.contains(where: { $0.path == new.path }) { return show(marks) }
         together = []
         // The list is often made again with the same item highlighted.
-        guard new?.id != wanted?.id || new?.path != wanted?.path else { return }
-        wanted = new
+        guard new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding else { return }
+        (wanted, finding) = (new, query)
         waiting?.cancel()
         generation += 1
         waiting = Task { [weak self] in
@@ -127,6 +154,8 @@ final class PreviewModel {
         generation += 1
         (waiting, wanted, together, isDownloading, page, hasChanges) = (nil, nil, marks, false, nil, false)
         dropFocus()
+        finding = nil
+        use(nil)
         (row, content, details, problem, title) = (nil, .several(marks, icons: []), [Detail("Marked", "\(marks.count) items")], nil, marks.map(\.name).joined(separator: ", "))
         let asked = generation
         PreviewReader.queue.async { [weak self] in
@@ -141,7 +170,8 @@ final class PreviewModel {
     func clear() {
         waiting?.cancel()
         (waiting, wanted, together, title, page) = (nil, nil, [], "", nil)
-        (showsWholeFiles, hasChanges, mark, commit) = (false, false, nil, nil)
+        (showsWholeFiles, hasChanges, mark, commit, finding) = (false, false, nil, nil, nil)
+        use(nil)
         generation += 1
         (row, content, details, problem, isDownloading) = (nil, .nothing, [], nil, false)
         dropFocus()
@@ -161,18 +191,21 @@ final class PreviewModel {
         isDownloading = false
         guard let new, new.exists, !new.isCommand else {
             (row, content, details, problem, title, page, hasChanges) = (nil, .nothing, [], nil, "", nil, false)
+            use(nil)
             dropFocus()
             return
         }
         let asked = generation
         mark = git.mark(for: new.path, isFolder: new.isFolder)
-        let state = !new.isFolder && mark?.hasLines == true ? git.state(for: new.path) : nil
-        let reader = PreviewReader(row: new, home: home, hasAccess: hasAccess, git: git.reader, state: state, showsChanges: !showsWholeFiles)
+        // One found by what it says is shown whole, at that place.
+        let state = finding == nil && !new.isFolder && mark?.hasLines == true ? git.state(for: new.path) : nil
+        let reader = PreviewReader(row: new, home: home, hasAccess: hasAccess, git: git.reader, state: state, showsChanges: !showsWholeFiles, finding: finding)
         // What takes longer shows its icon meanwhile, and never what was there before.
         let late = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self, asked == self.generation else { return }
             (self.row, self.content, self.details, self.problem, self.title, self.page, self.hasChanges) = (new, .icon(nil), [], nil, new.name, nil, false)
+            self.use(nil)
             self.commit = nil
             self.dropFocus()
         }
@@ -187,8 +220,16 @@ final class PreviewModel {
                 }
                 (self.row, self.content, self.details, self.problem, self.title, self.page) = (new, answer.content, answer.details, answer.problem, new.name, nil)
                 self.hasChanges = answer.hasChanges
+                self.use(answer.finds)
                 // Git may have said more while this was read.
                 self.marksChanged()
+            }
+            if let query = reader.finding, case .picture = answer.content {
+                let frames = FileText.places(of: query, inPicture: new.path)
+                DispatchQueue.main.async {
+                    guard let self, asked == self.generation, !frames.isEmpty else { return }
+                    self.use(PreviewFinds(marks: .picture(frames)))
+                }
             }
             // This can take a while in a project with a long history.
             guard answer.wantsCommit, let commit = reader.lastCommit() else { return }
@@ -239,6 +280,7 @@ struct PreviewReader: Sendable {
         var details: [PreviewModel.Detail] = []
         var problem: String?
         var hasChanges = false
+        var finds: PreviewFinds?
         /// Its last commit is still to be found.
         var wantsCommit = false
     }
@@ -250,6 +292,8 @@ struct PreviewReader: Sendable {
     /// The project of a file that changed in it.
     var state: GitState?
     var showsChanges = false
+    /// What to mark in it.
+    var finding: InsideQuery?
 
     static let queue = DispatchQueue(label: "com.zawalid.pathbar.preview", qos: .userInitiated, attributes: .concurrent)
     /// More than the pane can show.
@@ -300,13 +344,22 @@ struct PreviewReader: Sendable {
                 [holds(items.count)])
         }
         if facts.isCloudOnly { return answer(.cloud(facts.size)) }
+        // Quick Look cannot mark anything in Office files, so their text is shown.
+        let ending = (row.name as NSString).pathExtension.lowercased()
+        if let finding, InsideKind.packed.contains(ending), ending != "pdf", let text = FileText.read(row.path).map({ String($0.prefix(500_000)) }), let finds = PreviewFinds.inText(text, finding, starts: [], hit: nil) {
+            var page = answer(.text(TextPreview.page(text), lineStarts: [], wraps: true))
+            page.finds = finds
+            return page
+        }
         switch PreviewKind.of(row.name) {
         case .icon: return icon()
         case .quickLook: return answer(.quickLook(URL(filePath: row.path)))
         case .pdf:
             guard let document = PDFDocument(url: URL(filePath: row.path)) else { return icon() }
             if document.isLocked { return icon("Locked with a password") }
-            return answer(.pdf(document), [.init("Pages", document.pageCount.formatted())])
+            var pages = answer(.pdf(document), [.init("Pages", document.pageCount.formatted())])
+            pages.finds = finding.flatMap { PreviewFinds.inPages(document, $0, hit: row.hit) }
+            return pages
         case .picture:
             guard let (image, width, height) = picture() else { return icon() }
             return answer(.picture(image), [.init("Dimensions", "\(width) \u{D7} \(height)")])
@@ -319,8 +372,18 @@ struct PreviewReader: Sendable {
             }
             guard let file = TextFile.read(row.path) else { return icon() }
             let lines = file.isCut ? "The first 2 MB are shown" : file.lines.formatted() + (file.isShortened ? ", long ones shortened" : "")
-            var whole = answer(text(file), [.init("Lines", lines)])
-            whole.hasChanges = hasChanges
+            var (content, finds) = (text(file), PreviewFinds?.none)
+            if let finding {
+                // As a page to read, unless what was found is not to be seen in that, such as an address.
+                if case .text(let shown, let starts, _) = content { finds = .inText(shown.string, finding, starts: starts, hit: row.hit) }
+                if finds == nil, case .text(_, let starts, _) = content, starts.isEmpty {
+                    content = text(file, asPage: false)
+                    if case .text(let shown, let starts, _) = content { finds = .inText(shown.string, finding, starts: starts, hit: row.hit) }
+                }
+            }
+            var whole = answer(content, [.init("Lines", lines)])
+            (whole.hasChanges, whole.finds) = (hasChanges, finds)
+            if let finds, finds.numbers.isEmpty, let hit = row.hit { whole.details.insert(.init("Line", hit.line.formatted()), at: 1) }
             return whole
         }
     }
@@ -392,10 +455,10 @@ struct PreviewReader: Sendable {
         return isTurned ? (image, height, width) : (image, width, height)
     }
 
-    private func text(_ file: TextFile) -> PreviewModel.Content {
+    private func text(_ file: TextFile, asPage: Bool = true) -> PreviewModel.Content {
         let ending = (row.name as NSString).pathExtension
         let full = file.text as NSString
-        if ["md", "markdown"].contains(ending.lowercased()), full.length <= MarkdownPage.longest { return .text(MarkdownPage.make(file.text), lineStarts: [], wraps: true) }
+        if asPage, ["md", "markdown"].contains(ending.lowercased()), full.length <= MarkdownPage.longest { return .text(MarkdownPage.make(file.text), lineStarts: [], wraps: true) }
         let start = full.length > Self.coloured ? full.substring(to: full.rangeOfComposedCharacterSequence(at: Self.coloured).location) : file.text
         let spans = CodeColors.spans(start, ending: ending)
         let isCode = !spans.isEmpty

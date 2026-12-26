@@ -47,6 +47,7 @@ struct SettingsView: View {
     @Bindable var preferences: Preferences
     @Bindable var layout: PanelLayout
     let search: SearchService
+    let inside: InsideService
     let templates: String
     let home: String
     @State private var newFolder = ""
@@ -102,6 +103,10 @@ struct SettingsView: View {
                             Button("Read again") { search.rebuild() }
                             Button("Delete") { search.erase() }.disabled(search.isErased)
                         }
+                    }
+                    separator
+                    line("Inside files", insideStatus) {
+                        toggle("Look inside files", isOn: Binding(get: { inside.isOn }, set: { inside.turn(on: $0); preferences.looksInside = $0 }))
                     }
                     separator
                     line("Folders left out", "By name, wherever they are. You can still browse them. Hidden folders are always left out.") { EmptyView() }
@@ -184,6 +189,17 @@ struct SettingsView: View {
             fullDiskAccess = FullDiskAccess.isGranted
             (login, loginProblem) = (LoginItem.state, nil)
             finderMenu = FIFinderSyncController.isExtensionEnabled
+        }
+    }
+
+    private var insideStatus: String {
+        let size = inside.size.formatted(.byteCount(style: .file, spellsOutZero: false))
+        return switch inside.status {
+        case .off: "Off, and nothing of them is kept."
+        case .reading(let percent): "Reading them for the first time, \(percent) % so far."
+        case .waiting(let percent): "Reading goes on when your Mac is plugged in or its battery is more than half full, \(percent) % so far."
+        case .ready(let count): "\(count.formatted()) files read. What they say takes \(size) and stays on this Mac, without passwords and keys."
+        case .failed: "What they say could not be saved. Is this Mac out of room?"
         }
     }
 

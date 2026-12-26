@@ -86,13 +86,13 @@ private struct HeaderView: View {
                 .overlay(alignment: .leading) {
                     // The field's own would keep its first text for as long as it is edited.
                     if model.nav.text.isEmpty, model.nav.folder == nil {
-                        Text(model.choosing == nil ? "Search files and folders" : "a folder").foregroundStyle(Theme.text3).lineLimit(1)
+                        Text(model.choosing != nil ? "a folder" : model.isInside ? "Search what files say" : "Search files and folders").foregroundStyle(Theme.text3).lineLimit(1)
                             .padding(.leading, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
             if model.canFilter {
+                InsideButton(isOn: model.isInside, showsTitle: model.nav.folder == nil || model.layout.size.width >= 800) { model.toggleInside() }.padding(.leading, 8)
                 HeaderMenuButton(symbol: "list.bullet", title: model.kind?.title ?? "All types", help: "Show only one kind", isOn: model.kind != nil) { model.toggle(.kinds) }
-                    .padding(.leading, 8)
             }
             if model.orderedFolder != nil, model.choosing == nil {
                 HeaderMenuButton(symbol: model.isNewestFirst ? "clock" : "arrow.up.arrow.down", title: nil, help: "Order: \(model.isNewestFirst ? "newest first" : "by name") (⌘D)", isOn: false) { model.toggle(.order) }
@@ -120,6 +120,33 @@ private struct BackButton: View {
         .onHover { isHovered = $0 }
         .help("Up one folder (⌘↑)")
         .accessibilityLabel("Up one folder")
+    }
+}
+
+/// Lights up while only what files say is listed.
+private struct InsideButton: View {
+    let isOn: Bool
+    let showsTitle: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text").font(.system(size: 13, weight: .medium))
+                if showsTitle { Text("Inside files").font(.system(size: 14)).lineLimit(1).fixedSize() }
+            }
+            .foregroundStyle(isOn ? Theme.accentText : Theme.text2)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(isHovered ? Theme.highlight : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(isOn ? "Look for names instead (⌘F)" : "Look only at what files say (⌘F)")
+        .accessibilityLabel("Inside files")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -240,7 +267,7 @@ private struct ListView: View {
                         .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.accentText, lineWidth: 1.5) }
                         .padding(.leading, 10 + Theme.iconSize + 4 + (model.marks.isEmpty ? 0 : RowDrawing.markSize + 8))
                         .padding(.trailing, 10)
-                        .frame(height: line.height)
+                        .frame(height: renaming.row.hit == nil ? line.height : RowDrawing.nameLine * 2)
                         .padding(.top, line.y)
                         .disabled(renaming.isBusy)
                 }
@@ -300,10 +327,10 @@ private struct ListView: View {
         case .row(let row, let index):
             let mark = row.kind == .item ? model.git.mark(for: row.path, isFolder: row.isFolder) : nil
             RowCanvas(
-                row: row, query: model.words, mark: model.marks.isEmpty || row.kind != .item ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id,
+                row: row, query: model.words, mark: model.marks.isEmpty || !row.isItem ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id,
                 git: mark)
                 .accessibilityElement()
-                .accessibilityLabel("\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
+                .accessibilityLabel(row.kind == .allInside ? row.name : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.click(index) }
         }
@@ -338,7 +365,8 @@ private struct ListView: View {
     /// The pointer only counts when it moved itself: a list that changes under it must not take the highlight.
     private func hover(_ y: CGFloat) {
         let location = NSEvent.mouseLocation
-        guard location != pointer.location else { return }
+        // In checks it belongs to whoever is using the Mac.
+        guard location != pointer.location, !Unseen.isOn else { return }
         pointer.location = location
         if model.renaming == nil, let row = model.row(at: y) { model.highlight(row, isPointer: true) }
     }

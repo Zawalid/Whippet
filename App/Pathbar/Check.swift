@@ -2,6 +2,7 @@ import AppKit
 import FileIndex
 import FinderLink
 import PathbarCore
+import PDFKit
 
 /// Runs the real app on a given folder with scripted keys and prints what happens, for tests and measurements:
 /// `Pathbar --check <home> [--light] --script "open;type:proj;return;state"`.
@@ -15,6 +16,8 @@ final class Check {
     private let script: [String]
     private let isLight: Bool
     let hasAccess: Bool
+    /// Off unless it is what is checked, since it adds rows of its own.
+    let looksInside: Bool
     private var isHeld = false
     private var sessions: [Int] = []
     private weak var search: SearchService?
@@ -37,6 +40,7 @@ final class Check {
         isLight = arguments.contains("--light")
         Unseen.isOn = !arguments.contains("--show")
         hasAccess = !arguments.contains("--no-access")
+        looksInside = arguments.contains("--inside")
         store = URL.temporaryDirectory.appending(path: "pathbar-check-\(getpid())")
         defaults = UserDefaults(suiteName: "com.zawalid.pathbar.scripted")!
         defaults.removePersistentDomain(forName: "com.zawalid.pathbar.scripted")
@@ -56,6 +60,8 @@ final class Check {
         model.pasteText = { print("  PASTE TEXT") }
         model.outside = Outside(
             open: { path, app in print("  OPEN \(path)\(app.map { " WITH " + $0.lastPathComponent } ?? "")") },
+            openAt: { path, line in print("  OPEN \(path) AT \(line)") },
+            goesToLine: { ["swift", "txt"].contains(($0 as NSString).pathExtension) },
             run: { command, path, _ in print("  RUN \(command.word) \(path)") },
             showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
             copy: { copied in print("  COPY \(copied)") },
@@ -94,12 +100,13 @@ final class Check {
             })
         Task {
             while true {
-                if case .ready = search.status { break }
+                if case .ready = search.status, launcher.model.inside.progress == .ready || !looksInside { break }
                 try? await Task.sleep(for: .milliseconds(20))
             }
             for step in script { await run(step, launcher, showSettings) }
             try? FileManager.default.removeItem(at: store)
             search.stop()
+            launcher.model.inside.stop()
             exit(0)
         }
     }
@@ -183,6 +190,16 @@ final class Check {
             let folder = store.appending(path: "Templates")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? "from \(value)".write(to: folder.appending(path: value), atomically: true, encoding: .utf8)
+        // A file with this text: `say:<path>|<text>`.
+        case "say":
+            let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
+            if parts.count == 2, isOurs(home + "/" + parts[0]) { try? parts[1].write(toFile: home + "/" + parts[0], atomically: true, encoding: .utf8) }
+        // As in the first reading, this far: `inside-reading:38`.
+        case "inside-reading": launcher.model.inside.pretend(.reading(Int(value) ?? 0))
+        case "inside-ready": launcher.model.inside.pretend(.ready(0))
+        case "inside-off": launcher.model.inside.turn(on: false)
+        case "inside-on": launcher.model.inside.turn(on: true)
+        case "inside-state": print("INSIDE \(launcher.model.inside.status) kept \(FileManager.default.fileExists(atPath: store.appending(path: "inside.index").path(percentEncoded: false)))")
         case "put": if isOurs(home + "/" + value) { try? "kept".write(toFile: home + "/" + value, atomically: true, encoding: .utf8) }
         case "read": print("  READ \((try? String(contentsOfFile: home + "/" + value, encoding: .utf8)) ?? "nothing")")
         case "answer":
@@ -240,6 +257,7 @@ final class Check {
         case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "order" ? .order : .panel)
         // A picture of the panel, made without the screen. The glass is left out.
         case "picture": picture(launcher.panel, value)
+        case "settings-picture": NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }.map { picture($0, value) }
         // What the rows say about Git, and the project the folder is in.
         case "git":
             let git = launcher.model.git
@@ -267,8 +285,27 @@ final class Check {
         guard let view = window.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.layoutSubtreeIfNeeded()
         view.cacheDisplay(in: view.bounds, to: image)
+        drawPages(in: view, of: view, image)
         try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
         print("PICTURE \(path)")
+    }
+
+    /// PDFKit only draws its pages for a real screen, so they are drawn here where they are in sight.
+    private func drawPages(in view: NSView, of whole: NSView, _ image: NSBitmapImageRep) {
+        for part in view.subviews { drawPages(in: part, of: whole, image) }
+        guard let pages = view as? PDFPages, let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext else { return }
+        let area = pages.convert(pages.bounds, to: whole)
+        let isFlipped = whole.isFlipped
+        context.clip(to: isFlipped ? CGRect(x: area.minX, y: whole.bounds.height - area.maxY, width: area.width, height: area.height) : area)
+        for page in pages.visiblePages {
+            let size = page.bounds(for: pages.displayBox)
+            let frame = pages.convert(pages.convert(size, from: page), to: whole)
+            context.saveGState()
+            context.translateBy(x: frame.minX, y: isFlipped ? whole.bounds.height - frame.maxY : frame.minY)
+            context.scaleBy(x: frame.width / size.width, y: frame.height / size.height)
+            page.draw(with: pages.displayBox, to: context)
+            context.restoreGState()
+        }
     }
 
     private func preview(_ launcher: LauncherController) {
@@ -287,7 +324,7 @@ final class Check {
         case .several(let rows, _): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
-        print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.details.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
+        print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.shownDetails.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.finds.map { " found \(model.place + 1) of \($0.count)" } ?? "")\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
     }
 
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
@@ -300,6 +337,8 @@ final class Check {
         if let choosing = model.choosing { print("  choosing \(choosing.title)") }
         if model.isOnFolder { print("  on the folder itself") }
         if let kind = model.kind { print("  only \(kind.title)") }
+        if model.isInside { print("  only inside files") }
+        for row in model.rows { if let hit = row.hit { print("  SAYS \(row.name) line \(hit.line)\(hit.page.map { " page \($0)" } ?? "") \(hit.count) times \"\(hit.text)\" marks \(hit.marks.map { (hit.text as NSString).substring(with: $0) })") } }
         if let menu = model.dropMenu { print("  small menu \(model.entries(menu.which).map { ($0.isOn ? "*" : "") + $0.title }) highlight \(menu.highlighted)") }
         if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"") }
         if let editor = (NSApp.windows.first { $0 is LauncherPanel }?.firstResponder as? NSTextView) {
@@ -337,7 +376,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-g": ("g", 5, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),

@@ -1,4 +1,5 @@
 import FileIndex
+import Foundation
 
 public enum CopyForm: Equatable, Sendable, CaseIterable {
     case plain, quoted, fromProject
@@ -14,6 +15,8 @@ public enum ItemAction: Equatable, Sendable {
     case folderSize
     case copyPath(CopyForm)
     case copyItem(isFolder: Bool)
+    /// The words in a picture.
+    case copyText
     case pin(Bool)
     case openOnGitHub, copyGitHubLink
     case copyBranch(String)
@@ -35,6 +38,7 @@ public enum ItemAction: Equatable, Sendable {
         case .copyPath(.quoted): "Copy path for the shell"
         case .copyPath(.fromProject): "Copy path from the project"
         case .copyItem(let isFolder): isFolder ? "Copy folder" : "Copy file"
+        case .copyText: "Copy the text"
         case .pin(let on): on ? "Pin" : "Unpin"
         case .openOnGitHub: "Open on GitHub"
         case .copyGitHubLink: "Copy GitHub link"
@@ -50,7 +54,7 @@ public enum ItemAction: Equatable, Sendable {
     public var group: Int {
         switch self {
         case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .openOnGitHub: 0
-        case .copyPath, .copyItem, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo: 1
+        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo: 1
         case .trash: 2
         }
     }
@@ -76,10 +80,11 @@ public enum ItemAction: Equatable, Sendable {
         let isOnGitHub = git?.github != nil && git?.mark(for: row.path, isFolder: row.isFolder) != .file(.new)
         if isOnGitHub { list.append(.openOnGitHub) }
         list += [.copyPath(.plain), .copyPath(.quoted), .copyPath(.fromProject), .copyItem(isFolder: row.isFolder)]
+        if !row.isFolder, InsideKind.pictures.contains((row.name as NSString).pathExtension.lowercased()) { list.append(.copyText) }
         if isOnGitHub { list.append(.copyGitHubLink) }
         if let branch = git?.branch { list.append(.copyBranch(branch)) }
         list.append(.pin(!isPinned))
-        if row.kind == .item { list += canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo] }
+        if row.isItem { list += canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo] }
         return list
     }
 

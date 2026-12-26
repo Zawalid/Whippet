@@ -82,8 +82,10 @@ extension FileIndex.State {
 extension FileIndex {
     /// Compares a folder with the disk and takes over what changed. `deep` does the same for everything under it.
     /// Only one caller at a time.
-    func refresh(folder: String, deep: Bool = false, rules: IndexRules, reader: FolderReader) {
+    @discardableResult
+    func refresh(folder: String, deep: Bool = false, rules: IndexRules, reader: FolderReader) -> (gone: [String], files: [IndexedFile]) {
         var pending = [folder]
+        var all: (gone: [String], files: [IndexedFile]) = ([], [])
         while let folder = pending.popLast() {
             let before = state.withLock { $0 }
             guard before.snapshot != nil, rules.covers(folder) else { continue }
@@ -98,7 +100,10 @@ extension FileIndex {
                 let flags = ItemFlags(rawValue: item.flags)
                 let child = Child(flags: flags, fileID: item.fileID, changed: item.changed)
                 if let known = old[name], known == child {
-                    if known.changed != item.changed { dated.append((folder + "/" + name, item.changed)) }
+                    if known.changed != item.changed {
+                        dated.append((folder + "/" + name, item.changed))
+                        if flags.isPlainFile { all.files.append(IndexedFile(path: folder + "/" + name, changed: item.changed)) }
+                    }
                     old[name] = nil
                     if deep, flags.contains(.folder), !flags.contains(.closed) { pending.append(folder + "/" + name) }
                 } else {
@@ -119,7 +124,10 @@ extension FileIndex {
                 (new + inside).forEach { state.add($0) }
                 dated.forEach { state.date($0.path, $0.changed) }
             }
+            all.gone += gone
+            all.files += (new + inside).filter(\.flags.isPlainFile).map { IndexedFile(path: $0.path, changed: $0.changed) }
         }
+        return all
     }
 
     private func walk(_ item: Added, rules: IndexRules, reader: FolderReader, into result: inout [Added]) {

@@ -68,6 +68,13 @@ public struct GitReader: Sendable {
         return state
     }
 
+    /// The folders a project leaves out of Git, such as what it makes when it is built. Whole paths.
+    public func ignoredFolders(in root: String) -> [String] {
+        guard let settings = settings(of: root),
+            let answer = run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], in: root, settings), answer.code == 0 else { return [] }
+        return answer.data.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { $0.hasSuffix("/") && $0 != "./" }.map { root + "/" + $0.dropLast() }
+    }
+
     /// The last commit, of the project or of one thing in it.
     public func commit(_ state: GitState, path: String? = nil) -> GitCommit? {
         guard state.hasCommits else { return nil }

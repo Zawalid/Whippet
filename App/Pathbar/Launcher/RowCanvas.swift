@@ -1,4 +1,5 @@
 import AppKit
+import Inside
 import PathbarCore
 import SwiftUI
 
@@ -27,12 +28,18 @@ final class RowDrawing: NSView {
 
     private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
     private static let matchFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    private static let lineFont = NSFont.systemFont(ofSize: 12.5)
+    private static let foundFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+    private static let allFont = NSFont.systemFont(ofSize: 13.5)
+    private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    private static let capFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
     private static let detailFont = NSFont.systemFont(ofSize: 12)
     private static let gitFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     private static let dateFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
-    private static let (text, dim, accent) = (NSColor(Theme.text), NSColor(Theme.text3), NSColor(Theme.accentText))
+    private static let (text, soft, dim, accent) = (NSColor(Theme.text), NSColor(Theme.text2), NSColor(Theme.text3), NSColor(Theme.accentText))
     private static let tones: [GitMark.Tone: NSColor] = [.quiet: dim, .changed: NSColor(Theme.git(.changed)), .new: NSColor(Theme.git(.new)), .conflict: NSColor(Theme.git(.conflict))]
     private static let terminal = symbol("terminal", 15, .regular, text)
+    private static let list = symbol("list.bullet", 13, .medium, soft)
 
     override var isFlipped: Bool { true }
     /// The list handles the mouse.
@@ -43,7 +50,7 @@ final class RowDrawing: NSView {
         guard new != row || newQuery != query || newMark != mark || renaming != isRenaming || newGit != git else { return }
         if new.path != row?.path {
             loading?.cancel()
-            if new.kind == .item || new.kind == .thisFolder, Icons.hasOwn(name: new.name, isFolder: new.isFolder), Icons.cached(new.path) == nil {
+            if new.isItem || new.kind == .thisFolder, Icons.hasOwn(name: new.name, isFolder: new.isFolder), Icons.cached(new.path) == nil {
                 loading = Task { [weak self] in
                     _ = await Icons.load(new.path)
                     if !Task.isCancelled { self?.needsDisplay = true }
@@ -64,6 +71,7 @@ final class RowDrawing: NSView {
         var x: CGFloat = 10
         let end = bounds.maxX - 10
         let side = Theme.iconSize
+        if row.kind == .allInside { return drawAll(row, from: x, to: end) }
         if let mark {
             draw(mark, at: x)
             x += Self.markSize + 8
@@ -74,6 +82,7 @@ final class RowDrawing: NSView {
         x += side + 12
         if isRenaming { return }
         var edge = end
+        if let hit = row.hit { return draw(hit, row, from: x, to: end) }
         if let date = row.date {
             let label = NSAttributedString(string: DateGroups.label(date), attributes: [.font: Self.dateFont, .foregroundColor: Self.dim])
             let width = label.size().width.rounded(.up)
@@ -92,6 +101,45 @@ final class RowDrawing: NSView {
         if !row.detail.isEmpty {
             put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: edge - x, isAtEnd: true)
         }
+    }
+
+    /// How far the middle of each line is from the top of a row with two.
+    static let (nameLine, saidLine): (CGFloat, CGFloat) = (18, 38)
+
+    /// The name and how often, and under it the line that says it.
+    private func draw(_ hit: InsideHit, _ row: LauncherRow, from x: CGFloat, to end: CGFloat) {
+        var edge = end
+        if hit.count > 1 {
+            let count = hit.count >= InsideQuery.mostCounted ? "\(hit.count)+ times" : "\(hit.count) times"
+            let label = NSAttributedString(string: count, attributes: [.font: Self.countFont, .foregroundColor: Self.dim])
+            let width = label.size().width.rounded(.up)
+            put(label, at: edge - width, room: width + 1, middle: Self.nameLine)
+            edge -= width + 8
+        }
+        put(title(row), at: x, room: edge - x, middle: Self.nameLine)
+        let line = NSMutableAttributedString(string: hit.text, attributes: [.font: Self.lineFont, .foregroundColor: Self.soft])
+        for mark in hit.marks where NSMaxRange(mark) <= line.length { line.addAttributes([.font: Self.foundFont, .foregroundColor: Self.accent], range: mark) }
+        put(line, at: x, room: end - x, middle: Self.saidLine, cut: .end)
+    }
+
+    private func drawAll(_ row: LauncherRow, from x: CGFloat, to end: CGFloat) {
+        if let image = Self.list {
+            image.draw(
+                in: NSRect(x: x + (Theme.iconSize - image.size.width) / 2, y: (bounds.height - image.size.height) / 2, width: image.size.width, height: image.size.height),
+                from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        var edge = end
+        for key in ["F", "⌘"] {
+            let cap = NSRect(x: edge - 21, y: (bounds.height - 21) / 2, width: 21, height: 21)
+            let outline = NSBezierPath(roundedRect: cap.insetBy(dx: 0.5, dy: 0.5), xRadius: 5.5, yRadius: 5.5)
+            NSColor(Theme.keyEdge).setStroke()
+            outline.stroke()
+            let label = NSAttributedString(string: key, attributes: [.font: Self.capFont, .foregroundColor: Self.soft])
+            put(label, at: cap.midX - label.size().width / 2, room: 21)
+            edge -= 24
+        }
+        let start = x + Theme.iconSize + 12
+        put(NSAttributedString(string: row.name, attributes: [.font: Self.allFont, .foregroundColor: Self.soft]), at: start, room: edge - start - 8)
     }
 
     static let markSize: CGFloat = 17
@@ -117,19 +165,19 @@ final class RowDrawing: NSView {
 
     /// Returns the width used. Core Text lays the text out once, for both its width and its drawing.
     @discardableResult
-    private func put(_ text: NSAttributedString, at x: CGFloat, room: CGFloat, isAtEnd: Bool = false) -> CGFloat {
+    private func put(_ text: NSAttributedString, at x: CGFloat, room: CGFloat, isAtEnd: Bool = false, middle: CGFloat? = nil, cut place: CTLineTruncationType = .middle) -> CGFloat {
         guard room > 8, let context = NSGraphicsContext.current?.cgContext else { return 0 }
         var line = CTLineCreateWithAttributedString(text)
         var (ascent, descent): (CGFloat, CGFloat) = (0, 0)
         var width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
         if width > room {
             let dots = NSAttributedString(string: "\u{2026}", attributes: text.attributes(at: 0, effectiveRange: nil))
-            guard let cut = CTLineCreateTruncatedLine(line, room, .middle, CTLineCreateWithAttributedString(dots)) else { return 0 }
+            guard let cut = CTLineCreateTruncatedLine(line, room, place, CTLineCreateWithAttributedString(dots)) else { return 0 }
             line = cut
             width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
         }
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        context.textPosition = CGPoint(x: isAtEnd ? x + max(room - width, 0) : x, y: ((bounds.height + ascent - descent) / 2).rounded())
+        context.textPosition = CGPoint(x: isAtEnd ? x + max(room - width, 0) : x, y: ((middle ?? bounds.height / 2) + (ascent - descent) / 2).rounded())
         CTLineDraw(line, context)
         return width
     }
@@ -139,7 +187,8 @@ final class RowDrawing: NSView {
         case .command(let command): Icons.app(command.bundleID) ?? Self.terminal
         // By the file's name, since the row says something else.
         case .newKind, .create: Icons.byType(name: (row.path as NSString).lastPathComponent, isFolder: false)
-        case .item, .thisFolder: Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder)
+        case .allInside: nil
+        case .item, .inside, .thisFolder: Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder)
         }
     }
 

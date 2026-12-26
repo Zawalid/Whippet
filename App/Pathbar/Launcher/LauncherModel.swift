@@ -1,5 +1,6 @@
 import AppKit
 import FileIndex
+import Inside
 import PathbarCore
 import Synchronization
 
@@ -50,6 +51,21 @@ final class LauncherModel {
     var dropMenu: DropMenu?
     /// Chosen in the All types menu. Only for this showing.
     var kind: KindFilter?
+    /// Only what files say is listed.
+    var isInside = false
+    /// What was found so far was asked for, before everything is read.
+    @ObservationIgnored var showsSoFar = false
+    /// What files are looked into for. Nil when they are not.
+    @ObservationIgnored var finding: InsideQuery?
+    @ObservationIgnored var beside = BesideNames()
+    /// The list of only what files say is being made.
+    @ObservationIgnored var isLookingInside = false
+    /// Something changed meanwhile.
+    @ObservationIgnored var looksInsideAgain = false
+    /// Whether what opens files with this ending goes to a line.
+    var endingsWithLines: [String: Bool] = [:]
+    /// Looking inside files was left on when the panel closed, with this typed.
+    @ObservationIgnored private var insideBefore: String?
     /// The folder shown, highlighted when `highlighted` is `LauncherList.folderItself`.
     private(set) var this: LauncherRow?
     /// Clicking elsewhere and opening files leave the panel open. Only for this showing.
@@ -90,6 +106,7 @@ final class LauncherModel {
     /// Until the first list is shown: where the highlight was when the panel closed.
     @ObservationIgnored var isReopening = false
     @ObservationIgnored var left: String?
+    /// The names alone, without what files say.
     @ObservationIgnored private var shown = LauncherList()
     /// The list was to be made again while a name was being written in it.
     @ObservationIgnored private(set) var isHeldBack = false
@@ -102,7 +119,7 @@ final class LauncherModel {
     @ObservationIgnored private var template: (folder: String?, value: NewFile.Template?)?
     @ObservationIgnored private var goneFromRecent: Set<String> = []
     @ObservationIgnored private var arrived: [LauncherRow] = []
-    @ObservationIgnored private var hasFullDiskAccess = true
+    @ObservationIgnored private(set) var hasFullDiskAccess = true
     /// Set to true to stop counting a folder's size. Whatever changes the message stops it.
     @ObservationIgnored private var counting: Flag?
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
@@ -142,9 +159,10 @@ final class LauncherModel {
     /// What is shown beside the list.
     let preview: PreviewModel
     let git: GitService
+    let inside: InsideService
 
-    init(home: String, search: SearchService, usage: UsageStore, templatesFolder: String, layout: PanelLayout, hasAccess: Bool) {
-        (self.home, self.search, self.usage, self.templatesFolder, self.layout) = (home, search, usage, templatesFolder, layout)
+    init(home: String, search: SearchService, inside: InsideService, usage: UsageStore, templatesFolder: String, layout: PanelLayout, hasAccess: Bool) {
+        (self.home, self.search, self.inside, self.usage, self.templatesFolder, self.layout) = (home, search, inside, usage, templatesFolder, layout)
         git = GitService(home: home)
         preview = PreviewModel(home: home, git: git)
         nav = Navigator(home: home)
@@ -169,6 +187,9 @@ final class LauncherModel {
         forgetFiles()
         if overFinder { nav = Navigator(home: home) }
         if let folder { nav = Navigator(home: home, place: .folder(folder)) }
+        if nav.text.isEmpty { isInside = false }
+        endingsWithLines = [:]
+        insideBefore = isInside ? nav.text : nil
         // The start screen lists the last thing used first, so there it begins at the top.
         left = folder != nil || nav.listed == nil && nav.text.isEmpty ? nil : selected?.id
         isReopening = true
@@ -213,6 +234,9 @@ final class LauncherModel {
         isKept = false
         preview.clear()
         git.stop()
+        beside.outdated.withLock { $0 = true }
+        beside.start?.cancel()
+        (beside.isAwaited, beside.held) = (false, nil)
         setNotice(nil)
     }
 
@@ -250,10 +274,10 @@ final class LauncherModel {
 
     // MARK: The list
 
-    private var builder: ListBuilder { ListBuilder(home: home, rules: search.rules) }
+    var builder: ListBuilder { ListBuilder(home: home, rules: search.rules) }
 
     /// The word `git`, on a Mac that has it.
-    private var listsProjects: Bool { nav.asksForGit && choosing == nil && kind == nil && git.reader != nil && !search.isErased && search.status != .failed }
+    var listsProjects: Bool { nav.asksForGit && choosing == nil && kind == nil && git.reader != nil && !search.isErased && search.status != .failed }
 
     /// `background` keeps the highlight and never holds the main thread: nobody pressed anything.
     func refresh(background: Bool = false) {
@@ -263,10 +287,13 @@ final class LauncherModel {
         (isHeldBack, staysAsIs) = (false, false)
         generation += 1
         outdated.withLock { $0 = true }
+        beside.held = nil
         if isAskingFinder {
             isSettled = false
             return
         }
+        if isInside, canFilter { return refreshInside(background: background) }
+        lookBesideNames(background: background)
         if nav.listed == nil, nav.query.isEmpty, kind == nil {
             contents = nil
             if choosing == nil, showsReading, case .reading(let count) = search.status {
@@ -298,10 +325,62 @@ final class LauncherModel {
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
             guard let self, current == self.generation else { return }
             if let folder, let value = outcome.contents { self.contents = (folder, value) }
-            self.apply(outcome, keepsHighlight: background)
+            guard outcome.list.rows.isEmpty, self.beside.isAwaited, self.beside.found?.hits.isEmpty != false else { return self.apply(outcome, keepsHighlight: background) }
+            // Saying that there is nothing, only to list something a moment later, would be a flash.
+            self.beside.held = outcome
+            Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                if current == self.generation, let held = self.beside.held { self.apply(held, keepsHighlight: background) }
+            }
         }
         // A folder that is slow to answer must not look like the one before it.
         if !isSettled, contents == nil, folder != nil, !background { clear() }
+    }
+
+    private func refreshInside(background: Bool) {
+        beside.outdated.withLock { $0 = true }
+        beside.start?.cancel()
+        (beside.found, beside.isAwaited) = (nil, false)
+        let new = Flag()
+        outdated = new
+        let isElsewhere = contents?.folder != nav.folder
+        contents = nil
+        finding = nil
+        let (current, list) = (generation, insideList(outdated: new))
+        if !background { isSettled = false }
+        // Files are read for it, which can take longer than a key press may. What is listed stays until then.
+        (isLookingInside, looksInsideAgain) = (true, false)
+        quickly(wait: .seconds(0), { list() }) { [weak self] list in
+            self?.isLookingInside = false
+            guard let self, current == self.generation else { return }
+            self.apply(ListJob.Outcome(list: list), keepsHighlight: background)
+            if self.looksInsideAgain { self.insideChanged() }
+        }
+        if !isSettled, isElsewhere, !background, rows.contains(where: { $0.hit == nil }) { clear() }
+    }
+
+    /// The list is another one, shown from its start.
+    func listed(anew: Bool) {
+        (left, isReopening) = (nil, false)
+        setNotice(nil)
+        refresh()
+    }
+
+    /// Files that say it were found, below the names that are already there or in place of saying that there are none.
+    func showBesideNames() {
+        if let held = beside.held {
+            beside.held = nil
+            return apply(held, keepsHighlight: false)
+        }
+        guard isSettled, renaming == nil, !staysAsIs else { return }
+        let list = builder.with(beside.found, after: shown, keeping: selected?.hit?.path)
+        guard list.rows != rows else { return }
+        let (old, index) = (selected?.id, highlighted)
+        rows = list.rows
+        show(rows.isEmpty ? shown.empty : nil)
+        lay(out: list)
+        highlighted = place(of: old, or: index)
+        followHighlight()
     }
 
     private func clear() {
@@ -312,9 +391,10 @@ final class LauncherModel {
         // Where nothing was, nothing was chosen: what comes there is highlighted as in a new list.
         let old = keepsHighlight ? empty == nil ? selected?.id : nil : left
         (isReopening, left) = (false, nil)
-        let list = outcome.list
+        beside.held = nil
+        shown = outcome.list
+        let list = isInside ? shown : builder.with(beside.found, after: shown, keeping: keepsHighlight ? selected?.hit?.path : nil)
         (rows, this) = (list.rows, list.this)
-        shown = list
         reading = outcome.reading
         show(rows.isEmpty ? list.empty.map { $0.takesFiles ? $0.offering(copied: outside.copiedFiles()) : $0 } : nil)
         lay(out: list)
@@ -357,7 +437,7 @@ final class LauncherModel {
         for section in list.sections {
             if !section.title.isEmpty { add("header:" + section.title, .header(section.title, count: section.count), Theme.sectionHeight) }
             for row in section.rows {
-                add(row.id, .row(row, index: index), Theme.rowHeight)
+                add(row.id, .row(row, index: index), row.hit == nil ? Theme.rowHeight : Theme.insideHeight)
                 index += 1
             }
         }
@@ -374,13 +454,31 @@ final class LauncherModel {
 
     /// Changes the list shown without making it anew.
     func change(_ work: (inout LauncherList) -> Void) {
+        // An answer from before this would bring the old names back.
+        if isSettled {
+            generation += 1
+            outdated.withLock { $0 = true }
+        }
+        beside.outdated.withLock { $0 = true }
+        beside.isAwaited = false
         let old = selected?.id
         let index = highlighted
         work(&shown)
-        guard shown.rows != rows else { return }
-        rows = shown.rows
+        var list = shown
+        if !isInside, let found = beside.found {
+            // They are among what files say too.
+            beside.found?.hits = found.hits.compactMap { hit in
+                var one = LauncherList()
+                one.sections = builder.with(InsideFound(hits: [hit]), after: LauncherList()).sections
+                work(&one)
+                return one.rows.first?.hit
+            }
+            list = builder.with(beside.found, after: shown, keeping: selected?.hit?.path)
+        }
+        guard list.rows != rows else { return }
+        rows = list.rows
         if !rows.isEmpty { empty = nil }
-        lay(out: shown)
+        lay(out: list)
         highlighted = place(of: old, or: index)
         followHighlight()
         git.look(at: rows, in: nav.listed)
@@ -493,6 +591,9 @@ final class LauncherModel {
         waiting = []
         (menu, dropMenu, left, isReopening) = (nil, nil, nil, false)
         asksToOpen = false
+        // Something new typed over what was there is a new search, for names first.
+        if let insideBefore, !new.hasPrefix(insideBefore), !insideBefore.hasPrefix(new) || new.count < 2 { (isInside, showsSoFar) = (false, false) }
+        insideBefore = nil
         let edit = nav.edit(new)
         if NewFile.request(nav.query) == nil { template = nil }
         if edit == .enter {
@@ -605,7 +706,9 @@ final class LauncherModel {
         case .newest: toggleNewest()
         case .quickLook: whenSettled { model in model.item.map(model.toggleLarge) }
         case .preview: togglePreview()
-        case .changes: return preview.toggleChanges()
+        case .changes: return preview.finds != nil ? preview.step(1) : preview.toggleChanges()
+        case .previousFind: return preview.step(-1)
+        case .inside: toggleInside()
         case .stepIn: whenSettled { $0.stepIn() }
         case .stepOut: stepOut()
         case .scroll(let step): return scroll { $0.scroll(by: CGFloat(step) * 40) }
@@ -656,12 +759,12 @@ final class LauncherModel {
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
         case .preview: togglePreview()
-        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .other: break
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
         case .finder: perform(.showInFinder, rows)
-        case .quickLook: if rows.count == 1, rows[0].kind == .item, !rows[0].isFolder { perform(.quickLook, rows) }
+        case .quickLook: if rows.count == 1, rows[0].isItem, !rows[0].isFolder { perform(.quickLook, rows) }
         case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), rows)
         case .copyItem: perform(.copyItem(isFolder: false), rows)
         case .rename: perform(.rename, rows)
@@ -682,6 +785,8 @@ final class LauncherModel {
         case .newKind(let template, let name): write(name, template)
         case .create(let template): create(row, template)
         case .item: row.isFolder ? enter(row) : openFile(row, with: nil)
+        case .inside: openInside(row)
+        case .allInside: toggleInside()
         }
     }
 
@@ -734,6 +839,8 @@ final class LauncherModel {
         case .searchEverywhere: go { [home] in $0 = Navigator(home: home) }
         case .systemSettings: outside.openAccessSettings()
         case .settings: openSettings()
+        case .toggleInside: toggleInside()
+        case .showSoFar: showSoFar()
         }
     }
 
@@ -830,7 +937,7 @@ final class LauncherModel {
     }
 
     func record(_ row: LauncherRow, opened: Bool) {
-        usage.value.record(row.path, isFolder: row.isFolder, opened: opened, typed: nav.query)
+        usage.value.record(row.path, isFolder: row.isFolder, opened: opened, typed: row.hit == nil ? nav.query : "")
         goneFromRecent.remove(row.path)
     }
 
@@ -977,8 +1084,9 @@ final class LauncherModel {
     // MARK: The preview
 
     func followHighlight() {
-        if large != nil, large != selected?.path { if let selected { enlarge(selected) } else { large = nil } }
-        if layout.isPreviewShown { preview.follow(empty == nil ? selected : nil, among: marks) }
+        if let selected { lookForEditor(of: selected) }
+        if large != nil, large != selected?.path { if let selected, selected.exists { enlarge(selected) } else { large = nil } }
+        if layout.isPreviewShown { preview.follow(empty == nil ? selected : nil, among: marks, finding: selected?.hit == nil ? nil : finding) }
     }
 
     func togglePreview() {
@@ -1095,7 +1203,7 @@ final class LauncherModel {
         guard let row = rows.first else { return }
         switch action {
         case .goIn: enter(row)
-        case .open: if rows.count > 1 { openAll(rows, isConfirmed: false) } else { openFile(row, with: nil) }
+        case .open: if rows.count > 1 { openAll(rows, isConfirmed: false) } else if row.hit != nil { openInside(row) } else { openFile(row, with: nil) }
         case .openInFinder, .showInFinder: showInFinder(rows)
         case .run(let command): run(command, rows)
         case .rename: startRenaming(rows)
@@ -1105,6 +1213,7 @@ final class LauncherModel {
         case .folderSize: countSize(row)
         case .copyPath(let form): copy(form, rows)
         case .copyItem: copyItem(rows)
+        case .copyText: copyText(of: row)
         case .openOnGitHub:
             onGitHub(row) { model, page in
                 model.record(row, opened: true)

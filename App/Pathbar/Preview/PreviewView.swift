@@ -1,5 +1,7 @@
 import FileIndex
+import Inside
 import PathbarCore
+import PDFKit
 import SwiftUI
 
 /// The side at the right: what the highlighted item holds, and its details below. While it has the keyboard, what it holds
@@ -25,7 +27,7 @@ struct PreviewView: View {
                     }
                     if !model.details.isEmpty {
                         PreviewHeading(text: "Details")
-                        DetailsTable(details: model.details)
+                        DetailsTable(details: model.shownDetails)
                     }
                 }
             }
@@ -52,15 +54,22 @@ struct PreviewView: View {
         case .nothing: EmptyView()
         case .icon(let image): hero(LargeIcon(image: image, row: model.row, side: min(heroHeight - 60, 200)), heroHeight)
         case .text(let text, let starts, let wraps):
-            well(TextPreview(text: text, lineStarts: starts, wraps: wraps, model: model)).overlay(alignment: .topTrailing) { if model.hasChanges { ChangesButton(title: "Changes", model: model) } }
+            let marks = if case .text(let ranges) = model.finds?.marks { ranges } else { [NSRange]() }
+            well(TextPreview(text: text, lineStarts: starts, wraps: wraps, model: model, marks: marks, place: model.place))
+                .overlay(alignment: .topTrailing) { if model.finds != nil { FindsButton(model: model) } else if model.hasChanges { ChangesButton(title: "Changes", model: model) } }
         case .changes(let text, let signs):
             well(TextPreview(text: text, lineStarts: [], signs: signs, wraps: false, model: model)).overlay(alignment: .topTrailing) { ChangesButton(title: "Whole file", model: model) }
         case .project(let icon): hero(LargeIcon(image: icon, row: model.row, side: 116), 140)
-        case .picture(let image): PicturePreview(image: image).frame(height: heroHeight)
+        case .picture(let image):
+            let frames = if case .picture(let frames) = model.finds?.marks { frames } else { [CGRect]() }
+            PicturePreview(image: image, frames: frames, shown: model.place).frame(height: heroHeight).overlay(alignment: .topTrailing) { FindsButton(model: model) }
         case .pdf(let document):
-            well(PDFPreview(document: document, model: model).padding(.top, 8).padding(.horizontal, 10))
+            let marks = if case .pages(let places) = model.finds?.marks { places } else { [PreviewFinds.PagePlace]() }
+            well(PDFPreview(document: document, model: model, marks: marks, place: model.place).padding(.top, 8).padding(.horizontal, 10))
                 .overlay(alignment: .topTrailing) {
-                    if let page = model.page {
+                    if model.finds != nil {
+                        FindsButton(model: model)
+                    } else if let page = model.page {
                         Text(page).font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.white)
                             .padding(.horizontal, 9).frame(height: 20).background(.black.opacity(0.62), in: Capsule()).padding(12)
                     }
@@ -123,6 +132,30 @@ private struct ChangesButton: View {
         .buttonStyle(.plain)
         .padding(9)
         .help(title == "Changes" ? "Show the lines that changed since the last commit" : "Show the whole file")
+    }
+}
+
+/// Which of the places is shown. A click goes to the next.
+private struct FindsButton: View {
+    let model: PreviewModel
+
+    var body: some View {
+        if let finds = model.finds, finds.count > 1 {
+            Button { _ = model.step(1) } label: {
+                HStack(spacing: 8) {
+                    Text("\(model.place + 1) of \(finds.count >= InsideQuery.mostCounted ? "\(finds.count.formatted())+" : finds.count.formatted())").monospacedDigit().foregroundStyle(.white)
+                    Text("⌘G").foregroundStyle(.white.opacity(0.6))
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .padding(.horizontal, 10).frame(height: 24)
+                .background(.black.opacity(0.66), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(11)
+            .help("Next (⌘G), and back (⇧⌘G)")
+            .accessibilityLabel("Place \(model.place + 1) of \(finds.count). Next")
+        }
     }
 }
 
@@ -203,6 +236,9 @@ private struct LargeIcon: View {
 
 private struct PicturePreview: View {
     let image: CGImage
+    /// Parts to frame, from its lower left, and which one is shown.
+    var frames: [CGRect] = []
+    var shown = 0
 
     var body: some View {
         GeometryReader { place in
@@ -211,10 +247,27 @@ private struct PicturePreview: View {
             let scale = min(place.size.width / width, (place.size.height - 8) / height, 1)
             Image(decorative: image, scale: 1).resizable().interpolation(.high)
                 .frame(width: max(width * scale, 1), height: max(height * scale, 1))
+                .overlay { ForEach(Array(frames.enumerated()), id: \.offset) { Frame(part: $0.element, isShown: $0.offset == shown, width: width * scale, height: height * scale) } }
                 .clipShape(RoundedRectangle(cornerRadius: scale < 1 ? 12 : 0, style: .continuous))
                 .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
                 .position(x: place.size.width / 2, y: place.size.height / 2)
         }
+    }
+}
+
+/// Around words in a picture of this size.
+private struct Frame: View {
+    let part: CGRect
+    let isShown: Bool
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        shape.fill(Theme.onPicture.opacity(isShown ? 0.2 : 0.1))
+            .overlay { shape.strokeBorder(Theme.onPicture, lineWidth: isShown ? 3 : 1.5) }
+            .frame(width: part.width * width + 8, height: part.height * height + 6)
+            .position(x: part.midX * width, y: (1 - part.midY) * height)
     }
 }
 

@@ -10,6 +10,14 @@ public enum IndexStatus: Equatable, Sendable {
     case failed
 }
 
+/// For who keeps something about the files too.
+public enum IndexChange: Sendable {
+    /// Opened, or read again: anything may be another.
+    case all
+    /// Files and folders that are gone, and then files that came or changed.
+    case some(gone: [String], files: [IndexedFile])
+}
+
 /// Owns the index: opens the saved one, reads the disk when there is none, and follows changes.
 public final class IndexKeeper: @unchecked Sendable {
     /// Past this many changes the side list is folded in, which keeps searches fast.
@@ -19,6 +27,7 @@ public final class IndexKeeper: @unchecked Sendable {
     private let rules: IndexRules
     private let file: URL
     private let report: @Sendable (IndexStatus) -> Void
+    private let changes: @Sendable (IndexChange, FileIndex) -> Void
     private let crawl = Mutex<(current: Crawl?, stopped: Bool)>((nil, true))
 
     // Everything below is only touched on `queue`.
@@ -31,13 +40,13 @@ public final class IndexKeeper: @unchecked Sendable {
     private var caughtUp = 0
     private let catchUpLimit: Int
 
-    public convenience init(rules: IndexRules, file: URL, report: @escaping @Sendable (IndexStatus) -> Void = { _ in }) {
-        self.init(rules: rules, file: file, catchUpLimit: 5000, report: report)
+    public convenience init(rules: IndexRules, file: URL, report: @escaping @Sendable (IndexStatus) -> Void = { _ in }, changes: @escaping @Sendable (IndexChange, FileIndex) -> Void = { _, _ in }) {
+        self.init(rules: rules, file: file, catchUpLimit: 5000, report: report, changes: changes)
     }
 
     /// Past `catchUpLimit` changed folders, reading everything again is quicker than visiting them one by one.
-    init(rules: IndexRules, file: URL, catchUpLimit: Int, report: @escaping @Sendable (IndexStatus) -> Void) {
-        (self.rules, self.file, self.catchUpLimit, self.report) = (rules, file, catchUpLimit, report)
+    init(rules: IndexRules, file: URL, catchUpLimit: Int, report: @escaping @Sendable (IndexStatus) -> Void, changes: @escaping @Sendable (IndexChange, FileIndex) -> Void = { _, _ in }) {
+        (self.rules, self.file, self.catchUpLimit, self.report, self.changes) = (rules, file, catchUpLimit, report, changes)
     }
 
     public func start() {
@@ -88,6 +97,7 @@ public final class IndexKeeper: @unchecked Sendable {
         index.replace(with: snapshot)
         lastEvent = snapshot.eventID
         report(.ready(index.count))
+        changes(.all, index)
         follow()
     }
 
@@ -180,10 +190,15 @@ public final class IndexKeeper: @unchecked Sendable {
     /// Each folder, and whether everything under it is looked at too.
     private func update(_ folders: [String: Bool]) {
         let before = (index.count, index.changeCount)
-        for (folder, deep) in folders { index.refresh(folder: folder, deep: deep, rules: rules, reader: reader) }
+        var all: (gone: [String], files: [IndexedFile]) = ([], [])
+        for (folder, deep) in folders {
+            let found = index.refresh(folder: folder, deep: deep, rules: rules, reader: reader)
+            all = (all.gone + found.gone, all.files + found.files)
+        }
         // One that moved or was renamed leaves the count as it was.
         let isChanged = (index.count, index.changeCount) != before
         if index.changeCount > Self.foldAfter { fold() }
         if isChanged { report(.ready(index.count)) }
+        if !all.gone.isEmpty || !all.files.isEmpty { changes(.some(gone: all.gone, files: all.files), index) }
     }
 }

@@ -24,6 +24,12 @@ public struct TextFile: Equatable, Sendable {
         return TextFile(text: short, lines: short.isEmpty ? 0 : breaks + (short.utf8.last == 0x0A ? 0 : 1), isCut: isCut, isShortened: isShortened)
     }
 
+    /// All of a text file as it is. Nil when it is longer than `limit` bytes.
+    public static func whole(_ path: String, limit: Int) -> String? {
+        guard let data = bytes(path, limit + 1), data.count <= limit else { return nil }
+        return decode(data, isCut: false)
+    }
+
     private static func bytes(_ path: String, _ count: Int) -> Data? {
         withDownloads(allowed: false) {
             // A pipe would wait for someone to write to it.

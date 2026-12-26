@@ -12,6 +12,8 @@ final class SearchService {
     @ObservationIgnored private(set) var rules: IndexRules
     @ObservationIgnored private var keeper: IndexKeeper
     @ObservationIgnored private let file: URL
+    /// Hears what changed on the disk.
+    @ObservationIgnored private let follow: @Sendable (IndexChange, FileIndex) -> Void
     @ObservationIgnored var changed: () -> Void = {}
 
     /// In a few words, for the menu bar.
@@ -26,8 +28,8 @@ final class SearchService {
 
     var index: FileIndex { keeper.index }
 
-    init(rules: IndexRules, folder: URL) {
-        self.rules = rules
+    init(rules: IndexRules, folder: URL, follow: @escaping @Sendable (IndexChange, FileIndex) -> Void) {
+        (self.rules, self.follow) = (rules, follow)
         file = folder.appending(path: "names.index")
         keeper = IndexKeeper(rules: rules, file: file)
         make()
@@ -65,7 +67,7 @@ final class SearchService {
         hasReported = false
         let id = UUID()
         current = id
-        keeper = IndexKeeper(rules: rules, file: file) { [weak self] status in
+        keeper = IndexKeeper(rules: rules, file: file, report: { [weak self] status in
             DispatchQueue.main.async {
                 // A stopped keeper may still have something to say.
                 guard let self, self.current == id, !self.isErased else { return }
@@ -75,7 +77,7 @@ final class SearchService {
                 self.hasReported = true
                 self.changed()
             }
-        }
+        }, changes: follow)
         keeper.start()
     }
 

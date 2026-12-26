@@ -66,7 +66,7 @@ public struct IndexRules: Equatable, Sendable {
     private var library: String { home + "/Library" }
 
     /// Whether the contents of `path` belong in the index.
-    func covers(_ path: String) -> Bool {
+    public func covers(_ path: String) -> Bool {
         if path == home { return true }
         guard path.hasPrefix(home + "/") else { return false }
         var folder = home

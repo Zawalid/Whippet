@@ -22,6 +22,26 @@ enum Opener {
         }
     }
 
+    private nonisolated static func editor(of path: String) -> (id: String, url: URL)? {
+        guard let url = NSWorkspace.shared.urlForApplication(toOpen: URL(filePath: path)), let id = Bundle(url: url)?.bundleIdentifier else { return nil }
+        return (id, url)
+    }
+
+    nonisolated static func goesToLine(_ path: String) -> Bool { editor(of: path).map { EditorLine.command($0.id, app: "", file: path, line: 1) != nil } ?? false }
+
+    /// The app opens the file as always, and is then told the line. When that fails the file is still open.
+    static func open(_ path: String, at line: Int) async throws {
+        guard let editor = editor(of: path), let command = EditorLine.command(editor.id, app: editor.url.path(percentEncoded: false).replacing(/\/$/, with: ""), file: path, line: line)
+        else { return try await open(path) }
+        try await open(path, with: editor.url)
+        let process = Process()
+        (process.executableURL, process.arguments) = (URL(filePath: command.program), command.words)
+        let own = ProcessInfo.processInfo.environment
+        process.environment = own.filter { ["HOME", "USER", "LOGNAME", "TMPDIR", "SHELL", "LANG"].contains($0.key) }.merging(["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]) { $1 }
+        (process.standardInput, process.standardOutput, process.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
+        try? process.run()
+    }
+
     static func open(_ paths: [String], bundleID: String) async throws {
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             throw OpenError("That app is not installed.")

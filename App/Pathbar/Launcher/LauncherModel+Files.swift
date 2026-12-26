@@ -46,10 +46,10 @@ extension LauncherModel {
     /// What an action is for: the marked items, or else the highlighted one.
     var targets: [LauncherRow] { marks.isEmpty ? item.map { [$0] } ?? [] : marks }
 
-    func isMarked(_ row: LauncherRow) -> Bool { row.kind == .item && markedPaths.contains(row.path) }
+    func isMarked(_ row: LauncherRow) -> Bool { row.isItem && markedPaths.contains(row.path) }
 
     private func toggleMark(_ row: LauncherRow) {
-        guard row.kind == .item else { return }
+        guard row.isItem else { return }
         if let index = marks.firstIndex(where: { $0.path == row.path }) { marks.remove(at: index) } else { marks.append(row) }
     }
 
@@ -76,7 +76,7 @@ extension LauncherModel {
         setNotice(nil)
         if through {
             let from = anchor.flatMap { id in rows.firstIndex { $0.id == id } } ?? index
-            for row in rows[min(index, from)...max(index, from)] where row.kind == .item && !isMarked(row) { marks.append(row) }
+            for row in rows[min(index, from)...max(index, from)] where row.isItem && !isMarked(row) { marks.append(row) }
         } else {
             toggleMark(rows[index])
             anchor = rows[index].id
@@ -174,7 +174,7 @@ extension LauncherModel {
     // MARK: Renaming
 
     func startRenaming(_ rows: [LauncherRow]) {
-        guard rows.count == 1, let row = rows.first, row.path == selected?.path, row.kind == .item else {
+        guard rows.count == 1, let row = rows.first, row.path == selected?.path, row.isItem else {
             return setNotice(Notice(text: rows.count > 1 ? "Rename works on one file at a time." : "Highlight the file to rename it."))
         }
         guard !ProtectedPlaces.mustStay(row.path, home: home) else { return setNotice(Notice(text: "macOS needs \(row.name) to keep its name.")) }
@@ -246,7 +246,7 @@ extension LauncherModel {
     // MARK: Choosing a folder
 
     func startChoosing(_ rows: [LauncherRow], isCopy: Bool) {
-        guard !rows.isEmpty, rows.allSatisfy({ $0.kind == .item }) else { return setNotice(Notice(text: "Highlight a file or folder first.")) }
+        guard !rows.isEmpty, rows.allSatisfy({ $0.isItem }) else { return setNotice(Notice(text: "Highlight a file or folder first.")) }
         if work != nil { return setNotice(Notice(text: "The last one is not finished yet.")) }
         if !isCopy, let row = rows.first(where: { ProtectedPlaces.mustStay($0.path, home: home) }) {
             return setNotice(Notice(text: "macOS needs \(row.name) where it is."))

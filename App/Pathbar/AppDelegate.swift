@@ -1,11 +1,13 @@
 import AppKit
 import FileIndex
+import Inside
 import PathbarCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences: Preferences
     private let search: SearchService
+    private let inside: InsideService
     private let usage: UsageStore
     private let launcher: LauncherController
     private let layout: PanelLayout
@@ -27,10 +29,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         neverDownload()
         // Without Full Disk Access the folders macOS would ask about are left alone.
         let access = check?.hasAccess ?? FullDiskAccess.isGranted
-        search = SearchService(rules: IndexRules(home: home, skipped: Set(preferences.skipped), cloud: check == nil, protected: access), folder: folder)
+        let isCheck = check != nil
+        inside = InsideService(
+            folder: folder, rules: InsideRules(home: home, screenshots: isCheck ? home + "/Pictures/Screenshots" : Self.screenshots(home)),
+            isOn: check?.looksInside ?? preferences.looksInside, hasPower: { isCheck || InsideService.hasPower() })
+        search = SearchService(
+            rules: IndexRules(home: home, skipped: Set(preferences.skipped), cloud: check == nil, protected: access), folder: folder, follow: { [keeper = inside.keeper] change, index in keeper.follow(change, of: index) })
         usage = UsageStore(home: home, folder: folder)
         templates = folder.appending(path: "Templates").path(percentEncoded: false)
-        launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage, templatesFolder: templates, layout: layout, hasAccess: access), usage: usage)
+        launcher = LauncherController(model: LauncherModel(home: home, search: search, inside: inside, usage: usage, templatesFolder: templates, layout: layout, hasAccess: access), usage: usage)
         finderMenu = FinderMenuService(launcher: launcher, templatesFolder: templates)
         super.init()
     }
@@ -42,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.isNewest = { [preferences, home = model.home] in preferences.isNewestFirst($0, home: home) }
         model.setNewest = { [preferences] in preferences.setNewestFirst($0, $1) }
         model.openSettings = { [weak self] in self?.showSettings() }
+        inside.changed = { [weak model] in model?.insideChanged() }
         search.changed = { [weak model] in model?.indexChanged() }
         preferences.changed = { [weak self] in self?.preferencesChanged() }
         preferences.menuChanged = { [finderMenu, preferences] in finderMenu.use(commands: preferences.commands, parts: preferences.menuParts) }
@@ -75,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         usage.save(now: true)
         search.stop()
+        inside.stop()
     }
 
     /// Opening the app again (from Applications or Spotlight) shows settings.
@@ -86,12 +95,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Where new things land, and where macOS saves screenshots.
     private static func arrivalFolders(_ home: String) -> [String] {
         var folders = ["Desktop", "Documents", "Downloads"].map { home + "/" + $0 }
-        if let saved = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String {
-            let path = PathInput.absolute(saved, folder: nil, home: home) ?? saved
-            // A drive that is not connected may take long to answer.
-            if !path.hasPrefix("/Volumes/"), !folders.contains(path) { folders.append(path) }
-        }
+        if let path = screenshots(home), !folders.contains(path) { folders.append(path) }
         return folders
+    }
+
+    private static func screenshots(_ home: String) -> String? {
+        guard let saved = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String else { return home + "/Desktop" }
+        let path = PathInput.absolute(saved, folder: nil, home: home) ?? saved
+        // A drive that is not connected may take long to answer.
+        return path.hasPrefix("/Volumes/") ? nil : path
     }
 
     private func updateHotKeys() {
@@ -189,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         launcher.close()
         if settings == nil {
-            settings = SettingsWindow(size: NSSize(width: 560, height: 680), view: SettingsView(preferences: preferences, layout: layout, search: search, templates: templates, home: launcher.model.home))
+            settings = SettingsWindow(size: NSSize(width: 560, height: 680), view: SettingsView(preferences: preferences, layout: layout, search: search, inside: inside, templates: templates, home: launcher.model.home))
         }
         settings?.present()
     }

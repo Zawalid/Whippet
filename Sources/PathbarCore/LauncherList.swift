@@ -11,6 +11,10 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         case newKind(NewFile.Template?, name: String)
         /// Makes the file at `path`.
         case create(NewFile.Template?)
+        /// A file that says inside what was looked for.
+        case inside(InsideHit)
+        /// Goes on to all of those.
+        case allInside
     }
 
     public var kind: Kind
@@ -29,10 +33,20 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     /// False for a file that would still have to be made, which nothing else can act on.
     public var exists: Bool {
         switch kind {
-        case .item, .thisFolder, .command: true
-        case .newKind, .create: false
+        case .item, .thisFolder, .command, .inside: true
+        case .newKind, .create, .allInside: false
         }
     }
+
+    /// A file or folder of its own, found by its name or by what it says.
+    public var isItem: Bool {
+        switch kind {
+        case .item, .inside: true
+        default: false
+        }
+    }
+
+    public var hit: InsideHit? { if case .inside(let hit) = kind { hit } else { nil } }
 
     public var id: String {
         switch kind {
@@ -41,6 +55,8 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         case .command(let command): "command:" + command.word
         case .newKind(let template, let name): "kind:" + (template?.path ?? name)
         case .create(let template): "create:" + (template?.path ?? "")
+        case .inside: "inside:" + path
+        case .allInside: "all inside"
         }
     }
 }
@@ -81,8 +97,12 @@ public struct LauncherList: Equatable, Sendable {
     /// Shows a new name at once, before the folder or the index is read again.
     public mutating func rename(_ path: String, to new: String) {
         for section in sections.indices {
-            for row in sections[section].rows.indices where sections[section].rows[row].path == path && sections[section].rows[row].kind == .item {
+            for row in sections[section].rows.indices where sections[section].rows[row].path == path && sections[section].rows[row].isItem {
                 (sections[section].rows[row].path, sections[section].rows[row].name) = (new, (new as NSString).lastPathComponent)
+                if var hit = sections[section].rows[row].hit {
+                    hit.path = new
+                    sections[section].rows[row].kind = .inside(hit)
+                }
             }
         }
     }
