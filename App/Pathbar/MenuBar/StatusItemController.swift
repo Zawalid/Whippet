@@ -46,6 +46,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let host = NSHostingController(rootView: MenuBarView(model: model))
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
+        // It would take the menu bar's, which is dark over a dark wallpaper.
+        popover.appearance = NSApp.effectiveAppearance
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         host.view.window?.makeKey()
         // A panel of an app that is not in front is not told about clicks elsewhere.

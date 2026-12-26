@@ -93,6 +93,8 @@ final class Check {
         // The menu bar panel, over a Finder window showing `value`, or none.
         case "menubar":
             let bar = menuBar ?? makeMenuBar!()
+            // The app makes its icon at launch, long before a click. A new one needs a moment to be placed.
+            if menuBar == nil { try? await Task.sleep(for: .milliseconds(500)) }
             menuBar = bar
             bar.model.hasFinderWindow = { !value.isEmpty }
             let folder = home + "/" + value

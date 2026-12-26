@@ -72,9 +72,9 @@ public struct Usage: Codable, Equatable, Sendable {
             picked: best.flatMap { $0.value >= 2 ? $0.key : nil })
     }
 
-    /// Opened or acted on, newest first, without what is pinned.
-    public func recent(limit: Int = 30) -> [Place] {
-        let hidden = Set(pinned.map(\.path))
+    /// Opened or acted on, newest first. Where pins are shown too, those are left out.
+    public func recent(limit: Int = 30, withPinned: Bool = false) -> [Place] {
+        let hidden = withPinned ? [] : Set(pinned.map(\.path))
         return items.filter { $0.value.opened != nil && !hidden.contains($0.key) }
             .sorted { $0.value.opened! > $1.value.opened! }.prefix(limit)
             .map { Place(path: $0.key, isFolder: $0.value.isFolder) }

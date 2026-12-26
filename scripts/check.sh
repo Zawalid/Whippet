@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Drives the real panel with keys on made-up files and checks what it does. Opens nothing, copies nothing, and keeps
 # its own index and settings. The panel shows on screen for a few seconds.
-#   scripts/check.sh [path to Pathbar.app]
+#   scripts/check.sh [path to Pathbar.app] [part of the names of the checks to run]
 set -uo pipefail
 cd "$(dirname "$0")/.."
 BINARY="${1:-build/Build/Products/Release/Pathbar.app}/Contents/MacOS/Pathbar"
 OUT="$(mktemp -d /private/tmp/pathbar-check-out.XXXXXX)"
+ONLY="${2:-}"
 HOMES=()
 
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
 check() {
   local name="$1" options="$2" script="$3" home
+  [[ "$name" == *"$ONLY"* ]] || return 0
   shift 3
   home="$(mktemp -d /private/tmp/pathbar-check-home.XXXXXX)"
   mkdir -p "$home"/{Desktop,Documents/Studies,Personal/Projects/Embers/docs}
@@ -87,6 +89,7 @@ run() {
   check remove-command "" "settings;wait:300;press:Remove warp;wait:200;press:Remove warp;close-settings;wait:200;$embers;type:warp;state" 'PRESS Remove warp found' 'PRESS Remove warp not found' 'no:Open in Warp' 'STATE open'
   local two="open;type:contract;key:return;open;key:cmd-a;type:emb;key:cmd-return;wait:200"
   check menubar "" "$two;menubar:Documents;wait:200;menubar-state;menubar-press:copy;menubar-press:warp;wait:100;menubar-state" 'MENUBAR open finder folder(' 'recent ["Embers", "Contract.pdf"]' 'COPY text(' 'RUN warp /' 'MENUBAR closed'
+  check menubar-pinned "" "open;type:documents;key:cmd-return;wait:200;menubar;wait:100;menubar-state" 'MENUBAR open finder none recent ["Documents"]'
   check menubar-none "" "menubar;wait:100;menubar-state;menubar-press:open;state" 'finder none recent []' 'STATE open at start'
   check menubar-recent "" "$two;menubar;menubar-press:0;wait:100;state;menubar;menubar-press:1;wait:200" 'STATE open at ~/Personal/Projects/Embers' 'OPEN '
   check menubar-gone "" "$two;vanish:Documents/Contract.pdf;menubar;wait:200;menubar-state" 'recent ["Embers"]'

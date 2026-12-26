@@ -52,7 +52,7 @@ final class MenuBarModel {
                 finder = context.flatMap { $0.windowID == nil ? nil : $0.folder }.map(FinderFolder.folder) ?? .none
             }
         }
-        let places = launcher.model.usage.value.recent()
+        let places = launcher.model.usage.value.recent(withPinned: true)
         recent = Array(places.prefix(Self.limit))
         // Another drive may not answer, so what is on one is taken as still there.
         quickly({ places.filter { $0.path.hasPrefix("/Volumes/") || exists($0.path) } }) { [weak self] there in
