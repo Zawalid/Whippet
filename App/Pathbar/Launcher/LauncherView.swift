@@ -42,7 +42,7 @@ struct LauncherView: View {
     private var menus: some View {
         if model.menu != nil || model.dropMenu != nil {
             // A click beside a menu only closes it.
-            Color.clear.contentShape(Rectangle()).onTapGesture { model.closeMenus() }.accessibilityHidden(true)
+            Button { model.closeMenus() } label: { Color.clear.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHidden(true)
         }
         if let menu = model.menu {
             ActionsView(model: model, menu: menu, room: height - 58)
@@ -158,17 +158,18 @@ private struct PathPrefix: View {
     let action: () -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            label.fixedSize()
-            label
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                label.fixedSize()
+                label
+            }
+            .frame(maxWidth: 320, alignment: .trailing)
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: 320, alignment: .trailing)
-        .fixedSize(horizontal: true, vertical: false)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: action)
+        .buttonStyle(.plain)
         .help("Edit the path (⌘L)")
         .accessibilityLabel("In \(text)")
-        .accessibilityAddTraits(.isButton)
     }
 
     private var label: some View {

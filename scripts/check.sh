@@ -142,7 +142,7 @@ run() {
   check mark-preview "" "$docs;key:down;key:shift-down;key:shift-down;key:up;wait:200;preview" 'several ["Contract.pdf", "Invoice.pdf"]'
   check large "" "$docs;key:down;key:shift-cmd-y;wait:300;state;key:down;wait:300;state;key:esc;state" 'large Contract.pdf' 'large Invoice.pdf' 'STATE open'
   # Rows are 38 points high, the first from 66.
-  check mark-clicks "" "$docs;cmd-click:100,85;point:2;shift-click:100,161;state;cmd-click:100,123;state" 'marked ["Studies", "Contract.pdf", "Invoice.pdf"]' 'marked ["Studies", "Invoice.pdf"]' 'no:OPEN'
+  check mark-clicks "" "$docs;wait:400;cmd-click:100,85;point:2;shift-click:100,161;state;cmd-click:100,123;state" 'marked ["Studies", "Contract.pdf", "Invoice.pdf"]' 'marked ["Studies", "Invoice.pdf"]' 'no:OPEN'
   check mark-held-at-end "" "$docs;key:down;key:shift-down;held:shift-down;held:shift-down;held:shift-down;held:shift-down;state" 'marked ["Contract.pdf", "Invoice.pdf"]'
   check preview-pointed-away "" "open;paste:~/Downloads;key:return;key:down;key:right;wait:100;wait:400;key:right;wait:100;preview;point:2;wait:400;type:lon;state" 'focused' 'at ~/Downloads text "lon"'
   check preview-menu "" "open;type:long;wait:400;key:right;wait:100;key:cmd-k;key:down;state;key:esc;state" 'menu [' 'text "long"'
@@ -176,6 +176,8 @@ run() {
   check folder-empty "" "$docs;key:return;wait:100;state;key:cmd-k;state;key:esc;key:cmd-up;state" 'at ~/Documents/Studies text "" highlight "Studies"' 'on the folder itself' 'menu [' 'at ~/Documents text "" highlight "Studies"'
   check folder-actions "" "$docs;menu:panel;state;key:return;wait:100;state;key:cmd-c;wait:100" 'small menu ["Actions for Documents", "Keep open", "Hide preview", "Settings"] highlight 0' 'menu [' 'COPY text('
   check field-cleared "" "open;paste:~/Personal/Projects/Embers;key:return;wait:300;state" 'at ~/Personal/Projects/Embers text ""' 'field "" selection'
+  check menu-clicks "" "$docs;wait:400;click:60,528;wait:200;state;click:100,123;wait:200;state;click:27,31;wait:200;state" 'small menu ["Actions for Documents"' 'at ~/Documents text "" highlight "Studies"' 'at ~ text "" highlight "Documents"' 'no:OPEN'
+  check path-click "" "$docs;wait:400;click:120,31;wait:200;state" 'text "~/Documents'
   check kinds "" "open;menu:kinds;state;key:down;key:down;key:return;wait:200;state;key:esc;state" 'small menu ["*All types", "Folders", "Pictures"' 'only Pictures' '"dot.png"' 'STATE open at start'
   check kinds-with-text "" "open;menu:kinds;key:down;key:return;type:do;wait:100;state;key:esc;wait:100;state;key:esc;state" 'only Folders' 'highlight "Documents"' 'text "do"' 'STATE closed'
   check kinds-nothing "" "open;menu:kinds;key:down;key:down;key:down;key:down;key:down;key:return;wait:200;state" 'only Films' 'Only films are shown.'
