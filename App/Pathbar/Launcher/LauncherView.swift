@@ -11,7 +11,7 @@ struct LauncherView: View {
             VStack(spacing: 0) {
                 HeaderView(model: model)
                 if let note = model.emptyNote {
-                    EmptyNote(text: note, needsAccess: model.needsAccess)
+                    EmptyNote(text: note, help: model.help, openSettings: model.openSettings)
                 } else {
                     ListView(model: model)
                 }
@@ -141,7 +141,8 @@ private struct ListView: View {
             }
             .onContinuousHover(perform: hover)
             .onDrag {
-                guard let index = pointer.row, model.rows.indices.contains(index) else { return NSItemProvider() }
+                // Where the pointer is now: the list may have moved under it since it last did.
+                guard let y = pointer.y, let index = model.row(at: y + pointer.offset) else { return NSItemProvider() }
                 return NSItemProvider(object: URL(filePath: model.rows[index].path) as NSURL)
             }
             .padding(.horizontal, 12)
@@ -159,6 +160,8 @@ private struct ListView: View {
             }
         }
         .padding(.bottom, Theme.footerInset)
+        // A pointer that already rests where the panel opens has not chosen anything.
+        .onChange(of: model.focusToken) { pointer.location = NSEvent.mouseLocation }
         .onChange(of: model.revision, initial: true) { show(model.highlighted, fresh: true) }
         .onChange(of: model.highlighted) { show(model.highlighted, fresh: false) }
         .accessibilityElement(children: .contain)
@@ -216,12 +219,12 @@ private struct ListView: View {
 
     /// The pointer only counts when it moved itself: a list that changes under it must not take the highlight.
     private func hover(_ phase: HoverPhase) {
-        guard case .active(let point) = phase else { return pointer.row = nil }
-        pointer.row = model.row(at: point.y)
+        guard case .active(let point) = phase else { return pointer.y = nil }
+        pointer.y = point.y - pointer.offset
         let location = NSEvent.mouseLocation
         guard location != pointer.location else { return }
         pointer.location = location
-        if let row = pointer.row { model.highlight(row) }
+        if let row = model.row(at: point.y) { model.highlight(row) }
     }
 
     /// Not observed: it changes with every movement and nothing drawn depends on it.
@@ -229,7 +232,8 @@ private struct ListView: View {
         var location = NSEvent.mouseLocation
         /// How far the list is scrolled.
         var offset: CGFloat = 0
-        var row: Int?
+        /// Its height in the part of the list in view.
+        var y: CGFloat?
     }
 }
 
@@ -300,12 +304,17 @@ struct CommandIcon: View {
 
 private struct EmptyNote: View {
     let text: String
-    let needsAccess: Bool
+    let help: ListJob.Help?
+    let openSettings: () -> Void
 
     var body: some View {
         VStack(spacing: 14) {
             Text(text).multilineTextAlignment(.center).lineSpacing(4).foregroundStyle(Theme.text3)
-            if needsAccess { Button("Open System Settings") { FullDiskAccess.openSettings() }.buttonStyle(AccentButtonStyle()) }
+            switch help {
+            case .fullDiskAccess: Button("Open System Settings") { FullDiskAccess.openSettings() }.buttonStyle(AccentButtonStyle())
+            case .settings: Button("Open Settings", action: openSettings).buttonStyle(AccentButtonStyle())
+            case nil: EmptyView()
+            }
         }
         .font(.system(size: 13))
         .padding(.horizontal, 60)

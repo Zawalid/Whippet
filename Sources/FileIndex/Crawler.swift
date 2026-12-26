@@ -18,6 +18,8 @@ struct Listing: Sendable {
         var flags: UInt8
         /// The listing of this folder, once queued.
         var child: UInt32
+        /// The disk's own number for a folder, which stays with it when it is renamed.
+        var fileID: UInt64 = 0
     }
 
     static let none = UInt32.max
@@ -30,33 +32,38 @@ struct Listing: Sendable {
     }
 }
 
+/// Whether reading may bring in cloud items that are not on this Mac yet. The rule belongs to the thread, and queues
+/// change threads, so it is set around each piece of work and put back after it.
+func withDownloads<T>(allowed: Bool, _ work: () throws -> T) rethrows -> T {
+    let before = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+    let wanted = allowed ? IOPOL_MATERIALIZE_DATALESS_FILES_ON : IOPOL_MATERIALIZE_DATALESS_FILES_OFF
+    setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, wanted)
+    defer { if before >= 0 { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, before) } }
+    return try work()
+}
+
 /// Lists folders with `getattrlistbulk`, which returns hundreds of names and types in one call.
 final class FolderReader {
     private static let size = 256 * 1024
     private let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: size, alignment: 8)
-    private let previousPolicy: Int32
 
-    init() {
-        // Per thread: listing a cloud folder must never download it.
-        previousPolicy = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
-        setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
-    }
-
-    deinit {
-        if previousPolicy >= 0 { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, previousPolicy) }
-        buffer.deallocate()
-    }
+    deinit { buffer.deallocate() }
 
     private static func bit(_ value: some BinaryInteger) -> attrgroup_t { attrgroup_t(truncatingIfNeeded: value) }
 
-    /// Nil when the folder cannot be opened or read.
+    /// Nil when the folder cannot be opened or read. Listing a cloud folder here must never download it.
     func read(_ path: String, rules: IndexRules) -> Listing? {
+        withDownloads(allowed: false) { list(path, rules: rules) }
+    }
+
+    private func list(_ path: String, rules: IndexRules) -> Listing? {
         let descriptor = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         defer { Darwin.close(descriptor) }
         var wanted = attrlist()
         wanted.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         wanted.commonattr = Self.bit(ATTR_CMN_RETURNED_ATTRS) | Self.bit(ATTR_CMN_NAME) | Self.bit(ATTR_CMN_ERROR) | Self.bit(ATTR_CMN_OBJTYPE)
+            | Self.bit(ATTR_CMN_FILEID)
         wanted.dirattr = Self.bit(ATTR_DIR_MOUNTSTATUS)
         var listing = Listing()
         let noFiles = rules.omitsFile(in: path)
@@ -87,6 +94,11 @@ final class FolderReader {
             type = field.loadUnaligned(as: UInt32.self)
             field += 4
         }
+        var fileID: UInt64 = 0
+        if returned.commonattr & Self.bit(ATTR_CMN_FILEID) != 0 {
+            fileID = field.loadUnaligned(as: UInt64.self)
+            field += 8
+        }
         var flags: ItemFlags = name[0] == UInt8(ascii: ".") ? .dot : []
         if type == VDIR.rawValue {
             let text = String(decoding: name, as: UTF8.self)
@@ -105,7 +117,8 @@ final class FolderReader {
         } else if noFiles {
             return
         }
-        listing.items.append(.init(start: UInt32(listing.names.count), length: UInt16(name.count), flags: flags.rawValue, child: Listing.none))
+        listing.items.append(.init(start: UInt32(listing.names.count), length: UInt16(name.count), flags: flags.rawValue, child: Listing.none,
+            fileID: flags.contains(.folder) ? fileID : 0))
         listing.names.append(contentsOf: name)
     }
 }

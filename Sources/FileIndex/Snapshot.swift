@@ -6,7 +6,7 @@ import Foundation
 public final class Snapshot: @unchecked Sendable {
     struct Header {
         static let currentMagic: UInt64 = 0x3158_4449_5241_4250
-        static let currentVersion: UInt64 = 1
+        static let currentVersion: UInt64 = 2
         static let size = 128
         var magic = currentMagic
         var version = currentVersion
@@ -22,7 +22,7 @@ public final class Snapshot: @unchecked Sendable {
 
         var fileSize: Int {
             let p = Self.padded
-            return Self.size + p(names * 8) + 3 * p(entries * 4) + p(folders * 4) + 2 * p((names + 1) * 4)
+            return Self.size + p(names * 8) + p(folders * 8) + 3 * p(entries * 4) + p(folders * 4) + 2 * p((names + 1) * 4)
                 + p(entries) + p(folders) + p(folded) + p(original)
         }
 
@@ -39,6 +39,8 @@ public final class Snapshot: @unchecked Sendable {
     let home: String
 
     let masks: UnsafePointer<UInt64>
+    /// The disk's own number for each folder.
+    let folderID: UnsafePointer<UInt64>
     let nameID: UnsafePointer<UInt32>
     /// The number of the folder holding each entry.
     let parent: UnsafePointer<UInt32>
@@ -65,6 +67,7 @@ public final class Snapshot: @unchecked Sendable {
             return (memory.baseAddress! + offset).assumingMemoryBound(to: T.self)
         }
         masks = column(header.names, UInt64.self)
+        folderID = column(header.folders, UInt64.self)
         nameID = column(header.entries, UInt32.self)
         parent = column(header.entries, UInt32.self)
         end = column(header.entries, UInt32.self)
@@ -149,6 +152,8 @@ public final class Snapshot: @unchecked Sendable {
 
     func name(_ entry: Int) -> String { String(decoding: originalName(Int(nameID[entry])), as: UTF8.self) }
     func itemFlags(_ entry: Int) -> ItemFlags { ItemFlags(rawValue: flags[entry]) }
+
+    func fileID(_ entry: Int) -> UInt64 { itemFlags(entry).contains(.folder) ? folderNumber(entry).map { folderID[$0] } ?? 0 : 0 }
 
     func path(_ entry: Int) -> String {
         var parts: [String] = []

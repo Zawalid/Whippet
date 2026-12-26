@@ -34,7 +34,15 @@ public struct FolderContents: Sendable {
         self.items = Self.sorted(items)
     }
 
+    /// The person asked for this folder, so one kept in the cloud is fetched.
     public static func read(_ path: String) throws(Failure) -> FolderContents {
+        let result: Result<FolderContents, Failure> = withDownloads(allowed: true) {
+            do throws(Failure) { return .success(try list(path)) } catch { return .failure(error) }
+        }
+        return try result.get()
+    }
+
+    private static func list(_ path: String) throws(Failure) -> FolderContents {
         let descriptor = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard descriptor >= 0 else {
             throw switch errno {

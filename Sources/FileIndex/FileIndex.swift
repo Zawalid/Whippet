@@ -73,10 +73,11 @@ public final class FileIndex: Sendable {
         var folded: [UInt8]
         var mask: UInt64
         var flags: ItemFlags
+        var fileID: UInt64
         var depth: Int
 
-        init(folder: String, name: String, flags: ItemFlags, home: String) {
-            (self.folder, self.name, self.flags) = (folder, name, flags)
+        init(folder: String, name: String, flags: ItemFlags, fileID: UInt64, home: String) {
+            (self.folder, self.name, self.flags, self.fileID) = (folder, name, flags, fileID)
             folded = Letters.fold(name)
             mask = Letters.mask(folded)
             depth = folder.utf8.dropFirst(home.utf8.count).count { $0 == 0x2F } + 1

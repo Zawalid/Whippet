@@ -12,6 +12,10 @@ final class Check {
     let defaults: UserDefaults
     private let script: [String]
     private let isLight: Bool
+    let hasAccess: Bool
+    private var isHeld = false
+    private var sessions: [Int] = []
+    private weak var search: SearchService?
     /// The part of each timing before drawing: finding and listing.
     private var deciding: [Double] = []
     private var layout: [Double] = []
@@ -24,12 +28,15 @@ final class Check {
         self.home = home
         script = (value("--script") ?? "open").split(separator: ";").map(String.init)
         isLight = arguments.contains("--light")
+        hasAccess = !arguments.contains("--no-access")
         store = URL.temporaryDirectory.appending(path: "pathbar-check-\(getpid())")
         defaults = UserDefaults(suiteName: "com.zawalid.pathbar.scripted")!
         defaults.removePersistentDomain(forName: "com.zawalid.pathbar.scripted")
     }
 
     func run(_ launcher: LauncherController, _ search: SearchService, showSettings: @escaping () -> Void) {
+        self.search = search
+        launcher.model.checksAccess = { [hasAccess] in hasAccess }
         NSApp.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
         launcher.closesOnFocusLoss = false
         let model = launcher.model
@@ -38,10 +45,9 @@ final class Check {
             run: { command, path, _ in print("  RUN \(command.word) \(path)") },
             showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
             copy: { copied in print("  COPY \(copied)") },
-            trash: { path in 
+            trash: { [isOurs] path in 
                 print("  TRASH \(path)")
-                // Really removed only in a throwaway folder, never in someone's own files.
-                if path.hasPrefix("/private/tmp/") { try FileManager.default.removeItem(atPath: path) }
+                if isOurs(path) { try FileManager.default.removeItem(atPath: path) }
             })
         Task {
             while true {
@@ -62,11 +68,21 @@ final class Check {
         case "open": say(step, timed(launcher) { launcher.open(overFinder: false) })
         case "real-finder": say(step, timed(launcher) { launcher.open(overFinder: true) })
         case "finder":
-            launcher.model.open(overFinder: true)
+            sessions.append(launcher.model.open(overFinder: true))
             launcher.show()
+        case "no-answer": launcher.model.finderAnswered(.failure(FinderError.failed("Finder did not answer.")), session: sessions.last ?? 0)
+        // The answer to the question before the last one.
+        case "late-answer": launcher.model.finderAnswered(.success(FinderContext(windowID: 1, folder: home + "/" + value, selection: nil)), session: sessions.dropLast().last ?? 0)
+        // The key kept down: the system repeats it.
+        case "held":
+            isHeld = true
+            key(value, launcher)
+            isHeld = false
+        case "vanish": if isOurs(home + "/" + value) { try? FileManager.default.removeItem(atPath: home + "/" + value) }
+        case "erase": search?.erase()
         case "answer":
             let names = value.split(separator: "|").map { home + "/" + $0 }
-            launcher.model.finderAnswered(.success(FinderContext(windowID: 7, folder: names[0], selection: names.count > 1 ? names[1] : nil)))
+            launcher.model.finderAnswered(.success(FinderContext(windowID: 7, folder: names[0], selection: names.count > 1 ? names[1] : nil)), session: sessions.last ?? 0)
         case "type": for letter in value { say("type \(letter)", timed(launcher) { press(String(letter), 0, [], launcher) }) }
         case "paste":
             NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
@@ -85,6 +101,7 @@ final class Check {
         case "key": say(step, timed(launcher) { key(value, launcher) })
         case "wait": try? await Task.sleep(for: .milliseconds(Int(value) ?? 100))
         case "settings": showSettings()
+        case "close-settings": NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }?.close()
         case "frame":
             let window = value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
             print("FRAME \(window.windowNumber)")
@@ -96,11 +113,14 @@ final class Check {
         fflush(stdout)
     }
 
+    /// Only what `scripts/check.sh` made is ever removed, never someone's own files.
+    private let isOurs: @Sendable (String) -> Bool = { $0.hasPrefix("/private/tmp/pathbar-check-home.") }
+
     private func say(_ step: String, _ time: Double) { print(String(format: "%@  %.1f ms", step, time)) }
 
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
         let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
-        print("STATE \(isVisible ? "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
+        print("STATE \(isVisible ? NSApp.isHidden ? "hidden" : "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
         print("  rows \(model.rows.prefix(12).map(\.name))\(model.emptyNote.map { " note " + $0 } ?? "")\(model.notice.map { " notice " + $0.text } ?? "")")
         if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"") }
         if let editor = (NSApp.windows.first { $0 is LauncherPanel }?.firstResponder as? NSTextView) {
@@ -127,7 +147,7 @@ final class Check {
         guard let event = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: launcher.panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
-            isARepeat: false, keyCode: code) else { return }
+            isARepeat: isHeld, keyCode: code) else { return }
         NSApp.sendEvent(event)
     }
 
@@ -137,7 +157,7 @@ final class Check {
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "cmd-k": ("k", 40, .command),
             "cmd-y": ("y", 16, .command), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
-            "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
+            "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
         ]
         if let key = keys[name] { press(key.0, key.1, key.2, launcher) } else { print("? key \(name)") }
     }
@@ -207,11 +227,11 @@ final class Check {
         print("Memory: \(info.phys_footprint / 1_048_576) MB")
         var before = rusage(), after = rusage()
         getrusage(RUSAGE_SELF, &before)
-        try? await Task.sleep(for: .seconds(20))
+        try? await Task.sleep(for: .seconds(60))
         getrusage(RUSAGE_SELF, &after)
         func seconds(_ usage: rusage) -> Double {
             Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
         }
-        print(String(format: "Processor while closed: %.2f%% of one core over 20 s", (seconds(after) - seconds(before)) / 20 * 100))
+        print(String(format: "Processor while closed: %.2f%% of one core over 60 s", (seconds(after) - seconds(before)) / 60 * 100))
     }
 }

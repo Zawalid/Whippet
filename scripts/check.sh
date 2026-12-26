@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Drives the real panel with keys on made-up files and checks what it does. Opens nothing, copies nothing, and keeps
+# its own index and settings. The panel shows on screen for a few seconds.
+#   scripts/check.sh [path to Pathbar.app]
+set -uo pipefail
+cd "$(dirname "$0")/.."
+BINARY="${1:-build/Build/Products/Release/Pathbar.app}/Contents/MacOS/Pathbar"
+OUT="$(mktemp -d /private/tmp/pathbar-check-out.XXXXXX)"
+HOMES=()
+
+# check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
+check() {
+  local name="$1" options="$2" script="$3" home
+  shift 3
+  home="$(mktemp -d /private/tmp/pathbar-check-home.XXXXXX)"
+  mkdir -p "$home"/{Desktop,Documents/Studies,Personal/Projects/Embers/docs}
+  touch "$home"/Desktop/todo.txt "$home"/Documents/{Contract,Invoice}.pdf "$home"/Personal/Projects/Embers/{README.md,docs/design.md}
+  HOMES+=("$home")
+  {
+    # shellcheck disable=SC2086
+    perl -e 'alarm 25; exec @ARGV' "$BINARY" --check "$home" $options --script "$script;wait:200" >"$OUT/$name" 2>&1
+    local line failed=""
+    for line in "$@"; do
+      if [[ "$line" == no:* ]]; then
+        grep -qF -- "${line#no:}" "$OUT/$name" && failed+="    should not say: ${line#no:}"$'\n'
+      else
+        grep -qF -- "$line" "$OUT/$name" || failed+="    should say: $line"$'\n'
+      fi
+    done
+    if [ -z "$failed" ]; then echo "ok    $name"; else printf 'FAIL  %s\n%s' "$name" "$failed"; fi
+  } &
+  # Four at a time.
+  while [ "$(jobs -rp | wc -l)" -ge 4 ]; do sleep 0.05; done
+}
+
+run() {
+  check walk "" "open;type:projects;key:return;type:emb;key:return;key:down;key:return;state" 'at ~/Personal/Projects/Embers' 'OPEN '
+  check back "" "open;type:emb;type:/;key:back;state" 'at ~/Personal/Projects text "" highlight "Embers"'
+  check typed-path "" "open;paste:~/Documents/;key:return;state" 'at ~/Documents text ""'
+  check gone "" "finder;answer:Documents;type:contr;vanish:Documents/Contract.pdf;key:return;wait:200;state" 'no longer there' 'no:OPEN'
+  check trash "" "open;type:contract;key:cmd-k;type:trash;key:return;key:return;wait:200;state" 'TRASH ' 'Moved Contract.pdf'
+  check held-return "" "open;type:contract;key:cmd-k;type:trash;key:return;held:return;held:return;held:return;state" 'menu [' 'no:TRASH' 'no:OPEN'
+  check held-return-walking "" "open;type:documents;key:return;held:return;held:return;state" 'at ~/Documents text' 'no:OPEN'
+  check held-backspace "" "open;type:emb;key:return;type:x;held:back;held:back;held:back;state" 'at ~/Personal/Projects/Embers text ""'
+  check escape-cancels "" "finder;type:contr;key:return;key:esc;answer:Documents;wait:300;state" 'STATE closed' 'no:OPEN'
+  check keys-before-finder "" "finder;key:down;key:return;answer:Documents;wait:300" 'Documents/Contract.pdf'
+  check finder-fails "" "finder;type:contr;key:return;no-answer;wait:300;state" 'STATE open' 'did not answer' 'no:OPEN'
+  check late-finder "" "finder;key:esc;finder;late-answer:Documents;answer:Desktop;state;key:cmd-return" 'at ~/Desktop' 'window 7'
+  check menu-keeps-keys "" "open;type:contract;key:cmd-k;key:left;key:esc;state" 'selection {8, 0}'
+  check menu-keeps-item "" "open;type:contr;key:cmd-k;vanish:Documents/Contract.pdf;wait:2500;key:cmd-c;wait:200;state" 'Contract.pdf is no longer there' 'no:COPY'
+  check no-access "--no-access" "open;type:taxes;state" 'Full Disk Access'
+  check erased "" "erase;open;type:contract;state" 'deleted' 'no:Build folders'
+  check after-settings "" "settings;wait:300;close-settings;wait:300;open;wait:200;state" 'STATE open'
+  wait
+}
+RESULT="$(run | tee /dev/stderr)"
+echo "Output in $OUT"
+! grep -q "^FAIL" <<<"$RESULT"

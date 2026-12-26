@@ -12,17 +12,18 @@ struct ActionsView: View {
     var body: some View {
         let shown = menu.shown
         VStack(spacing: 0) {
-            if !menu.filter.isEmpty || menu.isOpenWith {
-                HStack(spacing: 6) {
-                    Text(menu.filter.isEmpty ? "Open with" : menu.filter)
-                        .foregroundStyle(menu.filter.isEmpty ? Theme.text3 : Theme.text)
-                    Spacer(minLength: 0)
-                    KeyCap(text: "esc", small: true)
-                }
-                .font(.system(size: 13))
-                .padding(.horizontal, 10)
-                .frame(height: 30)
+            // Always says which item this is about.
+            HStack(spacing: 6) {
+                Text(menu.filter.isEmpty ? menu.isOpenWith ? "Open \(menu.row.name) with" : menu.row.name : menu.filter)
+                    .foregroundStyle(menu.filter.isEmpty ? Theme.text3 : Theme.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if !menu.filter.isEmpty || menu.isOpenWith { KeyCap(text: "esc", small: true) }
             }
+            .font(.system(size: 12.5))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
@@ -49,7 +50,11 @@ struct ActionsView: View {
     }
 
     private func row(_ entry: ActionMenu.Entry, isSelected: Bool) -> some View {
-        Button { model.choose(entry) } label: {
+        Button {
+            // The second click of a double-click is not a confirmation.
+            if menu.isConfirming, let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 { return }
+            model.choose(entry)
+        } label: {
             HStack(spacing: 10) {
                 icon(entry).frame(width: 18, height: 18)
                 Text(title(entry)).lineLimit(1).truncationMode(.middle)
@@ -75,7 +80,7 @@ struct ActionsView: View {
     }
 
     private func title(_ entry: ActionMenu.Entry) -> String {
-        isTrash(entry) && menu.isConfirming ? "Return again to confirm" : entry.title
+        isTrash(entry) && menu.isConfirming ? "Trash \u{201C}\(menu.row.name)\u{201D}?" : entry.title
     }
 
     private func keys(_ entry: ActionMenu.Entry) -> [String] {

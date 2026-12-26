@@ -102,6 +102,38 @@ private struct Live {
         #expect(found.count == 20 && found[0].name == "note.txt")
     }
 
+    /// The parent looks the same before and after, yet everything inside is different.
+    @Test func aFolderReplacedByAnotherOfTheSameName() {
+        let live = Live(["proj/old-only.txt", "next/new-only.txt", "next/in/deep.txt"])
+        live.tree.move("proj", "proj-old")
+        live.tree.move("next", "proj")
+        live.refresh()
+        #expect(live.paths == live.tree.crawl().paths)
+        let saved = live.index.compacted(rules: live.tree.rules, eventID: 0)
+        live.tree.move("proj", "third")
+        live.tree.move("proj-old", "proj")
+        live.index.replace(with: saved)
+        live.refresh()
+        #expect(live.paths == live.tree.crawl().paths)
+    }
+
+    /// Dispatch queues change threads, and the rule against downloading cloud folders belongs to a thread.
+    @Test func readingNeverChangesTheThreadItRunsOn() async {
+        let tree = Tree(["a.txt"]), rules = tree.rules, root = tree.root
+        @Sendable func policy() -> Int32 { getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD) }
+        let (before, during, after) = await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                let before = policy()
+                let reader = FolderReader()
+                let during = policy()
+                _ = reader.read(root, rules: rules)
+                continuation.resume(returning: (before, during, policy()))
+                withExtendedLifetime(reader) {}
+            }
+        }
+        #expect(before == during && before == after)
+    }
+
     /// Hundreds of changes at random, then the index must equal a fresh read of the disk.
     @Test(arguments: 0..<6) func randomChangesEqualAFreshRead(round: Int) {
         let live = Live((0..<200).map { "f\($0 % 7)/g\($0 % 5)/file\($0).txt" })

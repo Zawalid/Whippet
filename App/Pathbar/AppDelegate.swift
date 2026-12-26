@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = check?.store ?? URL.applicationSupportDirectory.appending(path: "Pathbar")
         preferences = Preferences(store: check?.defaults ?? .standard)
         // Without Full Disk Access the folders macOS would ask about are left alone.
-        let access = check != nil || FullDiskAccess.isGranted
+        let access = check?.hasAccess ?? FullDiskAccess.isGranted
         search = SearchService(rules: IndexRules(home: home, skipped: Set(preferences.skipped), cloud: check == nil, protected: access), folder: folder)
         usage = UsageStore(home: home, folder: folder)
         launcher = LauncherController(model: LauncherModel(home: home, search: search, usage: usage), usage: usage)

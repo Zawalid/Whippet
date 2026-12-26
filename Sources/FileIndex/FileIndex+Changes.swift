@@ -1,5 +1,11 @@
 import Foundation
 
+/// A folder with the same name but another number is another folder, with other contents.
+private struct Child: Equatable {
+    var flags: ItemFlags
+    var fileID: UInt64
+}
+
 extension FileIndex.State {
     var changeCount: Int { deadCount + addedCount }
 
@@ -35,12 +41,12 @@ extension FileIndex.State {
     }
 
     /// What the index believes is directly in a folder.
-    fileprivate func children(of folder: String) -> [String: ItemFlags] {
-        var result = added[folder]?.mapValues(\.flags) ?? [:]
+    fileprivate func children(of folder: String) -> [String: Child] {
+        var result = added[folder]?.mapValues { Child(flags: $0.flags, fileID: $0.fileID) } ?? [:]
         if let snapshot, let entry = find(folder) {
             var child = entry + 1
             while child < Int(snapshot.end[entry]) {
-                if !isDead(child) { result[snapshot.name(child)] = snapshot.itemFlags(child) }
+                if !isDead(child) { result[snapshot.name(child)] = Child(flags: snapshot.itemFlags(child), fileID: snapshot.fileID(child)) }
                 child = Int(snapshot.end[child])
             }
         }
@@ -64,12 +70,12 @@ extension FileIndex {
             for item in listing.items {
                 let name = listing.name(item)
                 let flags = ItemFlags(rawValue: item.flags)
-                if old[name] == flags {
+                if old[name] == Child(flags: flags, fileID: item.fileID) {
                     old[name] = nil
                     if deep, flags.contains(.folder), !flags.contains(.closed) { pending.append(folder + "/" + name) }
                 } else {
                     // Stays in `old` when it was something else before, so that goes first.
-                    new.append(Added(folder: folder, name: name, flags: flags, home: rules.home))
+                    new.append(Added(folder: folder, name: name, flags: flags, fileID: item.fileID, home: rules.home))
                 }
             }
             guard !old.isEmpty || !new.isEmpty else { continue }
@@ -88,7 +94,7 @@ extension FileIndex {
         while let item = pending.popLast() {
             guard item.flags.contains(.folder), !item.flags.contains(.closed), let listing = reader.read(item.path, rules: rules) else { continue }
             let folder = item.path
-            let found = listing.items.map { Added(folder: folder, name: listing.name($0), flags: ItemFlags(rawValue: $0.flags), home: rules.home) }
+            let found = listing.items.map { Added(folder: folder, name: listing.name($0), flags: ItemFlags(rawValue: $0.flags), fileID: $0.fileID, home: rules.home) }
             result += found
             pending += found
         }
@@ -101,9 +107,9 @@ extension FileIndex {
         let state = state.withLock { $0 }
         guard let snapshot = state.snapshot else { return nil }
         var builder = SnapshotBuilder()
-        func put(_ name: UnsafeBufferPointer<UInt8>, _ flags: ItemFlags, entry: Int?, path: () -> String) {
-            guard flags.contains(.folder), !flags.contains(.closed) else { return builder.add(name, flags: flags) }
-            builder.begin(name, flags: flags)
+        func put(_ name: UnsafeBufferPointer<UInt8>, _ flags: ItemFlags, _ fileID: UInt64, entry: Int?, path: () -> String) {
+            guard flags.contains(.folder), !flags.contains(.closed) else { return builder.add(name, flags: flags, fileID: fileID) }
+            builder.begin(name, flags: flags, fileID: fileID)
             fill(entry, path())
             builder.finish()
         }
@@ -112,14 +118,16 @@ extension FileIndex {
                 var child = entry + 1
                 while child < Int(snapshot.end[entry]) {
                     if !state.isDead(child) {
-                        put(snapshot.originalName(Int(snapshot.nameID[child])), snapshot.itemFlags(child), entry: child) { path + "/" + snapshot.name(child) }
+                        put(snapshot.originalName(Int(snapshot.nameID[child])), snapshot.itemFlags(child), snapshot.fileID(child), entry: child) {
+                            path + "/" + snapshot.name(child)
+                        }
                     }
                     child = Int(snapshot.end[child])
                 }
             }
             for item in (state.added[path] ?? [:]).values {
                 var name = item.name
-                name.withUTF8 { put($0, item.flags, entry: nil) { item.path } }
+                name.withUTF8 { put($0, item.flags, item.fileID, entry: nil) { item.path } }
             }
         }
         fill(0, snapshot.home)

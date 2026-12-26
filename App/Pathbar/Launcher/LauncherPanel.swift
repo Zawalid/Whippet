@@ -1,10 +1,25 @@
 import AppKit
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, up, erase, editPath, actions, settings, quickLook, copyPath, copyItem
+    case close, run, finder, enter, up, editPath, actions, settings, quickLook, copyPath, copyItem
+    case erase(isHeld: Bool)
     case move(Int)
     /// Letters, for the action list's filter.
     case text(String)
+    /// Any other key, which only matters to the action list: it keeps them from the field behind it.
+    case other
+}
+
+extension LauncherKey {
+    /// Moving and typing may repeat while a key is held; what acts on an item may not.
+    var isChoice: Bool {
+        switch self {
+        case .move, .erase, .up, .other: false
+        // A slash goes into the highlighted folder.
+        case .text(let text): text == "/"
+        default: true
+        }
+    }
 }
 
 /// The floating window. Non-activating, so the app the person was in stays active and gets its focus back on close.
@@ -65,7 +80,10 @@ final class LauncherPanel: NSPanel {
 
     private func use(_ event: NSEvent) -> Bool {
         // A Return pressed while an input method is composing confirms the text.
-        guard (firstResponder as? NSTextView)?.hasMarkedText() != true, let key = key(for: event) else { return false }
+        guard (firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        let key = key(for: event) ?? .other
+        // A key kept down a moment too long must not count as a second choice.
+        if event.isARepeat, key.isChoice { return true }
         return keyHandler?(key) == true
     }
 
@@ -81,7 +99,7 @@ final class LauncherPanel: NSPanel {
         case (36, []), (76, []): return .run
         case (36, .command), (76, .command): return .finder
         case (48, []): return .enter
-        case (51, []): return .erase
+        case (51, []): return .erase(isHeld: event.isARepeat)
         case (125, []), (45, .control): return .move(1)
         case (126, []), (35, .control): return .move(-1)
         case (121, []): return .move(8)

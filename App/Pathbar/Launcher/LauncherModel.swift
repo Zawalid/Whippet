@@ -33,7 +33,8 @@ final class LauncherModel {
     private(set) var lines: [Line] = []
     private(set) var height: CGFloat = 0
     private(set) var emptyNote: String?
-    private(set) var needsAccess = false
+    /// What the button under an empty list does.
+    private(set) var help: ListJob.Help?
     private(set) var highlighted = 0
     /// Changes when the list is a new one, which is shown from its highlighted row.
     private(set) var revision = 0
@@ -47,7 +48,9 @@ final class LauncherModel {
     @ObservationIgnored private var generation = 0
     /// False while the shown rows belong to an earlier state. Keys that act on a row then wait in `waiting`.
     @ObservationIgnored private(set) var isSettled = true
-    @ObservationIgnored private var waiting: (() -> Void)?
+    @ObservationIgnored private var waiting: [@MainActor (LauncherModel) -> Void] = []
+    /// One showing of the panel. What was asked for in an earlier one is no longer wanted.
+    @ObservationIgnored private var session = 0
     @ObservationIgnored private var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
@@ -76,9 +79,12 @@ final class LauncherModel {
     // MARK: Opening
 
     /// `overFinder` waits for Finder to say which folder it shows; anything typed or pressed meanwhile is kept.
-    func open(overFinder: Bool) {
+    /// Returns the number to give back with Finder's answer.
+    @discardableResult
+    func open(overFinder: Bool) -> Int {
+        session += 1
         nav = Navigator(home: home)
-        (contents, menu, finder, waiting) = (nil, nil, nil, nil)
+        (contents, menu, finder, waiting) = (nil, nil, nil, [])
         setNotice(nil)
         preview = nil
         hasFullDiskAccess = checksAccess()
@@ -88,16 +94,30 @@ final class LauncherModel {
         if overFinder { clear() }
         refresh()
         findGone()
+        return session
     }
 
-    func finderAnswered(_ result: Result<FinderContext, any Error>) {
-        guard isAskingFinder else { return }
+    /// The panel went away, so nothing still pending may act any more.
+    func closed() {
+        session += 1
+        waiting = []
         isAskingFinder = false
+        menu = nil
+        preview = nil
+    }
+
+    func finderAnswered(_ result: Result<FinderContext, any Error>, session asked: Int) {
+        guard isAskingFinder, asked == session else { return }
+        isAskingFinder = false
+        let pending = waiting
+        // Without a folder the list is another one than the person was typing for, so their keys must not act on it.
+        waiting = []
         switch result {
         case .success(let context):
             finder = context
             if let folder = context.folder {
                 nav.arrive(in: folder, reveal: context.selection)
+                waiting = pending
             } else {
                 setNotice(Notice(text: "This Finder window does not show a folder."))
             }
@@ -126,7 +146,7 @@ final class LauncherModel {
         if contents?.folder != folder { contents = nil }
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
-            known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.isErased ? .ready(0) : search.status)
+            known: contents?.value, hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased)
         let current = generation
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
@@ -139,14 +159,14 @@ final class LauncherModel {
     }
 
     private func clear() {
-        (rows, lines, height, emptyNote, highlighted) = ([], [], 0, nil, 0)
+        (rows, lines, height, emptyNote, help, highlighted) = ([], [], 0, nil, nil, 0)
     }
 
     private func apply(_ outcome: ListJob.Outcome, keepsHighlight: Bool) {
         let old = keepsHighlight ? selected?.id : nil
         let list = outcome.list
         rows = list.rows
-        needsAccess = outcome.needsAccess
+        help = outcome.help
         emptyNote = rows.isEmpty ? list.note : nil
         lay(out: list)
         // When the highlighted item is gone, the next one takes its place.
@@ -154,10 +174,8 @@ final class LauncherModel {
         if !keepsHighlight || old == nil { revision += 1 }
         isSettled = true
         if preview != nil { preview = selected?.path }
-        if let action = waiting {
-            waiting = nil
-            action()
-        }
+        // In the order the keys were pressed. One of them may start another list, and the rest wait for that.
+        while isSettled, !waiting.isEmpty { waiting.removeFirst()(self) }
     }
 
     private func lay(out list: LauncherList) {
@@ -225,7 +243,8 @@ final class LauncherModel {
     func edited(_ new: String) -> String {
         guard new != nav.text else { return new }
         setNotice(nil)
-        waiting = nil
+        waiting = []
+        menu = nil
         if nav.edit(new) == .enter {
             whenSettled { $0.enterHighlighted() }
         } else {
@@ -235,6 +254,8 @@ final class LauncherModel {
     }
 
     func editPath() {
+        menu = nil
+        if isAskingFinder { return whenSettled { $0.editPath() } }
         guard nav.editPath() else { return }
         focusToken += 1
         selectsAll = true
@@ -242,8 +263,7 @@ final class LauncherModel {
     }
 
     private func whenSettled(_ action: @escaping @MainActor (LauncherModel) -> Void) {
-        if isSettled { return action(self) }
-        waiting = { [weak self] in self.map(action) }
+        if isSettled { action(self) } else { waiting.append(action) }
     }
 
     private func enter(_ row: LauncherRow) {
@@ -259,9 +279,9 @@ final class LauncherModel {
     }
 
     private func goUp() {
-        if isAskingFinder { return }
+        if isAskingFinder { return whenSettled { $0.goUp() } }
         guard nav.goUp() else { return }
-        waiting = nil
+        waiting = []
         setNotice(nil)
         refresh()
     }
@@ -276,7 +296,10 @@ final class LauncherModel {
 
     /// False when the key belongs to the text field.
     func handle(_ key: LauncherKey) -> Bool {
-        if menu != nil, let used = handleInMenu(key) { return used }
+        if let menu {
+            handleInMenu(key, menu.row)
+            return true
+        }
         switch key {
         case .close:
             if preview != nil { preview = nil } else { close() }
@@ -284,40 +307,45 @@ final class LauncherModel {
         case .finder: whenSettled { model in model.selected.map(model.showInFinder) }
         case .enter: whenSettled { $0.enterHighlighted() }
         case .up: goUp()
-        case .erase:
+        case .erase(let isHeld):
             if !nav.text.isEmpty { return false }
-            goUp()
-        case .move(let step):
-            setNotice(nil)
-            guard !rows.isEmpty else { break }
-            // One step wraps around; a page stops at the end.
-            let next = highlighted + step
-            highlight(abs(step) == 1 ? (next + rows.count) % rows.count : min(max(next, 0), rows.count - 1))
+            // Holding the key to clear the text must not walk out of the folder too.
+            if !isHeld { goUp() }
+        case .move(let step): whenSettled { $0.move(step) }
         case .editPath: editPath()
-        case .actions: whenSettled { $0.openMenu() }
+        case .actions: whenSettled { model in model.selected.map(model.openMenu) }
         case .settings: openSettings()
-        case .quickLook: whenSettled { $0.togglePreview() }
+        case .quickLook: whenSettled { model in model.selected.map(model.togglePreview) }
         case .copyPath: whenSettled { model in model.selected.map { model.copy(.plain, $0) } }
         case .copyItem: whenSettled { model in model.selected.map(model.copyItem) }
-        case .text: return false
+        case .text, .other: return false
         }
         return true
     }
 
-    /// Nil when the key means the same as without the menu.
-    private func handleInMenu(_ key: LauncherKey) -> Bool? {
+    private func move(_ step: Int) {
+        setNotice(nil)
+        guard !rows.isEmpty else { return }
+        // One step wraps around; a page stops at the end.
+        let next = highlighted + step
+        highlight(abs(step) == 1 ? (next + rows.count) % rows.count : min(max(next, 0), rows.count - 1))
+    }
+
+    /// While the action list is open every key is for it, and acts on the item it was opened for.
+    private func handleInMenu(_ key: LauncherKey, _ row: LauncherRow) {
         switch key {
         case .close, .actions: closeMenu()
         case .run: if let entry = menu?.selected { choose(entry) }
         case .erase: if menu?.erase() == false { closeMenu() }
         case .move(let step): menu?.move(step)
         case .text(let text): menu?.type(text)
-        case .enter, .up, .editPath: break
-        case .finder, .settings, .quickLook, .copyPath, .copyItem:
-            menu = nil
-            return nil
+        case .enter, .up, .editPath, .other: break
+        case .settings: openSettings()
+        case .finder: perform(.showInFinder, row)
+        case .quickLook: if row.kind == .item, !row.isFolder { perform(.quickLook, row) }
+        case .copyPath: perform(.copyPath(.plain), row)
+        case .copyItem: perform(.copyItem(isFolder: row.isFolder), row)
         }
-        return true
     }
 
     private func run() {
@@ -330,8 +358,9 @@ final class LauncherModel {
     }
 
     func click(_ index: Int, command: Bool) {
+        // A click beside the action list only closes it.
+        if menu != nil { return menu = nil }
         guard rows.indices.contains(index) else { return }
-        menu = nil
         highlighted = index
         if command, let row = selected { showInFinder(row) } else { run() }
     }
@@ -340,9 +369,10 @@ final class LauncherModel {
 
     /// Every action first makes sure the item is still there.
     private func act(on row: LauncherRow, _ work: @escaping @MainActor (LauncherModel) -> Void) {
-        let path = row.path
+        let (path, asked) = (row.path, session)
         quickly({ exists(path) }) { [weak self] isThere in
-            guard let self else { return }
+            // On a slow drive the answer can come after the panel was closed.
+            guard let self, asked == self.session else { return }
             if isThere { return work(self) }
             self.contents = nil
             self.refresh(background: true)
@@ -360,12 +390,12 @@ final class LauncherModel {
         act(on: row) { model in
             model.record(row, opened: true)
             model.close()
-            let outside = model.outside
+            let (outside, closed) = (model.outside, model.session)
             Task {
                 do {
                     try await work(outside)
                 } catch {
-                    model.reopen()
+                    if closed == model.session { model.reopen() }
                     model.report(error)
                 }
             }
@@ -436,20 +466,13 @@ final class LauncherModel {
         didSet { if preview != oldValue { showPreview(preview) } }
     }
 
-    private func togglePreview() {
-        if preview != nil {
-            preview = nil
-        } else if let row = selected {
-            act(on: row) { $0.preview = row.path }
-        }
+    private func togglePreview(_ row: LauncherRow) {
+        if preview != nil { preview = nil } else { act(on: row) { $0.preview = row.path } }
     }
 
     // MARK: The action list
 
-    func toggleMenu() { menu == nil ? whenSettled { $0.openMenu() } : (menu = nil) }
-
-    private func openMenu() {
-        guard let row = selected else { return }
+    private func openMenu(for row: LauncherRow) {
         preview = nil
         setNotice(nil)
         menu = ActionMenu(row: row, actions: ItemAction.available(
@@ -458,7 +481,7 @@ final class LauncherModel {
     }
 
     private func closeMenu() {
-        if menu?.isOpenWith == true { openMenu() } else { menu = nil }
+        if let menu, menu.isOpenWith { openMenu(for: menu.row) } else { menu = nil }
     }
 
     func highlightInMenu(_ index: Int) { menu?.highlight(index) }
@@ -490,12 +513,13 @@ final class LauncherModel {
     }
 
     private func perform(_ action: ItemAction, _ row: LauncherRow) {
+        menu = nil
         switch action {
         case .goIn: enter(row)
         case .open: openFile(row, with: nil)
         case .openInFinder, .showInFinder: showInFinder(row)
         case .run(let command): run(command, row)
-        case .quickLook: togglePreview()
+        case .quickLook: togglePreview(row)
         case .copyPath(let form): copy(form, row)
         case .copyItem: copyItem(row)
         case .pin(let on):

@@ -45,13 +45,13 @@ final class LauncherController: NSObject, NSWindowDelegate {
 
     func open(overFinder: Bool? = nil) {
         let overFinder = overFinder ?? FinderBridge.isInFront
-        model.open(overFinder: overFinder)
+        let session = model.open(overFinder: overFinder)
         show()
         guard overFinder else { return }
         Task {
             let answer: Result<FinderContext, any Error>
             do { answer = .success(try await FinderBridge.context()) } catch { answer = .failure(error) }
-            model.finderAnswered(answer)
+            model.finderAnswered(answer, session: session)
         }
     }
 
@@ -59,13 +59,15 @@ final class LauncherController: NSObject, NSWindowDelegate {
         place()
         // The field takes focus while it is laid out, so the first letter is not lost.
         panel.contentView?.layoutSubtreeIfNeeded()
+        // Closing Settings hides the app, to give the keyboard back to the one before it.
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         panel.makeKeyAndOrderFront(nil)
     }
 
     func close() {
         guard panel.isVisible else { return }
-        preview.show(nil, over: panel)
         panel.orderOut(nil)
+        model.closed()
         usage.save()
     }
 

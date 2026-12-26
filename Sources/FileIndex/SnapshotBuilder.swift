@@ -8,6 +8,7 @@ struct SnapshotBuilder {
     private var flags: [UInt8] = []
     private var folderEntry: [UInt32] = []
     private var folderDepth: [UInt8] = []
+    private var folderID: [UInt64] = []
     private var masks: [UInt64] = []
     private var foldedStart: [UInt32] = [0]
     private var originalStart: [UInt32] = [0]
@@ -25,14 +26,14 @@ struct SnapshotBuilder {
         begin(UnsafeBufferPointer(start: nil, count: 0), flags: [.folder])
     }
 
-    mutating func add(_ name: UnsafeBufferPointer<UInt8>, flags: ItemFlags) {
+    mutating func add(_ name: UnsafeBufferPointer<UInt8>, flags: ItemFlags, fileID: UInt64 = 0) {
         append(name, flags)
-        if flags.contains(.folder) { number(nameID.count - 1) }
+        if flags.contains(.folder) { number(nameID.count - 1, fileID) }
     }
 
-    mutating func begin(_ name: UnsafeBufferPointer<UInt8>, flags: ItemFlags) {
+    mutating func begin(_ name: UnsafeBufferPointer<UInt8>, flags: ItemFlags, fileID: UInt64 = 0) {
         append(name, flags)
-        number(nameID.count - 1)
+        number(nameID.count - 1, fileID)
         open.append((nameID.count - 1, UInt32(folderEntry.count - 1)))
     }
 
@@ -40,7 +41,8 @@ struct SnapshotBuilder {
         end[open.removeLast().entry] = UInt32(nameID.count)
     }
 
-    private mutating func number(_ entry: Int) {
+    private mutating func number(_ entry: Int, _ fileID: UInt64) {
+        folderID.append(fileID)
         folderEntry.append(UInt32(entry))
         folderDepth.append(UInt8(min(open.count, 255)))
     }
@@ -115,7 +117,7 @@ struct SnapshotBuilder {
             column.withUnsafeBytes { UnsafeMutableRawBufferPointer(rebasing: memory[offset...]).copyMemory(from: $0) }
             offset += Snapshot.Header.padded(column.count * MemoryLayout<T>.stride)
         }
-        put(masks); put(nameID); put(parent); put(end); put(folderEntry); put(foldedStart); put(originalStart)
+        put(masks); put(folderID); put(nameID); put(parent); put(end); put(folderEntry); put(foldedStart); put(originalStart)
         put(flags); put(folderDepth); put(folded); put(original)
         let address = UInt(bitPattern: memory.baseAddress)
         return Snapshot(memory: UnsafeRawBufferPointer(memory), home: rules.home) { UnsafeMutableRawPointer(bitPattern: address)?.deallocate() }
@@ -130,9 +132,9 @@ struct SnapshotBuilder {
                     let name = UnsafeBufferPointer(rebasing: names[Int(item.start)..<Int(item.start) + Int(item.length)])
                     let flags = ItemFlags(rawValue: item.flags)
                     if item.child == Listing.none {
-                        builder.add(name, flags: flags)
+                        builder.add(name, flags: flags, fileID: item.fileID)
                     } else {
-                        builder.begin(name, flags: flags)
+                        builder.begin(name, flags: flags, fileID: item.fileID)
                         fill(Int(item.child))
                         builder.finish()
                     }

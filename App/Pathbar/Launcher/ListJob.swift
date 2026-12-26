@@ -8,8 +8,10 @@ struct ListJob: Sendable {
         var list = LauncherList()
         /// The folder's contents, kept for the next key press.
         var contents: FolderContents?
-        var needsAccess = false
+        var help: Help?
     }
+
+    enum Help { case fullDiskAccess, settings }
 
     var nav: Navigator
     var builder: ListBuilder
@@ -19,13 +21,14 @@ struct ListJob: Sendable {
     var known: FolderContents?
     var hasFullDiskAccess: Bool
     var status: IndexStatus
+    var isErased: Bool
 
     func run() -> Outcome {
         var outcome = Outcome(contents: known)
         var problem: String?
         if let folder = nav.listed, known == nil {
             if !hasFullDiskAccess, ProtectedPlaces.asksPermission(folder, home: nav.home) {
-                outcome.needsAccess = true
+                outcome.help = .fullDiskAccess
                 problem = "Pathbar needs Full Disk Access to read this folder."
             } else {
                 do {
@@ -59,6 +62,16 @@ struct ListJob: Sendable {
         outcome.list = builder.search(
             query, in: folder, contents: outcome.contents, results: results, command: command,
             searched: folder.map(index.searches) ?? true || !isReady)
+        func say(_ reason: String, _ help: Help) {
+            if outcome.list.rows.isEmpty {
+                outcome.help = help
+                outcome.list.note = "Nothing named \u{201C}\(query)\u{201D} where Pathbar can look.\n" + reason
+            } else {
+                outcome.list.note = reason
+            }
+        }
+        if isErased { return say("The list of your files was deleted. Read it again in Settings.", .settings) }
+        if !hasFullDiskAccess { say("Without Full Disk Access, Desktop, Documents, Downloads and cloud folders are left out.", .fullDiskAccess) }
         switch status {
         case .ready: break
         case .reading(let count):
