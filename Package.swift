@@ -7,12 +7,15 @@ let package = Package(
     products: [
         .library(name: "PathbarCore", targets: ["PathbarCore"]),
         .library(name: "FileIndex", targets: ["FileIndex"]),
+        .library(name: "FinderLink", targets: ["FinderLink"]),
     ],
     targets: [
-        .target(name: "PathbarCore", dependencies: ["FileIndex"]),
+        .target(name: "PathbarCore", dependencies: ["FileIndex", "FinderLink"]),
         .target(name: "FileIndex"),
+        .target(name: "FinderLink"),
         .executableTarget(name: "pathbar-bench", dependencies: ["FileIndex"]),
-        .testTarget(name: "PathbarCoreTests", dependencies: ["PathbarCore", "FileIndex"]),
+        .testTarget(name: "PathbarCoreTests", dependencies: ["PathbarCore", "FileIndex", "FinderLink"]),
         .testTarget(name: "FileIndexTests", dependencies: ["FileIndex"]),
+        .testTarget(name: "FinderLinkTests", dependencies: ["FinderLink"]),
     ]
 )

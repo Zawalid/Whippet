@@ -1,6 +1,8 @@
 import Foundation
 
 public enum WarpLink {
+    public static let bundleID = "dev.warp.Warp-Stable"
+
     /// Warp's documented link for a new tab in a folder.
     public static func newTab(path: String) -> URL? {
         // Only unreserved characters and slashes stay, so `&`, `#`, `+` and `?` in names survive.

@@ -67,11 +67,37 @@ public enum NewFile {
         return (contents?.items ?? []).filter { !$0.isFolder && !$0.isHidden }.map { Template(path: folder + "/" + $0.name) }
     }
 
+    /// The sorts of file there are.
+    static func kinds(_ templates: [Template]) -> [(title: String, ending: String, template: Template?)] {
+        [("Text file", "txt", nil), ("Markdown file", "md", nil)] + templates.map { ($0.title, $0.ending, $0) }
+    }
+
+    static func name(_ stem: String, _ number: Int, _ ending: String) -> String {
+        stem + (number == 1 ? "" : " \(number)") + (ending.isEmpty ? "" : "." + ending)
+    }
+
+    /// Makes `untitled.txt`, or the first numbered one that is free, and returns its path.
+    public static func makeUntitled(in folder: String, ending: String, from template: Template?) throws(Failure) -> String {
+        let stem = ending.isEmpty ? template?.title ?? "untitled" : "untitled"
+        for number in 1...10_000 {
+            let path = (folder == "/" ? "" : folder) + "/" + name(stem, number, ending)
+            do throws(Failure) {
+                try make(path, from: template)
+                return path
+            } catch {
+                if error != .taken { throw error }
+            }
+        }
+        throw .taken
+    }
+
     /// Fails when the name is taken. The disk decides that while it makes the file, so nothing is ever overwritten.
     public static func make(_ path: String, from template: Template?) throws(Failure) {
         if let template {
             let source = URL(filePath: template.path).resolvingSymlinksInPath().path(percentEncoded: false)
             var info = stat()
+            // Copying a file onto itself would count as done.
+            if lstat(path, &info) == 0 { throw .taken }
             if stat(source, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
                 try copyFolder(source, path)
             } else {
@@ -138,9 +164,7 @@ extension ListBuilder {
             }
             return LauncherList.Section("New file", rows, counted: false)
         case .kinds(let stem):
-            let kinds: [(title: String, ending: String, template: NewFile.Template?)] =
-                [("Text file", "txt", nil), ("Markdown file", "md", nil)] + offer.templates.map { ($0.title, $0.ending, $0) }
-            let rows = kinds.map { kind in
+            let rows = NewFile.kinds(offer.templates).map { kind in
                 let name = free(stem ?? (kind.ending.isEmpty ? kind.title : "untitled"), kind.ending, isTaken: { stem == nil && item(named: $0) != nil })
                 return LauncherRow(kind: .newKind(kind.template, name: name), path: base + name, name: kind.title, isFolder: false, detail: name)
             }
@@ -149,7 +173,6 @@ extension ListBuilder {
     }
 
     private func free(_ stem: String, _ ending: String, isTaken: (String) -> Bool) -> String {
-        func name(_ number: Int) -> String { stem + (number == 1 ? "" : " \(number)") + (ending.isEmpty ? "" : "." + ending) }
-        return name((1...).first { !isTaken(name($0)) } ?? 1)
+        NewFile.name(stem, (1...).first { !isTaken(NewFile.name(stem, $0, ending)) } ?? 1, ending)
     }
 }
