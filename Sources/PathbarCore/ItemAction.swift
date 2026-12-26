@@ -11,6 +11,7 @@ public enum ItemAction: Equatable, Sendable {
     case openWith
     case run(Command)
     case quickLook
+    case folderSize
     case copyPath(CopyForm)
     case copyItem(isFolder: Bool)
     case pin(Bool)
@@ -25,6 +26,7 @@ public enum ItemAction: Equatable, Sendable {
         case .openWith: "Open with"
         case .run(let command): command.title
         case .quickLook: "Quick Look"
+        case .folderSize: "Folder size"
         case .copyPath(.plain): "Copy path"
         case .copyPath(.quoted): "Copy path for the shell"
         case .copyPath(.fromProject): "Copy path in the project"
@@ -41,7 +43,7 @@ public enum ItemAction: Equatable, Sendable {
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
         list.append(.openWith)
         list += commands.map(ItemAction.run)
-        if !row.isFolder { list.append(.quickLook) }
+        list.append(row.isFolder ? .folderSize : .quickLook)
         list += [.copyPath(.plain), .copyPath(.quoted), .copyPath(.fromProject), .copyItem(isFolder: row.isFolder), .pin(!isPinned)]
         if canTrash { list.append(.trash) }
         return list

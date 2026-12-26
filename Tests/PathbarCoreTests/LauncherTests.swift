@@ -279,6 +279,7 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
         #expect(folder.prefix(4) == ["Go in", "Open in Finder", "Open with", "Open in Warp"] && folder.last == "Move to Trash")
         #expect(titles(LauncherRow(path: "/a.txt", name: "a.txt", isFolder: false)).prefix(2) == ["Open", "Show in Finder"])
         #expect(titles(LauncherRow(kind: .thisFolder, path: "/a", name: "a", isFolder: true), pinned: true, trash: false).first == "Open in Finder")
+        #expect(folder.contains("Folder size") && !folder.contains("Quick Look"))
         #expect(titles(LauncherRow(path: "/a", name: "a", isFolder: true), pinned: true).contains("Unpin"))
         #expect(titles(LauncherRow(kind: .command(warp), path: "/a", name: "a", isFolder: true)) == ["Open in Warp"])
     }

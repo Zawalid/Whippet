@@ -113,6 +113,7 @@ struct ActionsView: View {
         case .goIn, .open: "arrow.right"
         case .openWith: "square.grid.2x2"
         case .quickLook: "eye"
+        case .folderSize: "scalemass"
         case .copyPath(.plain): "link"
         case .copyPath(.quoted): "terminal"
         case .copyPath(.fromProject): "arrow.triangle.branch"

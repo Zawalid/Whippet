@@ -27,6 +27,14 @@ func footprint() -> Double {
 
 func line(_ title: String, _ value: String) { print(title.padding(toLength: 34, withPad: " ", startingAt: 0) + value) }
 
+// `pathbar-bench --size <folder>` only times the size of one folder.
+if let at = CommandLine.arguments.firstIndex(of: "--size"), CommandLine.arguments.indices.contains(at + 1) {
+    let start = clock.now
+    let total = FolderSize.count(CommandLine.arguments[at + 1], progress: { _ in }, isCancelled: { false })!
+    line("Folder size", "\(total.bytes / 1024) kB, \(total.files) files, \(total.unread) unread, \(Int(milliseconds(clock.now - start))) ms")
+    exit(0)
+}
+
 /// Typed letter by letter, as a person would.
 let texts = [
     "projects", "readme", "package.json", "invoice", "design", "screenshot", "index.html", "main.swift", "cv 2026", "contract", "notes",

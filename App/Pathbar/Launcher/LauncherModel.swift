@@ -1,11 +1,14 @@
 import AppKit
 import FileIndex
 import PathbarCore
+import Synchronization
 
 struct Notice: Equatable {
     enum Action { case fullDiskAccess, automation }
     var text: String
     var action: Action?
+    /// Stays until something else is done.
+    var lasts = false
 
     static let finderNotAllowed = Notice(text: "Pathbar needs permission to control Finder.", action: .automation)
 }
@@ -61,6 +64,8 @@ final class LauncherModel {
     @ObservationIgnored private var template: NewFile.Template?
     @ObservationIgnored private var goneFromRecent: Set<String> = []
     @ObservationIgnored private var hasFullDiskAccess = true
+    /// Set to true to stop counting a folder's size. Whatever changes the message stops it.
+    @ObservationIgnored private var counting: Flag?
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
 
     @ObservationIgnored let home: String
@@ -116,6 +121,7 @@ final class LauncherModel {
         isAskingFinder = false
         menu = nil
         preview = nil
+        setNotice(nil)
     }
 
     func finderAnswered(_ result: Result<FinderContext, any Error>, session asked: Int) {
@@ -502,8 +508,10 @@ final class LauncherModel {
 
     func setNotice(_ new: Notice?) {
         noticeTimer?.cancel()
+        counting?.withLock { $0 = true }
+        counting = nil
         if notice != new { notice = new }
-        guard let new, new.action == nil else { return }
+        guard let new, new.action == nil, !new.lasts else { return }
         noticeTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { self?.notice = nil }
@@ -534,6 +542,35 @@ final class LauncherModel {
             model.outside.copy(.item(row.path))
             model.setNotice(Notice(text: "Copied \(row.name), ready to paste."))
         }
+    }
+
+    // MARK: Folder size
+
+    private func countSize(_ row: LauncherRow) {
+        act(on: row) { model in
+            model.setNotice(Notice(text: "Counting \(row.name)\u{2026}", lasts: true))
+            let stop = Flag()
+            model.counting = stop
+            let show: @Sendable (FolderSize.Total, Bool) -> Void = { [weak model] total, isDone in
+                Task { @MainActor in
+                    guard let model, model.counting === stop else { return }
+                    if isDone { model.counting = nil }
+                    model.notice = Notice(text: Self.words(total, row.name, isDone: isDone), lasts: true)
+                }
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let isStopped: @Sendable () -> Bool = { stop.withLock { $0 } }
+                if let total = FolderSize.count(row.path, progress: { show($0, false) }, isCancelled: isStopped) { show(total, true) }
+            }
+        }
+    }
+
+    private static func words(_ total: FolderSize.Total, _ name: String, isDone: Bool) -> String {
+        let size = total.bytes.formatted(.byteCount(style: .file, spellsOutZero: false))
+        let files = total.files == 1 ? "1 file" : "\(total.files.formatted()) files"
+        if !isDone { return "\(name): \(size) so far, \(files)" }
+        let unread = total.unread == 0 ? "" : total.unread == 1 ? ", 1 folder could not be read" : ", \(total.unread.formatted()) folders could not be read"
+        return "\(name): \(size), \(files)\(unread)"
     }
 
     // MARK: Quick Look
@@ -596,6 +633,7 @@ final class LauncherModel {
         case .openInFinder, .showInFinder: showInFinder(row)
         case .run(let command): run(command, row)
         case .quickLook: togglePreview(row)
+        case .folderSize: countSize(row)
         case .copyPath(let form): copy(form, row)
         case .copyItem: copyItem(row)
         case .pin(let on):
@@ -621,6 +659,12 @@ final class LauncherModel {
             }
         }
     }
+}
+
+/// A yes or no that several threads share.
+private final class Flag: Sendable {
+    private let value = Mutex(false)
+    func withLock<T: Sendable>(_ work: (inout sending Bool) -> sending T) -> T { value.withLock(work) }
 }
 
 /// Whether something is at a path, without following a link.

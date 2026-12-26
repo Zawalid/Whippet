@@ -76,6 +76,8 @@ run() {
   check new-item "" "$embers;type:./new a.md;state" 'no:Create a.md'
   check claude "" "$embers;type:claude;state;key:return;wait:200;state" 'highlight "Run claude in Warp"' 'RUN claude /' 'STATE closed'
   check claude-file "" "open;type:contr;key:cmd-k;type:claude;key:return;wait:200" 'RUN claude /' 'Contract.pdf'
+  check size "" "$embers;key:cmd-k;type:size;key:return;wait:300;state" 'notice docs: ' ', 1 file'
+  check size-stops "" "$embers;key:cmd-k;type:size;key:return;wait:200;key:down;state;key:esc;open;state" 'no:notice'
   wait
   rm -r "${HOMES[@]}"
 }
