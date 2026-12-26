@@ -104,9 +104,10 @@ final class Check {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             for step in script { await run(step, launcher, showSettings) }
-            try? FileManager.default.removeItem(at: store)
             search.stop()
             launcher.model.inside.stop()
+            // Last, since stopping saves the names once more.
+            try? FileManager.default.removeItem(at: store)
             exit(0)
         }
     }
