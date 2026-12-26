@@ -1,0 +1,100 @@
+import FileIndex
+import Foundation
+
+/// What the person uses, kept on this Mac only: it lifts items in searches and fills the start screen.
+public struct Usage: Codable, Equatable, Sendable {
+    struct Item: Codable, Equatable, Sendable {
+        /// How much it is used, as of `date`. Halves every 21 days.
+        var weight: Double
+        var date: Date
+        var isFolder: Bool
+        /// When it was last opened or acted on, not only walked through.
+        var opened: Date?
+    }
+
+    public struct Place: Codable, Equatable, Sendable {
+        public var path: String
+        public var isFolder: Bool
+
+        public init(path: String, isFolder: Bool) {
+            (self.path, self.isFolder) = (path, isFolder)
+        }
+    }
+
+    static let halfLife: TimeInterval = 21 * 24 * 3600
+    private static let itemLimit = 1500
+    private static let pickLimit = 1000
+
+    var items: [String: Item] = [:]
+    /// For each typed text, how often each item was chosen for it. A newer habit takes over from an older one.
+    var picks: [String: [String: Double]] = [:]
+    public private(set) var pinned: [Place]
+
+    public init(home: String) {
+        pinned = [home, home + "/Desktop", home + "/Documents", home + "/Downloads"].map { Place(path: $0, isFolder: true) }
+    }
+
+    // MARK: Learning
+
+    /// `opened` is false for a folder only walked through: it ranks, but is not listed under Recent.
+    public mutating func record(_ path: String, isFolder: Bool, opened: Bool, typed: String, now: Date = .now) {
+        let before = items[path]
+        items[path] = Item(
+            weight: (before.map { Self.weight($0, now: now) } ?? 0) + (opened ? 1 : 0.5), date: now, isFolder: isFolder,
+            opened: opened ? now : before?.opened)
+        let key = Self.key(typed)
+        if !key.isEmpty {
+            var chosen = (picks[key] ?? [:]).mapValues { $0 / 2 }.filter { $0.value > 0.1 }
+            chosen[path] = (picks[key]?[path] ?? 0) + 1
+            if picks[key] == nil, picks.count >= Self.pickLimit, let any = picks.min(by: { ($0.value.values.max() ?? 0) < ($1.value.values.max() ?? 0) }) {
+                picks[any.key] = nil
+            }
+            picks[key] = chosen
+        }
+        if items.count > Self.itemLimit {
+            let least = items.sorted { Self.weight($0.value, now: now) < Self.weight($1.value, now: now) }.prefix(items.count - Self.itemLimit + 100)
+            least.forEach { items[$0.key] = nil }
+        }
+    }
+
+    /// Something that is gone, with everything that was in it.
+    public mutating func forget(_ path: String) {
+        func isGone(_ other: String) -> Bool { other == path || other.hasPrefix(path + "/") }
+        items = items.filter { !isGone($0.key) }
+        picks = picks.mapValues { $0.filter { !isGone($0.key) } }.filter { !$0.value.isEmpty }
+        pinned.removeAll { isGone($0.path) }
+    }
+
+    public func signal(for typed: String, now: Date = .now) -> UsageSignal {
+        let best = picks[Self.key(typed)]?.max { ($0.value, $0.key) < ($1.value, $1.key) }
+        return UsageSignal(
+            items: items.mapValues { 1 - exp(-Self.weight($0, now: now) / 4) },
+            picked: best.flatMap { $0.value >= 2 ? $0.key : nil })
+    }
+
+    /// Opened or acted on, newest first, without what is pinned.
+    public func recent(limit: Int = 30) -> [Place] {
+        let hidden = Set(pinned.map(\.path))
+        return items.filter { $0.value.opened != nil && !hidden.contains($0.key) }
+            .sorted { $0.value.opened! > $1.value.opened! }.prefix(limit)
+            .map { Place(path: $0.key, isFolder: $0.value.isFolder) }
+    }
+
+    // MARK: Pins
+
+    public func isPinned(_ path: String) -> Bool { pinned.contains { $0.path == path } }
+
+    public mutating func setPinned(_ on: Bool, _ place: Place) {
+        pinned.removeAll { $0.path == place.path }
+        if on { pinned.append(place) }
+    }
+
+    private static func weight(_ item: Item, now: Date) -> Double {
+        item.weight * pow(0.5, max(now.timeIntervalSince(item.date), 0) / halfLife)
+    }
+
+    private static func key(_ typed: String) -> String {
+        typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+}

@@ -1,29 +1,10 @@
 import Foundation
 
-public enum ParsedInput: Equatable, Sendable {
-    case empty
-    /// Absolute and standardised.
-    case path(String)
-    case command(Command)
-    /// Text to match against child folders.
-    case query(String)
-}
-
-/// Decides what the text in the bar means.
+/// Reads paths as people type and paste them.
 public enum PathInput {
-    public static func parse(_ raw: String, folder: String?, home: String, commands: [Command]) -> ParsedInput {
-        let text = clean(raw)
-        if text.isEmpty { return .empty }
-        if let command = commands.first(where: { $0.word.caseInsensitiveCompare(text) == .orderedSame }) {
-            return .command(command)
-        }
-        guard isPath(text) else { return .query(text) }
-        guard let absolute = absolute(text, folder: folder, home: home) else { return .query(text) }
-        return .path(absolute)
-    }
-
-    public static func isPath(_ text: String) -> Bool {
-        text.hasPrefix("~") || text.contains("/") || text == "." || text == ".."
+    /// Whether the text starts a full path, not a search.
+    public static func startsPath(_ text: String) -> Bool {
+        text.hasPrefix("/") || text == "~" || text.hasPrefix("~/")
     }
 
     /// Accepts what people paste: a trailing newline, surrounding quotes, shell escapes and file URLs.

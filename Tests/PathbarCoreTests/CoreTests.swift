@@ -4,12 +4,6 @@ import Testing
 
 private let home = "/Users/w"
 private let folder = "/Users/w/Projects"
-private let code = Command(word: "code", title: "Open in VS Code", detail: "", target: .app(bundleID: "com.microsoft.VSCode"))
-private let commands = [Editors.warp, code]
-
-private func parse(_ text: String, folder: String? = folder) -> ParsedInput {
-    PathInput.parse(text, folder: folder, home: home, commands: commands)
-}
 
 @Suite struct Parsing {
     @Test(arguments: [
@@ -18,16 +12,13 @@ private func parse(_ text: String, folder: String? = folder) -> ParsedInput {
         ("/a\\ b/c", "/a b/c"), ("file:///a%20b/c", "/a b/c"), ("'/a/it'\\''s'", "/a/it's"),
     ])
     func paths(input: String, expected: String) {
-        #expect(parse(input) == .path(expected))
+        #expect(PathInput.absolute(PathInput.clean(input), folder: folder, home: home) == expected)
     }
 
-    @Test func commandsAndQueries() {
-        #expect(parse("warp") == .command(Editors.warp))
-        #expect(parse(" Warp ") == .command(Editors.warp))
-        #expect(parse("warpx") == .query("warpx"))
-        #expect(parse("") == .empty)
-        #expect(parse("   ") == .empty)
-        #expect(parse("./a", folder: nil) == .query("./a"))
+    @Test func whatStartsAPath() {
+        for text in ["/", "/a", "~", "~/a"] { #expect(PathInput.startsPath(text)) }
+        for text in ["", "a/b", "~$draft", "./a"] { #expect(!PathInput.startsPath(text)) }
+        #expect(PathInput.absolute("./a", folder: nil, home: home) == nil)
     }
 }
 
@@ -65,107 +56,32 @@ private func parse(_ text: String, folder: String? = folder) -> ParsedInput {
     }
 }
 
-@Suite struct Listing_ {
-    let root: String
-
-    init() throws {
-        root = URL.temporaryDirectory.appending(path: UUID().uuidString).path(percentEncoded: false)
-        let manager = FileManager.default
-        for dir in ["docs", "Sources", "warp", ".git", "App.app"] {
-            try manager.createDirectory(atPath: root + "/" + dir, withIntermediateDirectories: true)
-        }
-        manager.createFile(atPath: root + "/README.md", contents: nil)
-    }
-
-    private func list(_ path: String) -> Listing { Completion.list(path, home: home, hasFullDiskAccess: true) }
-
-    private func build(_ input: String, pristine: Bool = false) -> RowList {
-        Rows.build(
-            input: input, pristine: pristine, folder: root, home: home, commands: commands, list: list,
-            exists: { FileManager.default.fileExists(atPath: $0) })
-    }
-
-    @Test func foldersFirstAndHiddenOnRequest() {
-        guard case .entries(let entries) = list(root) else { Issue.record("unreadable"); return }
-        #expect(Completion.matches(entries, prefix: "").map(\.name) == ["docs", "Sources", "warp", "App.app", "README.md"])
-        #expect(Completion.matches(entries, prefix: "s").map(\.name) == ["Sources"])
-        #expect(Completion.matches(entries, prefix: ".g").map(\.name) == [".git"])
-    }
-
-    @Test func completed() {
-        let done = { (input: String, entry: String, isFolder: Bool) in Completion.completed(input: input, entry: entry, isFolder: isFolder) }
-        #expect(done("~/Pro", "Projects", true) == "~/Projects/")
-        #expect(done("do", "docs", true) == "docs/")
-        #expect(done("~", "a", true) == "~/a/")
-        #expect(done("..", "a", true) == "../a/")
-        #expect(done("REA", "README.md", false) == "./README.md")
-    }
-
-    @Test func protectedWithoutFullDiskAccess() {
-        for path in [home + "/Desktop/x", home + "/Documents", "/Volumes/USB"] {
-            #expect(Completion.list(path, home: home, hasFullDiskAccess: false) == .needsFullDiskAccess)
-        }
-        #expect(Completion.list("/nope-\(UUID())", home: home, hasFullDiskAccess: false) == .unreadable)
-    }
-
-    @Test func protectedUnderAnyName() throws {
+@Suite struct Places {
+    @Test func askingPermission() throws {
         // A link is followed to where it leads.
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString).path(percentEncoded: false)
         try FileManager.default.createDirectory(atPath: root + "/Documents", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
         try FileManager.default.createSymbolicLink(atPath: root + "/link", withDestinationPath: root + "/Documents")
-        #expect(Completion.isProtected(root + "/link", home: root))
-        for path in [home + "/documents", home + "/DESKTOP/x", "/System/Volumes/Data" + home + "/Documents", home + "/Library/Containers/a"] {
-            #expect(Completion.isProtected(path, home: home), "\(path)")
+        #expect(ProtectedPlaces.asksPermission(root + "/link", home: root))
+        for path in [home + "/documents", home + "/DESKTOP/x", "/System/Volumes/Data" + home + "/Documents", home + "/Library/Containers/a", "/Volumes/USB"] {
+            #expect(ProtectedPlaces.asksPermission(path, home: home), "\(path)")
         }
-        #expect(!Completion.isProtected(home + "/DocumentsOld", home: home))
+        #expect(!ProtectedPlaces.asksPermission(home + "/DocumentsOld", home: home))
     }
 
     @Test func trash() {
-        #expect(Completion.isTrash(home + "/.Trash", home: home))
-        #expect(Completion.isTrash("/Volumes/a/.Trashes/501", home: home))
-        #expect(!Completion.isTrash(home + "/.Trashy", home: home))
+        #expect(ProtectedPlaces.isTrash(home + "/.Trash", home: home))
+        #expect(ProtectedPlaces.isTrash("/Volumes/a/.Trashes/501", home: home))
+        #expect(!ProtectedPlaces.isTrash(home + "/.Trashy", home: home))
     }
 
-    @Test func dotsListTheRightFolder() {
-        #expect(build(".").rows.count == 5)
-        #expect(build(root + "/.").rows.map(\.title) == [".git"])
-    }
-
-    @Test func pristineShowsTheFolder() {
-        let result = build("~/anything", pristine: true)
-        #expect(result.header == "In this folder")
-        #expect(result.rows.count == 5)
-        #expect(!result.returnRunsSelection)
-    }
-
-    @Test func partialPathRunsTheHighlightedRow() {
-        let result = build(root + "/do")
-        #expect(result.rows.map(\.title) == ["docs"])
-        #expect(result.returnRunsSelection)
-    }
-
-    @Test func existingPathIsGoneTo() {
-        #expect(!build(root + "/docs").returnRunsSelection)
-        #expect(build(root + "/").rows.count == 5)
-    }
-
-    @Test func command() {
-        let result = build("warp")
-        #expect(result.header == "Command")
-        #expect(result.rows.map(\.title) == ["Open Warp here"])
-        #expect(result.others.map(\.title) == ["code"])
-        #expect(result.returnRunsSelection)
-    }
-
-    @Test func folderNamedLikeACommand() {
-        let result = build("./warp")
-        #expect(result.header == "Folders")
-        #expect(!result.returnRunsSelection)
-    }
-
-    @Test func queryMatchesCommandsThenFolders() {
-        #expect(build("so").rows.map(\.title) == ["Sources"])
-        #expect(build("w").rows.map(\.title) == ["Open Warp here", "warp"])
-        #expect(!build("zzz").returnRunsSelection)
+    @Test func whatMustStay() {
+        for path in ["/", "/Users", home, home + "/Documents", home + "/.Trash/old", "/Volumes/USB"] {
+            #expect(ProtectedPlaces.mustStay(path, home: home), "\(path)")
+        }
+        #expect(!ProtectedPlaces.mustStay(home + "/Documents/a.txt", home: home))
+        #expect(!ProtectedPlaces.mustStay("/Volumes/USB/a.txt", home: home))
     }
 }
 

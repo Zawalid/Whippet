@@ -8,6 +8,10 @@ public struct Hit: Equatable, Sendable {
     public var isFolder: Bool
     public var kind: MatchKind
     var score: Int
+
+    public init(path: String, name: String, isFolder: Bool, kind: MatchKind, score: Int = 0) {
+        (self.path, self.name, self.isFolder, self.kind, self.score) = (path, name, isFolder, kind, score)
+    }
 }
 
 /// What the person's past choices say about this search.
@@ -29,6 +33,10 @@ public struct SearchResults: Sendable {
     public var here: [Hit] = []
     public var deeper: [Hit] = []
     public var elsewhere: [Hit] = []
+
+    public init(here: [Hit] = [], deeper: [Hit] = [], elsewhere: [Hit] = []) {
+        (self.here, self.deeper, self.elsewhere) = (here, deeper, elsewhere)
+    }
 
     /// Nearest first, except that an obvious match further away beats only weak ones nearby.
     public var groups: [(group: Group, hits: [Hit])] {
@@ -119,20 +127,60 @@ public final class FileIndex: Sendable {
     // MARK: Search
 
     /// `folder` is where the person is: what is in it, and under it, comes back apart from the rest.
-    public func search(_ query: Query, in folder: String? = nil, limit: Int = 50, usage: UsageSignal = UsageSignal()) -> SearchResults {
+    /// With `contents`, what is directly in the folder comes from the disk and not from the index, which leaves some out.
+    public func search(
+        _ query: Query, in folder: String? = nil, contents: FolderContents? = nil, limit: Int = 50, usage: UsageSignal = UsageSignal()
+    ) -> SearchResults {
+        guard !query.isEmpty else { return SearchResults() }
         let state = state.withLock { $0 }
-        guard let snapshot = state.snapshot, !query.isEmpty else { return SearchResults() }
+        // Before anything has been read, the folder itself can still be searched.
+        let snapshot = state.snapshot ?? Self.nothing
         let place = Place(folder, state: state, snapshot: snapshot)
         var tops = Self.scan([query], state: state, snapshot: snapshot, place: place, limit: limit)
+        if let contents { tops[0] = Self.matches([query], in: contents, home: snapshot.home, limit: limit) }
         Self.merge(usage, query: query, state: state, snapshot: snapshot, place: place, into: &tops)
         if tops.allSatisfy(\.isEmpty) {
             tops = Self.scan(query.swaps, swapped: true, state: state, snapshot: snapshot, place: place, limit: limit)
+            if let contents { tops[0] = Self.matches(query.swaps, swapped: true, in: contents, home: snapshot.home, limit: limit) }
         }
         for index in tops.indices {
             tops[index].sort { $0.score != $1.score ? $0.score > $1.score : $0.path.localizedStandardCompare($1.path) == .orderedAscending }
             tops[index].removeSubrange(min(limit, tops[index].count)...)
         }
         return SearchResults(here: tops[0], deeper: tops[1], elsewhere: tops[2])
+    }
+
+    /// Whether what is under a folder can be found. False for skipped folders, other drives and anything outside home.
+    public func searches(_ folder: String) -> Bool {
+        state.withLock { state in
+            guard let snapshot = state.snapshot else { return false }
+            if folder == snapshot.home { return true }
+            guard let flags = state.flags(folder) else { return false }
+            return flags.contains(.folder) && !flags.contains(.closed)
+        }
+    }
+
+    private static let nothing = {
+        var builder = SnapshotBuilder()
+        return builder.snapshot(rules: IndexRules(home: NSHomeDirectory()), eventID: 0)
+    }()
+
+    private static func matches(_ queries: [Query], swapped: Bool = false, in contents: FolderContents, home: String, limit: Int) -> [Hit] {
+        guard let first = queries.first else { return [] }
+        let base = contents.path == "/" ? "" : contents.path
+        var hits: [Hit] = []
+        for item in contents.items where first.wantsDot || !item.isHidden {
+            for query in queries {
+                guard let kind = match(query, item.name, item.folded, item.mask, folder: contents.path, home: home),
+                    !swapped || kind >= .wordStart else { continue }
+                let shown = swapped ? .swapped : kind
+                let score = Score.name(shown, extra: item.folded.count - query.bytes.count) + Score.place(depth: 1, isFolder: item.isFolder)
+                hits.append(Hit(path: base + "/" + item.name, name: item.name, isFolder: item.isFolder, kind: shown, score: score))
+                break
+            }
+        }
+        hits.sort { $0.score > $1.score }
+        return Array(hits.prefix(limit))
     }
 
     private struct Place {

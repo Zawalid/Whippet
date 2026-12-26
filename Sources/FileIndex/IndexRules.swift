@@ -4,15 +4,18 @@ import Synchronization
 import UniformTypeIdentifiers
 
 /// Which part of the disk is searched. Browsing never depends on this.
-public struct IndexRules: Codable, Equatable, Sendable {
+public struct IndexRules: Equatable, Sendable {
     /// Build output and downloaded code: huge, and never what someone looks for by name.
     public static let defaultSkipped: Set<String> = [
         "node_modules", ".git", ".build", "build", "dist", "target", "DerivedData", "Pods", ".next", ".venv", ".cache", ".npm",
+        "*.noindex",
     ]
 
     /// The real path, since that is how the system reports changes.
     public let home: String
+    /// Folder names, or an ending written as `*.ending`.
     public let skipped: Set<String>
+    private let endings: [String]
     public let cloud: Bool
     /// False without Full Disk Access: the folders macOS would ask about are then left alone.
     public let protected: Bool
@@ -20,6 +23,7 @@ public struct IndexRules: Codable, Equatable, Sendable {
     public init(home: String, skipped: Set<String> = IndexRules.defaultSkipped, cloud: Bool = true, protected: Bool = true) {
         self.home = Self.realPath(home) ?? home
         self.skipped = skipped
+        endings = skipped.filter { $0.hasPrefix("*") && $0.count > 1 }.map { String($0.dropFirst()) }
         self.cloud = cloud
         self.protected = protected
     }
@@ -37,7 +41,7 @@ public struct IndexRules: Codable, Equatable, Sendable {
 
     /// How the folder `name` inside `folder` is treated.
     func treatment(of name: String, in folder: String) -> Treatment {
-        if skipped.contains(name) { return .omit }
+        if skips(name) { return .omit }
         if folder == home {
             if name == ".Trash" { return .omit }
             if name == "Library" { return cloud && protected ? .enter : .list }
@@ -45,6 +49,15 @@ public struct IndexRules: Codable, Equatable, Sendable {
         }
         if name.hasPrefix(".") || Self.isPackage(name) { return .list }
         return .enter
+    }
+
+    public func skips(_ name: String) -> Bool {
+        skipped.contains(name) || endings.contains { name.hasSuffix($0) }
+    }
+
+    /// Whether what is inside the folder `name` of `folder` can be found by search.
+    public func searches(_ name: String, in folder: String) -> Bool {
+        !omitsFolder(name, in: folder) && treatment(of: name, in: folder) == .enter
     }
 
     /// Library holds app data; only the cloud drives in it are the person's own files.

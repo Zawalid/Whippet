@@ -28,7 +28,7 @@ public enum Editors {
         ("com.sublimetext.4", "subl"),
     ]
 
-    public static let warp = Command(word: "warp", title: "Open Warp here", detail: "Open Warp in this folder", target: .warp)
+    public static let warp = Command(word: "warp", title: "Open in Warp", detail: "Open Warp in this folder", target: .warp)
 
     /// `warp` first, then one command per chosen editor that is installed. The first editor is always `code`.
     /// `name` returns the app's name, or nil when it is not installed.

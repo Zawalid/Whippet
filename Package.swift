@@ -9,10 +9,10 @@ let package = Package(
         .library(name: "FileIndex", targets: ["FileIndex"]),
     ],
     targets: [
-        .target(name: "PathbarCore"),
+        .target(name: "PathbarCore", dependencies: ["FileIndex"]),
         .target(name: "FileIndex"),
         .executableTarget(name: "pathbar-bench", dependencies: ["FileIndex"]),
-        .testTarget(name: "PathbarCoreTests", dependencies: ["PathbarCore"]),
+        .testTarget(name: "PathbarCoreTests", dependencies: ["PathbarCore", "FileIndex"]),
         .testTarget(name: "FileIndexTests", dependencies: ["FileIndex"]),
     ]
 )
