@@ -91,7 +91,7 @@ public struct IndexRules: Equatable, Sendable {
         return CFUUIDCreateString(nil, id) as String
     }
 
-    static func realPath(_ path: String) -> String? {
+    public static func realPath(_ path: String) -> String? {
         guard let resolved = realpath(path, nil) else { return nil }
         defer { free(resolved) }
         return String(cString: resolved)

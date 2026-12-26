@@ -65,6 +65,15 @@ public struct Usage: Codable, Equatable, Sendable {
         pinned.removeAll { isGone($0.path) }
     }
 
+    /// Something that has another path now, with everything in it.
+    public mutating func moved(from old: String, to new: String) {
+        func path(_ path: String) -> String { path == old || path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path }
+        // What was remembered for something else at the new path is over.
+        items = Dictionary(items.map { (path($0.key), $0.value) }) { $0.date > $1.date ? $0 : $1 }
+        picks = picks.mapValues { Dictionary($0.map { (path($0.key), $0.value) }) { max($0, $1) } }
+        pinned = pinned.map { Place(path: path($0.path), isFolder: $0.isFolder) }
+    }
+
     public func signal(for typed: String, now: Date = .now) -> UsageSignal {
         let best = picks[Self.key(typed)]?.max { ($0.value, $0.key) < ($1.value, $1.key) }
         return UsageSignal(
