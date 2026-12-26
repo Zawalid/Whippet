@@ -52,6 +52,7 @@ run() {
   check erased "" "erase;open;type:contract;state" 'deleted' 'no:Build folders'
   check after-settings "" "settings;wait:300;close-settings;wait:300;open;wait:200;state" 'STATE open'
   wait
+  rm -r "${HOMES[@]}"
 }
 RESULT="$(run | tee /dev/stderr)"
 echo "Output in $OUT"
