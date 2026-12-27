@@ -29,6 +29,8 @@ public struct Usage: Codable, Equatable, Sendable {
     /// For each typed text, how often each item was chosen for it. A newer habit takes over from an older one.
     var picks: [String: [String: Double]] = [:]
     public private(set) var pinned: [Place]
+    /// Not there in what was kept before there were any.
+    var ran: ScriptRuns?
 
     public init(home: String) {
         pinned = [home, home + "/Desktop", home + "/Documents", home + "/Downloads"].map { Place(path: $0, isFolder: true) }
@@ -62,6 +64,7 @@ public struct Usage: Codable, Equatable, Sendable {
         var items: [String: Item]
         var picks: [String: [String: Double]]
         var pinned: [(index: Int, place: Place)]
+        var runs: [ScriptRuns.Run]
     }
 
     /// Something that is gone, with everything that was in it.
@@ -70,7 +73,8 @@ public struct Usage: Codable, Equatable, Sendable {
         func isGone(_ other: String) -> Bool { other == path || other.hasPrefix(path + "/") }
         let memory = Memory(
             items: items.filter { isGone($0.key) }, picks: picks.mapValues { $0.filter { isGone($0.key) } }.filter { !$0.value.isEmpty },
-            pinned: pinned.enumerated().filter { isGone($0.element.path) }.map { ($0.offset, $0.element) })
+            pinned: pinned.enumerated().filter { isGone($0.element.path) }.map { ($0.offset, $0.element) },
+            runs: ran?.forget(in: path) ?? [])
         items = items.filter { !isGone($0.key) }
         picks = picks.mapValues { $0.filter { !isGone($0.key) } }.filter { !$0.value.isEmpty }
         pinned.removeAll { isGone($0.path) }
@@ -82,6 +86,7 @@ public struct Usage: Codable, Equatable, Sendable {
         items.merge(memory.items) { new, _ in new }
         for (typed, chosen) in memory.picks { picks[typed, default: [:]].merge(chosen) { new, _ in new } }
         for (index, place) in memory.pinned where !isPinned(place.path) { pinned.insert(place, at: min(index, pinned.count)) }
+        if !memory.runs.isEmpty { runs.remember(memory.runs) }
     }
 
     /// Something that has another path now, with everything in it.
@@ -91,6 +96,7 @@ public struct Usage: Codable, Equatable, Sendable {
         items = Dictionary(items.map { (path($0.key), $0.value) }) { $0.date > $1.date ? $0 : $1 }
         picks = picks.mapValues { Dictionary($0.map { (path($0.key), $0.value) }) { max($0, $1) } }
         pinned = pinned.map { Place(path: path($0.path), isFolder: $0.isFolder) }
+        ran?.moved(from: old, to: new)
     }
 
     public func signal(for typed: String, now: Date = .now) -> UsageSignal {

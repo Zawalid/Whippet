@@ -27,6 +27,7 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
 | Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
 | Command-S | What takes up space: the folder with the largest first, then the largest files below it, then what builds left behind |
+| Command-E | What the project can run: scripts, `package.json`, `composer.json` and Makefile targets. Return runs one in Warp, Tab adds words behind it |
 | Command-1, Command-2 | Show this folder as pictures, or as a list. It is kept for each folder |
 | Command-plus, Command-minus | Larger or smaller pictures, from 3 to 8 in a row |
 | Arrows, among pictures | Go all four ways. Option and the arrows then move in the text, and Shift marks several |
@@ -81,6 +82,10 @@ pushed" is what this Mac last heard, since nothing is fetched. It needs the Git 
 When there is nothing to list, the panel says why and offers what to do about it: arrows choose, Return does it. In an empty
 folder Command-V copies in the files you copied in Finder. A name typed with the wrong keyboard is found all the same: it is
 tried as the same keys on the other keyboards turned on in System Settings.
+
+Command-E explains each script with its own comment and shows the exact line before it runs. Nothing runs without Return, and
+always in a new Warp tab. What may send something out, or lose something, asks once more. Outside a project it lists what you ran
+before, everywhere. Words that look like a key or a password are not remembered.
 
 Command-S lists a folder by the room things really take: copies that share their room count once, and what is only in the cloud
 takes none. The preview shows what something is made of, how much deleting it would give back, and for build folders what makes

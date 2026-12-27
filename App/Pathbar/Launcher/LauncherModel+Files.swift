@@ -283,7 +283,7 @@ extension LauncherModel {
         go(to: was.back, highlight: was.highlight)
     }
 
-    private func go(to place: Navigator, highlight: String?) {
+    func go(to place: Navigator, highlight: String?) {
         nav = place
         (contents, left, isReopening, waiting) = (nil, highlight, false, [])
         large = nil

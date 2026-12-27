@@ -1,5 +1,6 @@
 import AppKit
 import PathbarCore
+import UniformTypeIdentifiers
 
 struct OpenError: LocalizedError {
     var errorDescription: String?
@@ -29,11 +30,27 @@ enum Opener {
 
     nonisolated static func goesToLine(_ path: String) -> Bool { editor(of: path).map { EditorLine.command($0.id, app: "", file: path, line: 1) != nil } ?? false }
 
+    /// A script often belongs to a terminal, which would run it. So it is only an app that is known to be an editor, or
+    /// the one for plain text.
+    nonisolated static func editor(ofScript path: String) -> (name: String, url: URL)? {
+        let own = editor(of: path).flatMap { EditorLine.command($0.id, app: "", file: "/", line: 1) == nil ? nil : $0.url }
+        return (own ?? NSWorkspace.shared.urlForApplication(toOpen: .plainText)).map { ($0.deletingPathExtension().lastPathComponent, $0) }
+    }
+
+    static func edit(_ path: String, line: Int?, with app: URL) async throws {
+        try await open(path, with: app)
+        if let line, let id = Bundle(url: app)?.bundleIdentifier { go(to: line, in: path, (id, app)) }
+    }
+
     /// The app opens the file as always, and is then told the line. When that fails the file is still open.
     static func open(_ path: String, at line: Int) async throws {
-        guard let editor = editor(of: path), let command = EditorLine.command(editor.id, app: editor.url.path(percentEncoded: false).replacing(/\/$/, with: ""), file: path, line: line)
-        else { return try await open(path) }
+        guard let editor = editor(of: path) else { return try await open(path) }
         try await open(path, with: editor.url)
+        go(to: line, in: path, editor)
+    }
+
+    private static func go(to line: Int, in path: String, _ editor: (id: String, url: URL)) {
+        guard let command = EditorLine.command(editor.id, app: editor.url.path(percentEncoded: false).replacing(/\/$/, with: ""), file: path, line: line) else { return }
         let process = Process()
         (process.executableURL, process.arguments) = (URL(filePath: command.program), command.words)
         let own = ProcessInfo.processInfo.environment
@@ -65,7 +82,7 @@ enum Opener {
     }
 
     /// Each run has a file of its own: with a shared one, a slow Warp could run the command in the folder asked for before.
-    private static func runInWarp(_ line: String, folder: String, title: String) throws {
+    static func runInWarp(_ line: String, folder: String, title: String) throws {
         let configs = URL.homeDirectory.appending(path: ".warp/tab_configs")
         let name = "pathbar-" + UUID().uuidString.prefix(8).lowercased()
         guard let link = WarpLink.openTab(named: name), NSWorkspace.shared.urlForApplication(toOpen: link) != nil else {

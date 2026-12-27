@@ -49,7 +49,7 @@ public struct GitReader: Sendable {
 
     // MARK: Asking
 
-    private func settings(of root: String) -> GitSettings? {
+    func settings(of root: String) -> GitSettings? {
         // Without any of them it says so with a 1.
         guard let found = run(["config", "--show-scope", "-z", "--get-regexp", GitSettings.pattern], in: root), found.code == 0 || found.code == 1 else { return nil }
         let settings = GitSettings(found.data)

@@ -14,6 +14,11 @@ struct Outside {
     var run: (_ command: Command, _ path: String, _ isFolder: Bool) async throws -> Void = { command, path, isFolder in
         try await Opener.run(command, path: path, isFolder: isFolder)
     }
+    /// Types this line in a new tab of Warp, in that folder.
+    var runScript: (_ line: String, _ folder: String, _ title: String) async throws -> Void = { line, folder, title in try Opener.runInWarp(line, folder: folder, title: title) }
+    /// The app that shows a script. Never one that would run it.
+    var editor: @Sendable (_ path: String) -> (name: String, url: URL)? = { path in Opener.editor(ofScript: path) }
+    var edit: (_ path: String, _ line: Int?, _ app: URL) async throws -> Void = { path, line, app in try await Opener.edit(path, line: line, with: app) }
     var showInFinder: (_ path: String, _ isFolder: Bool, _ finder: FinderContext?) async throws -> Void = { path, isFolder, finder in
         let url = URL(filePath: path)
         switch (finder, isFolder) {

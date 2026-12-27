@@ -46,12 +46,18 @@ struct LauncherView: View {
 
     @ViewBuilder
     private var menus: some View {
-        if model.menu != nil || model.dropMenu != nil {
+        if model.menu != nil || model.dropMenu != nil || model.asking != nil {
             // A click beside a menu only closes it.
             Button { model.closeMenus() } label: { Color.clear.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHidden(true)
         }
         if let menu = model.menu {
             ActionsView(model: model, menu: menu, room: height - 58)
+                .padding(.trailing, 14)
+                .padding(.bottom, 58)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        if let asking = model.asking {
+            AskView(model: model, asking: asking)
                 .padding(.trailing, 14)
                 .padding(.bottom, 58)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -75,7 +81,7 @@ private struct HeaderView: View {
                 if model.nav.listed == nil {
                     Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 32, height: 32).accessibilityHidden(true)
                 } else {
-                    BackButton { _ = model.handle(.up) }
+                    BackButton(help: model.scripts?.words != nil ? "Back to the scripts (esc)" : model.scripts != nil ? "Back to the files (esc)" : "Up one folder (⌘↑)") { _ = model.handle(.up) }
                 }
             }
             .padding(.trailing, 6)
@@ -83,12 +89,16 @@ private struct HeaderView: View {
                 Text(choosing.title).foregroundStyle(Theme.accentText).lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 280, alignment: .leading).fixedSize(horizontal: true, vertical: false).padding(.trailing, 10)
             }
-            if !model.nav.isPath, let folder = model.nav.folder {
+            if let words = model.scripts?.words {
+                ScriptOpening(script: words.row.script)
+            } else if !model.nav.isPath, let folder = model.nav.folder {
                 PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: { model.editPath() })
             }
             PathField(
-                text: model.nav.text, edits: model.edits, focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
+                text: model.fieldText, edits: model.edits, focusToken: model.focusToken, selection: model.selection, filters: model.filterRanges, edited: model.edited)
                 .frame(minWidth: 60, maxWidth: .infinity)
+                // Long text would slide under what is in front of it.
+                .clipped()
                 .overlay(alignment: .leading) {
                     // The field's own would keep its first text for as long as it is edited.
                     if model.nav.text.isEmpty, model.nav.folder == nil {
@@ -96,6 +106,7 @@ private struct HeaderView: View {
                             .padding(.leading, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
+            if model.scripts != nil { ScriptsButton { _ = model.handle(.scripts) }.padding(.leading, 8) }
             if model.canFilter {
                 InsideButton(isOn: model.isInside, showsTitle: model.nav.folder == nil || model.layout.size.width >= 860) { model.toggleInside() }.padding(.leading, 8)
                 HeaderMenuButton(symbol: "list.bullet", title: model.kind?.title ?? "All types", help: "Show only one kind", isOn: model.kind != nil) { model.toggle(.kinds) }
@@ -118,6 +129,7 @@ private struct HeaderView: View {
 }
 
 private struct BackButton: View {
+    let help: String
     let action: () -> Void
     @State private var isHovered = false
 
@@ -130,8 +142,8 @@ private struct BackButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("Up one folder (⌘↑)")
-        .accessibilityLabel("Up one folder")
+        .help(help)
+        .accessibilityLabel(help.prefix { $0 != "(" })
     }
 }
 
@@ -295,7 +307,7 @@ private struct ListView: View {
         .onChange(of: model.revision, initial: true) { show(model.highlighted, fresh: true) }
         .onChange(of: visible) { show(model.highlighted, fresh: false) }
         .onChange(of: model.arranged) { show(model.highlighted, fresh: false) }
-        .onChange(of: Sight(top: top, visible: visible, laid: model.laid, revision: model.revision, arranged: model.arranged, text: model.nav.text), initial: true) {
+        .onChange(of: Sight(top: top, visible: visible, laid: model.laid, revision: model.revision, arranged: model.arranged, text: model.fieldText), initial: true) {
             model.wantPictures(from: top, visible: visible, scale: scale)
         }
         .onChange(of: model.highlighted) { show(model.highlighted, fresh: false) }
@@ -403,9 +415,9 @@ private struct ListView: View {
             let mark = row.kind == .item && row.space == nil ? model.git.mark(for: row.path, isFolder: row.isFolder) : nil
             RowCanvas(
                 row: row, query: model.words, mark: model.marks.isEmpty || !row.isItem ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id,
-                git: mark, isHighlighted: row.space != nil && index == model.highlighted)
+                git: mark, isHighlighted: (row.space != nil || row.script != nil) && index == model.highlighted)
                 .accessibilityElement()
-                .accessibilityLabel(row.kind == .allInside ? row.name : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.space.map { [$0.size, $0.place].compactMap(\.self).joined(separator: ", in ") } ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
+                .accessibilityLabel(row.kind == .allInside ? row.name : row.script != nil || row.words != nil ? [row.name, row.detail, row.script?.place ?? "", row.script?.when ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.space.map { [$0.size, $0.place].compactMap(\.self).joined(separator: ", in ") } ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.click(index) }
         }

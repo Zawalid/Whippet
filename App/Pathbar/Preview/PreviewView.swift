@@ -25,6 +25,10 @@ struct PreviewView: View {
                         PreviewHeading(text: "Git")
                         DetailsTable(details: model.gitDetails)
                     }
+                    if case .script(let sheet) = model.content, !sheet.ways.isEmpty {
+                        PreviewHeading(text: "Ways to call it")
+                        ScriptWays(ways: sheet.ways)
+                    }
                     if !model.details.isEmpty {
                         PreviewHeading(text: model.heading)
                         DetailsTable(details: model.shownDetails)
@@ -38,7 +42,7 @@ struct PreviewView: View {
         .scrollDisabled(model.isFocused)
         .scrollPosition($position)
         .mask { FooterFade(isOn: !model.isFocused) }
-        .onChange(of: model.row?.path ?? model.title) { position.scrollTo(edge: .top) }
+        .onChange(of: model.subject) { position.scrollTo(edge: .top) }
         .onChange(of: model.isFocused) { position.scrollTo(edge: .top) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title.isEmpty ? "Preview" : "Preview of \(model.title)")
@@ -83,6 +87,7 @@ struct PreviewView: View {
                 SpacePreview(sheet: sheet)
                 if sheet.showsIcon { hero(LargeIcon(image: icon, row: model.row, side: 152), 178) }
             }
+        case .script(let sheet): ScriptPreview(sheet: sheet)
         case .several(let rows, let icons): hero(StackPreview(rows: rows, icons: icons), heroHeight)
         }
     }

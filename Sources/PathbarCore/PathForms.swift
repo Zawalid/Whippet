@@ -11,7 +11,11 @@ public enum PathForms {
 
     /// Single quoted, safe to paste in any POSIX shell.
     public static func shellQuoted(_ path: String) -> String {
-        "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        // One by one: a quote with an accent on it is another letter to Swift, but still a quote to the shell.
+        var quoted = String.UnicodeScalarView("'".unicodeScalars)
+        for scalar in path.unicodeScalars { if scalar == "'" { quoted.append(contentsOf: "'\\''".unicodeScalars) } else { quoted.append(scalar) } }
+        quoted.append("'")
+        return String(quoted)
     }
 
     /// Relative to the nearest folder with `.git`; nil when there is none.

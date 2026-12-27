@@ -30,6 +30,7 @@ struct EmptyScreenView: View {
                     switch picture {
                     case .folder(let path): FolderPicture(path: path).frame(width: 112, height: 112)
                     case .page: Image(systemName: "doc.text").font(.system(size: 46, weight: .light)).foregroundStyle(Theme.text2).frame(height: 60)
+                    case .terminal: TerminalPicture().foregroundStyle(Theme.text2)
                     case .lock: Image(systemName: "lock").font(.system(size: 50, weight: .light)).foregroundStyle(Theme.text2).frame(height: 64)
                     }
                 }
@@ -72,7 +73,11 @@ struct EmptyScreenView: View {
         let keys = choice.keys == ["↩"] && !isChosen ? [] : choice.keys
         return Button { model.choose(at: index) } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol(choice.action)).font(.system(size: 15, weight: .regular)).foregroundStyle(Theme.text2).frame(width: 20)
+                if case .openInWarp = choice.action {
+                    CommandIcon(command: CommandList.warp, size: 20)
+                } else {
+                    Image(systemName: symbol(choice.action)).font(.system(size: 15, weight: .regular)).foregroundStyle(Theme.text2).frame(width: 20)
+                }
                 Text(choice.title).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 12)
                 if !choice.detail.isEmpty { Text(choice.detail).font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1) }
@@ -104,6 +109,7 @@ struct EmptyScreenView: View {
         case .goUp, .goTo: "arrow.up"
         case .searchEverywhere: "house"
         case .systemSettings, .settings: "gearshape"
+        case .openInWarp: "terminal"
         }
     }
 

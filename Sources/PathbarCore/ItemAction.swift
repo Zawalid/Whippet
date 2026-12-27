@@ -15,6 +15,12 @@ public enum ItemAction: Equatable, Sendable {
     case folderSize
     /// Lists what is in a folder by the room it takes.
     case space
+    /// Lists what a project can run.
+    case scripts
+    /// For a script: running it, with words behind it, and where it comes from.
+    case runScript, addWords, copyCommand
+    case editScript(app: String)
+    case showScript, scriptFolder, forgetRun
     /// These have a page of their own, with what it would weigh.
     case smaller, convert, join
     /// New files from it. The original stays.
@@ -41,6 +47,14 @@ public enum ItemAction: Equatable, Sendable {
         case .quickLook: "Quick Look"
         case .folderSize: "Folder size"
         case .space: "What takes up space"
+        case .scripts: "Run a script"
+        case .runScript: "Run"
+        case .addWords: "Add words"
+        case .copyCommand: "Copy the command"
+        case .editScript(let app): "Open it in \(app)"
+        case .showScript: "Show in Finder"
+        case .scriptFolder: "Show its folder here"
+        case .forgetRun: "Forget that it was run"
         case .smaller: "Make smaller"
         case .convert: "Convert to"
         case .join: "Join PDFs"
@@ -64,10 +78,10 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub: 0
+        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .runScript, .addWords: 0
         case .smaller, .convert, .join, .make: 1
-        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo: 2
-        case .trash: 3
+        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder: 2
+        case .trash, .forgetRun: 3
         }
     }
 
@@ -80,11 +94,12 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
-    /// `canChange` is false for the folders macOS needs where they are, and `git` is the project it is in. What can be done with a row, in the order it is shown.
-    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil) -> [ItemAction] {
+    /// `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, and `isProject` says that it likely has something to run. What can be done with a row, in the order it is shown.
+    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false) -> [ItemAction] {
         if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
+        if isProject { list.append(.scripts) }
         list.append(.openWith)
         list += commands.map(ItemAction.run)
         list += row.isFolder ? [.space, .folderSize] : [.quickLook]
@@ -99,6 +114,11 @@ public enum ItemAction: Equatable, Sendable {
         list.append(.pin(!isPinned))
         if row.isItem { list += canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo] }
         return list
+    }
+
+    /// For something a project can run. `editor` is the app that would show it.
+    public static func available(forScriptIn editor: String?, wasRun: Bool) -> [ItemAction] {
+        [.runScript, .addWords, .copyCommand] + (editor.map { [.editScript(app: $0)] } ?? []) + [.showScript, .scriptFolder] + (wasRun ? [.forgetRun] : [])
     }
 
     /// Only what makes sense for all of them at once. Warp and command lines take one folder.

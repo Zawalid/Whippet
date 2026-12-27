@@ -65,6 +65,9 @@ final class Check {
             openAt: { path, line in print("  OPEN \(path) AT \(line)") },
             goesToLine: { ["swift", "txt"].contains(($0 as NSString).pathExtension) },
             run: { command, path, _ in print("  RUN \(command.word) \(path)") },
+            runScript: { line, folder, title in print("  WARP \(title) | cd \(folder) | \(line)") },
+            editor: { _ in ("Zed", URL(filePath: "/Applications/Zed.app")) },
+            edit: { path, line, app in print("  EDIT \(path)\(line.map { " AT \($0)" } ?? "") WITH \(app.lastPathComponent)") },
             showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
             copy: { copied in print("  COPY \(copied)") },
             copiedFiles: { [weak self] in self?.copied.count ?? 0 },
@@ -350,6 +353,7 @@ final class Check {
         case .changes(let text, let signs): "changes \(signs.count) lines \"\(text.string.prefix(40).replacingOccurrences(of: "\n", with: "|"))\""
         case .cloud: "cloud"
         case .space(let sheet, _): "space \(sheet.size) \"\(sheet.line)\"\(sheet.isCaution ? " caution" : "") \(sheet.parts.map { $0.name + " " + $0.size })"
+        case .script(let sheet): "script \"\(sheet.about)\"\(sheet.warning.map { " warns \"\($0)\"" } ?? "") [\(sheet.folder)] [\(sheet.command)]\(sheet.stands.map { " [" + $0 + "]" } ?? "") ways \(sheet.ways.map { $0.line + " = " + $0.note })"
         case .several(let rows, _): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
@@ -373,7 +377,7 @@ final class Check {
 
     private func state(_ model: LauncherModel, _ isVisible: Bool) {
         let place = model.nav.folder.map { PathForms.display($0, home: model.home) } ?? "start"
-        print("STATE \(isVisible ? NSApp.isHidden ? "hidden" : "open" : "closed") at \(place) text \"\(model.nav.text)\" highlight \"\(model.selected?.name ?? "")\"")
+        print("STATE \(isVisible ? NSApp.isHidden ? "hidden" : "open" : "closed") at \(place) text \"\(model.fieldText)\" highlight \"\(model.selected?.name ?? "")\"")
         print("  rows \(model.rows.prefix(12).map(\.name))\(model.empty.map { " empty \"\($0.title)\" \"\($0.text)\" \($0.choices.map(\.title)) choice \"\(model.choice?.title ?? "")\"" } ?? "")\(model.notice.map { " notice " + $0.text + ($0.detail.map { " | " + $0 } ?? "") + ($0.undoes ? " | Undo" : "") } ?? "")")
         if let work = model.work { print("  work \(work.title) \(work.amount ?? "")") }
         if !model.marks.isEmpty { print("  marked \(model.marks.map(\.name))") }
@@ -383,6 +387,14 @@ final class Check {
         if model.isOnFolder { print("  on the folder itself") }
         if let kind = model.kind { print("  only \(kind.title)") }
         if model.isInside { print("  only inside files") }
+        if let scripts = model.scripts {
+            print("  scripts of \(scripts.found?.project ?? "all")\(scripts.words.map { " words for " + $0.row.script.name } ?? "")\(model.scriptBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")\(model.laidOut.note.map { " | note " + $0 } ?? "")")
+            for row in model.rows.prefix(20) {
+                if let script = row.script { print("  SCRIPT \(row.name) | \(script.place ?? row.detail)\(script.when.isEmpty ? "" : " | " + script.when)\(script.wantsWords ? " | wants words" : "")") }
+                if let words = row.words { print("  WORDS \(words.words) | \(words.note)") }
+            }
+        }
+        if let asking = model.asking { print("  asks \"Run \(asking.script.name)?\" \(asking.reason) | \(asking.command) | \(asking.isOnYes ? "yes" : "no")") }
         for row in model.rows { if let hit = row.hit { print("  SAYS \(row.name) line \(hit.line)\(hit.page.map { " page \($0)" } ?? "") \(hit.count) times \"\(hit.text)\" marks \(hit.marks.map { (hit.text as NSString).substring(with: $0) })") } }
         if let view = model.laidOut.view {
             print("  by size \(view.title) \(model.spaceBar.map { "| \($0.foot.strong) | \($0.foot.rest)\($0.button.map { " | \($0)" } ?? "")" } ?? "")\(model.laidOut.note.map { " | note " + $0 } ?? "")")
@@ -433,7 +445,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

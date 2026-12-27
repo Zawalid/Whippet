@@ -106,6 +106,16 @@ final class LauncherModel {
     /// The folder is listed by the room things take, this way. Only for this showing.
     var space: SpaceView?
     @ObservationIgnored let weighings: SpaceService
+    /// What a project can run is listed in place of its files.
+    var scripts: ScriptsView?
+    /// Before one is run that may send something out or lose something.
+    var asking: Asking?
+    /// They are being looked for. Any other list that is asked for calls it off.
+    @ObservationIgnored private(set) var scriptsAsked: Int?
+    /// Set to true when nobody waits for them any more.
+    @ObservationIgnored private var scriptsStop: Flag?
+    /// Where the highlight was before them, for the next time the panel opens.
+    @ObservationIgnored private var leftBefore: String?
     /// The person began to use the list, so it stays still until all is weighed.
     @ObservationIgnored var isSpaceUsed = false
     /// Which list by size is being made, and whether more was known since.
@@ -254,7 +264,8 @@ final class LauncherModel {
         endingsWithLines = [:]
         insideBefore = isInside ? nav.text : nil
         // The start screen lists the last thing used first, so there it begins at the top.
-        left = folder != nil || nav.listed == nil && nav.text.isEmpty ? nil : selected?.id
+        left = folder != nil || nav.listed == nil && nav.text.isEmpty ? nil : leftBefore ?? selected?.id
+        leftBefore = nil
         isReopening = true
         (contents, menu, dropMenu, finder, waiting) = (nil, nil, nil, nil, [])
         setNotice(nil)
@@ -313,6 +324,11 @@ final class LauncherModel {
             // The highlight is looked for again when it opens.
             rows = []
         }
+        callOffScripts()
+        if let back = dropScripts() {
+            (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight)
+            rows = []
+        }
         (marks, renaming, choosing, undoable, asksToOpen) = ([], nil, nil, nil, false)
     }
 
@@ -351,7 +367,8 @@ final class LauncherModel {
         if background, renaming != nil { return isHeldBack = true }
         if background, staysAsIs { return }
         // What was thrown away here would come back for a moment. It is told when that is read again.
-        if background, isSpaceBehind { return }
+        if background, isSpaceBehind || scriptsAsked != nil { return }
+        callOffScripts()
         (isHeldBack, staysAsIs) = (false, false)
         generation += 1
         outdated.withLock { $0 = true }
@@ -360,6 +377,7 @@ final class LauncherModel {
             isSettled = false
             return
         }
+        if scripts != nil { return refreshScripts(background: background) }
         if isInside, canFilter { return refreshInside(background: background) }
         lookBesideNames(background: background)
         if nav.listed == nil, nav.query.isEmpty, kind == nil {
@@ -411,6 +429,31 @@ final class LauncherModel {
         }
         // A folder that is slow to answer must not look like the one before it.
         if !isSettled, contents == nil, folder != nil, !background { clear() }
+    }
+
+    private func refreshScripts(background: Bool) {
+        beside.outdated.withLock { $0 = true }
+        beside.start?.cancel()
+        (beside.found, beside.isAwaited, contents, finding) = (nil, false, nil, nil)
+        apply(ListJob.Outcome(list: scriptList), keepsHighlight: background)
+    }
+
+    /// Keys that act on a row wait for the scripts from now on. Returns the number of this question.
+    func awaitScripts(_ stopped: Flag) -> Int {
+        callOffScripts()
+        scriptsStop = stopped
+        generation += 1
+        outdated.withLock { $0 = true }
+        (isSettled, scriptsAsked) = (false, generation)
+        return generation
+    }
+
+    /// They came, and the rest of the project is still read.
+    func haveScripts() { (scriptsAsked, scriptsStop) = (nil, nil) }
+
+    private func callOffScripts() {
+        scriptsStop?.withLock { $0 = true }
+        haveScripts()
     }
 
     private func refreshInside(background: Bool) {
@@ -538,7 +581,7 @@ final class LauncherModel {
             }
             y += 2
         }
-        if !list.rows.isEmpty || list.view != nil, let note = list.note { add("note", .note(note), Theme.sectionHeight) }
+        if !list.rows.isEmpty || list.view != nil || list.empty == nil, let note = list.note { add("note", .note(note), Theme.sectionHeight) }
         height = y
     }
 
@@ -598,6 +641,8 @@ final class LauncherModel {
             if id == this?.id { return LauncherList.folderItself }
             if let row = rows.firstIndex(where: { $0.id == id }) { return row }
         }
+        // Nothing is chosen until the person does.
+        if index == LauncherList.folderItself, scripts?.words != nil { return index }
         if this != nil, rows.isEmpty || index == LauncherList.folderItself { return LauncherList.folderItself }
         return max(min(index, rows.count - 1), 0)
     }
@@ -662,7 +707,7 @@ final class LauncherModel {
 
     /// The folder shown whose order can be chosen.
     var orderedFolder: String? { nav.isPath ? nil : nav.folder }
-    var showsOrder: Bool { orderedFolder != nil && choosing == nil }
+    var showsOrder: Bool { orderedFolder != nil && choosing == nil && scripts == nil }
     var isNewestFirst: Bool { orderedFolder.map(isNewest) ?? false }
 
     func toggleNewest() {
@@ -694,18 +739,19 @@ final class LauncherModel {
     }
 
     /// Whether the menu has any use here: not among folders to move to, nor in a path being written.
-    var canFilter: Bool { choosing == nil && !nav.isPath }
+    var canFilter: Bool { choosing == nil && !nav.isPath && scripts == nil }
 
     // MARK: Typing and moving
 
     /// Returns the text the field should hold, which is not always what was typed.
     func edited(_ new: String) -> String {
         edits += 1
-        guard new != nav.text else { return new }
+        guard new != fieldText else { return new }
         setNotice(nil)
         waiting = []
         (menu, dropMenu, left, isReopening) = (nil, nil, nil, false)
-        asksToOpen = false
+        (asksToOpen, asking) = (false, nil)
+        if scripts != nil { return editedScripts(new) }
         // Something new typed over what was there is a new search, for names first.
         if let insideBefore, !new.hasPrefix(insideBefore), !insideBefore.hasPrefix(new) || new.count < 2 { (isInside, showsSoFar) = (false, false) }
         insideBefore = nil
@@ -721,6 +767,7 @@ final class LauncherModel {
 
     func editPath(withText: Bool = false) {
         menu = nil
+        dropScripts()
         if isAskingFinder { return whenSettled { $0.editPath(withText: withText) } }
         guard nav.editPath(withText: withText) else { return }
         (left, isReopening) = (nil, false)
@@ -735,6 +782,7 @@ final class LauncherModel {
     var filterRanges: [NSRange] { typed?.ranges ?? [] }
     /// The words that are looked for in names, for the rows to colour.
     var words: String {
+        if let scripts { return scripts.words == nil ? scripts.text.trimmingCharacters(in: .whitespaces) : "" }
         if let reading { return TypedSearch(reading).words }
         return typed.flatMap { $0.filter == nil ? nil : $0.words } ?? nav.query
     }
@@ -760,6 +808,7 @@ final class LauncherModel {
     }
 
     private func goUp() {
+        if scripts != nil { return leaveScripts() }
         if isAskingFinder { return whenSettled { $0.goUp() } }
         guard nav.goUp() else { return }
         (waiting, left, isReopening, isSpaceUsed) = ([], nil, false, false)
@@ -768,7 +817,7 @@ final class LauncherModel {
     }
 
     func highlight(_ index: Int, isPointer: Bool = false) {
-        guard menu == nil, dropMenu == nil, rows.indices.contains(index) || index == LauncherList.folderItself && this != nil else { return }
+        guard menu == nil, dropMenu == nil, asking == nil, rows.indices.contains(index) || index == LauncherList.folderItself && this != nil else { return }
         if !isPointer { anchor = rows.indices.contains(index) ? rows[index].id : nil }
         guard index != highlighted else { return }
         (highlighted, isSpaceUsed) = (index, true)
@@ -788,6 +837,8 @@ final class LauncherModel {
         }
         if dropMenu != nil, handleInDropMenu(key) { return true }
         if choosing != nil, let isUsed = handleChoosing(key) { return isUsed }
+        if asking != nil { return handleAsking(key) }
+        if scripts != nil, let isUsed = handleScripts(key) { return isUsed }
         let isConfirmed = asksToOpen
         asksToOpen = false
         switch key {
@@ -829,6 +880,7 @@ final class LauncherModel {
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
         case .largest: showLargest()
+        case .scripts: toggleScripts()
         case .quickLook: whenSettled { model in model.item.map(model.toggleLarge) }
         case .preview: togglePreview()
         case .changes: return preview.finds != nil ? preview.step(1) : preview.toggleChanges()
@@ -860,7 +912,7 @@ final class LauncherModel {
         return true
     }
 
-    private func move(_ step: Int) {
+    func move(_ step: Int) {
         setNotice(nil)
         if choice != nil, let count = empty?.choices.count {
             let next = choiceIndex + step
@@ -878,6 +930,7 @@ final class LauncherModel {
 
     /// While the action list is open every key is for it, and acts on the item it was opened for.
     private func handleInMenu(_ key: LauncherKey, _ rows: [LauncherRow]) {
+        if let row = rows.first, row.script != nil, handleInScriptMenu(key, row) { return }
         switch key {
         case .close, .actions: closeMenu()
         case .run: if let entry = menu?.selected { choose(entry) }
@@ -895,6 +948,7 @@ final class LauncherModel {
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
         case .largest: if rows.count == 1, rows[0].isFolder { perform(.space, rows) }
+        case .scripts: if rows.count == 1, rows[0].isFolder { perform(.scripts, rows) }
         case .finder: perform(.showInFinder, rows)
         case .quickLook: if rows.count == 1, rows[0].isItem, !rows[0].isFolder { perform(.quickLook, rows) }
         case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), rows)
@@ -919,14 +973,17 @@ final class LauncherModel {
         case .item: row.isFolder ? enter(row) : openFile(row, with: nil)
         case .inside: openInside(row)
         case .allInside: toggleInside()
+        case .script: run(script: row)
+        case .words: break
         }
     }
 
     func click(_ index: Int, flags: NSEvent.ModifierFlags = []) {
         // A click beside the action list only closes it, and one beside a name being written leaves that as it was.
-        if menu != nil || dropMenu != nil { return (menu, dropMenu) = (nil, nil) }
+        if menu != nil || dropMenu != nil || asking != nil { return closeMenus() }
         if renaming != nil { return cancelRenaming() }
         guard isSettled, rows.indices.contains(index) else { return }
+        if scripts != nil { return clickScript(index) }
         (asksToOpen, isSpaceUsed) = (false, true)
         if choosing == nil, flags.contains(.command) || flags.contains(.shift) { return markClicked(index, through: flags.contains(.shift)) }
         (highlighted, anchor, column) = (index, rows[index].id, nil)
@@ -945,7 +1002,7 @@ final class LauncherModel {
     }
 
     func highlightChoice(_ index: Int) {
-        if menu == nil, dropMenu == nil, choice != nil, empty?.choices.indices.contains(index) == true { choiceIndex = index }
+        if menu == nil, dropMenu == nil, asking == nil, choice != nil, empty?.choices.indices.contains(index) == true { choiceIndex = index }
     }
 
     func choose(at index: Int) {
@@ -973,11 +1030,12 @@ final class LauncherModel {
         case .settings: openSettings()
         case .toggleInside: toggleInside()
         case .showSoFar: showSoFar()
+        case .openInWarp(let folder): run(CommandList.warp, LauncherRow(kind: .thisFolder, path: folder, name: builder.title(folder), isFolder: true))
         }
     }
 
     private func type(_ text: String) {
-        _ = nav.edit(text)
+        if scripts != nil { scripts?.text = text } else { _ = nav.edit(text) }
         focusToken += 1
         selection = nil
         setNotice(nil)
@@ -1104,7 +1162,7 @@ final class LauncherModel {
     }
 
     /// Over Finder the same window is used; from anywhere else Finder opens one.
-    private func showInFinder(_ rows: [LauncherRow]) {
+    func showInFinder(_ rows: [LauncherRow]) {
         guard let row = rows.first else { return }
         if rows.count > 1 { return leave(rows) { $0.showAll(rows.map(\.path)) } }
         let context = finder
@@ -1216,6 +1274,10 @@ final class LauncherModel {
     // MARK: The preview
 
     func followHighlight() {
+        if scripts != nil {
+            if layout.isPreviewShown { preview.show(empty == nil ? scriptSheet : nil) }
+            return
+        }
         if let selected { lookForEditor(of: selected) }
         if large != nil, large != selected?.path { if let selected, selected.exists { enlarge(selected) } else { large = nil } }
         if layout.isPreviewShown { preview.follow(empty == nil ? selected : nil, among: marks.contains { $0.space != nil } ? current(marks) : marks, finding: selected?.hit == nil ? nil : finding, space: spaceQuestion) }
@@ -1251,15 +1313,32 @@ final class LauncherModel {
             menu = ActionMenu(rows: rows, actions: ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange))
             return
         }
-        let row = rows[0]
+        let (row, home, asked, number) = (rows[0], home, session, generation)
+        guard row.isFolder, hasFullDiskAccess || !ProtectedPlaces.asksPermission(row.path, home: home) else { return openMenu(for: row, isProject: false) }
+        quickly({ ScriptFinder.isProject(row.path, home: home) }) { [weak self] isProject in
+            // Something else was typed or chosen while a slow disk was asked.
+            guard let self, asked == self.session, number == self.generation, self.menu == nil, self.dropMenu == nil, self.targets == rows else { return }
+            self.openMenu(for: row, isProject: isProject)
+        }
+    }
+
+    private func openMenu(for row: LauncherRow, isProject: Bool) {
+        let (rows, canChange) = ([row], !ProtectedPlaces.mustStay(row.path, home: home))
         func actions(_ state: GitState?) -> [ItemAction] {
-            ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state)
+            ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject)
         }
         menu = ActionMenu(rows: rows, actions: actions(git.state(for: row.path)))
         askGit(about: row) { [weak self] state in
             guard let self, self.menu?.rows == rows else { return }
             self.menu?.offer(actions(state))
         }
+    }
+
+    func open(_ new: ActionMenu) {
+        dropMenu = nil
+        setNotice(nil)
+        stopWeighing()
+        menu = new
     }
 
     /// What Git said a moment ago, or says now. Nothing when it is in no project.
@@ -1297,7 +1376,7 @@ final class LauncherModel {
         }
     }
 
-    func closeMenus() { (menu, dropMenu) = (nil, nil) }
+    func closeMenus() { (menu, dropMenu, asking) = (nil, nil, nil) }
 
     private func closeMenu() {
         if menu?.back() != true { menu = nil }
@@ -1347,7 +1426,7 @@ final class LauncherModel {
         make(.join, rows)
     }
 
-    private func perform(_ action: ItemAction, _ rows: [LauncherRow]) {
+    func perform(_ action: ItemAction, _ rows: [LauncherRow]) {
         menu = nil
         guard let row = rows.first else { return }
         switch action {
@@ -1361,6 +1440,14 @@ final class LauncherModel {
         case .quickLook: toggleLarge(row)
         case .folderSize: countSize(row)
         case .space: showSpace(in: row)
+        case .scripts: showScripts(of: row)
+        case .runScript: run(script: row)
+        case .addWords: addWords(to: row)
+        case .copyCommand: copyCommand()
+        case .editScript: edit(row)
+        case .showScript: if let script = row.script { showFile(of: script.script) }
+        case .scriptFolder: showFolder(of: row)
+        case .forgetRun: forgetRun(of: row)
         case .copyPath(let form): copy(form, rows)
         case .copyItem: copyItem(rows)
         case .copyText: copyText(of: row)

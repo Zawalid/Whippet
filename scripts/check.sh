@@ -97,6 +97,28 @@ weights() {
 }
 
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
+# Things to run. Each one says so out loud when it really is, which nothing here may do.
+runnables() {
+  local shop="$1/Shop" ran="$1/../RAN"
+  program() { mkdir -p "$(dirname "$1")" && printf '#!/usr/bin/env bash\n%s\ntouch "%s"\n' "$2" "$ran" >"$1" && chmod +x "$1"; }
+  mkdir -p "$1"/{Shop/.git,Plain,"It's odd/web app"}
+  program "$shop/scripts/dev.sh" $'# Builds it again and opens it. For every day.\n#\n#   scripts/dev.sh           build and open\n#   scripts/dev.sh --quiet   the same, saying less'
+  program "$shop/scripts/release.sh" $'# Cuts a release: bumps the version. It never pushes.\n#\n#   scripts/release.sh 0.2.0             cut v0.2.0\n#   scripts/release.sh 0.2.0 --dry-run   change nothing'
+  program "$shop/restore.sh" $'# Restores the database.\n#\n#   ./restore.sh <backup>          all of it\n#   ./restore.sh <backup> --part   some of it\n#\n# DESTRUCTIVE, overwrites the database.'
+  chmod -x "$shop/restore.sh"
+  mkdir -p "$shop"/{site,node_modules/other} "$shop/deep/er/still/more"
+  printf '{\n  "scripts": {\n    "build": "astro build",\n    "dev": "astro dev",\n    "deploy": "wrangler deploy"\n  }\n}\n' >"$shop/site/package.json"
+  touch "$shop/site/package-lock.json"
+  printf '{"scripts":{"check":"astro check","precheck":"eslint","postcheck":"npm publish"}}' >"$shop/deep/package.json"
+  program "$shop/.tools/a/b/deep.sh" '# Goes deep.'
+  printf '{"scripts":{"hidden":"x"}}' >"$shop/node_modules/other/package.json"
+  printf '{"scripts":{"film":"render"}}' >"$shop/deep/er/still/more/package.json"
+  printf '## Runs the tests\ntest:\n\ttouch %s\n' "$ran" >"$shop/Makefile"
+  printf '{"packageManager":"pnpm@9","scripts":{"say hi":"echo hi"}}' >"$1/It's odd/web app/package.json"
+  program "$1/It's odd/web app/run me.sh" '# Goes.'
+  touch "$1/Plain/notes.txt"
+}
+
 check() {
   local name="$1" options="$2" script="$3" home
   [[ "$name" == *"$ONLY"* ]] || return 0
@@ -111,6 +133,7 @@ check() {
   [[ "$name" == make-* ]] && materials "$home/Documents/Making"
   [[ "$name" == make-long* ]] && head -c 150000000 /dev/urandom >"$home/Documents/Making/Trip/film.bin"
   [[ "$name" == space-* ]] && weights "$home/Work"
+  [[ "$name" == script-* ]] && runnables "$home/Work"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -448,6 +471,46 @@ run() {
   check space-over-finder "" "finder;key:cmd-s;answer:Documents;wait:400;state" 'at ~/Documents' 'by size In here'
   check space-start-again "" "$work;key:cmd-s;wait:200;key:cmd-up;key:cmd-up;wait:200;key:cmd-s;wait:400;state" 'at ~ text' 'by size In here'
   check space-empty "" "open;paste:~/Documents/Studies;key:return;key:cmd-s;wait:300;state;key:cmd-s;wait:200;state;key:cmd-s;wait:300;state" 'by size In here' 'note No files over 1 MB in here' 'note No build folders in here'
+  # Running what a project can run. Nothing is ever started: only what Warp would have been given is looked at.
+  local shop="open;paste:~/Work/Shop;key:return;wait:200;key:cmd-e;wait:500"
+  check script-list "" "$shop;state;key:down;preview" 'at ~/Work/Shop text "" highlight "test"' '8 to run | 1 more further down | note 1 more further down, type to find them' 'SCRIPT test | Runs the tests' 'SCRIPT dev | astro dev' 'SCRIPT release.sh | Cuts a release' 'no:hidden' 'warns "It says: DESTRUCTIVE, overwrites the database."' 'Run with bash, it is not marked as a program'
+  check script-run "" "$shop;type:dev.sh;key:return;wait:400;state;read:RAN" 'WARP dev.sh | cd ' '/Work/Shop | scripts/dev.sh' 'STATE closed' 'READ nothing' 'no:asks'
+  check script-again "" "$shop;type:dev.sh;key:return;wait:400;open;wait:100;key:cmd-e;wait:500;state;preview;key:return;wait:300" 'SCRIPT dev.sh | scripts' 'highlight "dev.sh"' 'Last run Today at' '8 to run'
+  check script-npm "" "$shop;type:site dev;wait:100;state;preview;key:return;wait:400" 'SCRIPT dev | site' '[npm run dev] [astro dev]' 'From site/package.json, line 4, Run with npm, from package-lock.json' '/Work/Shop/site | npm run dev'
+  check script-make "" "$shop;type:test;key:return;wait:400;read:RAN" 'WARP test | cd ' '/Work/Shop | make test' 'READ nothing'
+  check script-quotes "" "open;paste:~/Work/It's odd/web app;key:return;key:cmd-e;wait:400;state;key:cmd-c;wait:100;state;key:return;wait:400;open;wait:100;key:cmd-e;wait:300;type:run me;key:return;wait:400" "at ~/Work/It's odd/web app" 'COPY text("cd ' "It\\'\\\\\\'\\'s odd/web app" "Copied the command for say hi." "/Work/It's odd/web app | pnpm run 'say hi'" "/Work/It's odd/web app | './run me.sh'"
+  check script-further "" "$shop;type:film;wait:300;state;key:return;wait:400" 'SCRIPT film | deep/er/still/more' '1 found' '/deep/er/still/more | npm run film'
+  check script-none-named "" "$shop;type:zzz;wait:300;state;key:return;wait:100;state" 'empty "No script named' 'choice "Show all"' '8 to run'
+  check script-words "" "$shop;type:release;key:tab;state;key:down;key:down;state;preview;key:return;wait:400" 'words for release.sh' 'WORDS 0.2.0 --dry-run | change nothing' 'text "" highlight ""' 'text "0.2.0 --dry-run"' '[scripts/release.sh 0.2.0 --dry-run] ways []' '/Work/Shop | scripts/release.sh 0.2.0 --dry-run' 'no:asks'
+  check script-words-typed "" "$shop;type:dev.sh;key:tab;type:--port 1/2;state;key:esc;state;key:esc;wait:200;state" 'text "--port 1/2"' 'text "dev.sh" highlight "dev.sh"' 'STATE open at ~/Work/Shop text "" highlight "deep"' 'no:WARP'
+  check script-words-before "" "$shop;type:dev.sh;key:tab;type:--quiet;key:return;wait:400;open;wait:100;key:cmd-e;wait:400;state;key:tab;state;key:esc;key:return;wait:400" 'SCRIPT dev.sh | --quiet  scripts' 'WORDS --quiet | Today' 'text "--quiet"' '| scripts/dev.sh --quiet'
+  check script-secret "" "$shop;type:dev.sh;key:tab;type:--token abc123;key:return;wait:400;open;wait:100;key:cmd-e;wait:400;state;key:return;wait:100;state" '| scripts/dev.sh --token abc123' 'SCRIPT dev.sh | scripts | wants words' 'Its last words were not kept' 'words for dev.sh' 'no:WORDS --token'
+  check script-needs-words "" "$shop;key:down;key:return;wait:100;state;key:return;state;key:down;key:return;wait:100;state" 'words for restore.sh' 'notice restore.sh needs to be told more' 'text "<backup>"' 'notice Fill in <backup> first.' 'field "<backup>" selection {0, 8}' 'no:WARP' 'no:asks'
+  check script-asks "" "$shop;type:deploy;key:return;wait:100;state;key:esc;state;key:return;key:down;key:return;wait:200;state" 'asks "Run deploy?" Its name says it sends something out. | npm run deploy | yes' 'no:WARP' 'STATE open'
+  check script-asks-yes "" "$shop;type:deploy;key:return;held:return;held:return;wait:200;state;key:return;wait:400;state" 'asks "Run deploy?"' '/Work/Shop/site | npm run deploy' 'STATE closed'
+  check script-asks-words "" "$shop;key:down;key:tab;type:/b/1;key:return;wait:100;state;type:x;key:return;wait:400" 'asks "Run restore.sh?" It says it is destructive and overwrites the database. | bash restore.sh /b/1' '| bash restore.sh /b/1'
+  check script-click "" "$shop;click:120,150;wait:200;state;preview" 'highlight "test"' '[make test]' 'no:WARP'
+  check script-click-words "" "$shop;type:release;key:tab;wait:100;click:100,170;wait:200;state" 'text "0.2.0 --dry-run"' 'no:WARP'
+  check script-menu "" "$shop;type:build;key:cmd-k;state;type:open it;key:return;wait:300" 'menu ["Run", "Add words", "Copy the command", "Open it in Zed", "Show in Finder", "Show its folder here"]' 'EDIT ' '/Work/Shop/site/package.json AT 3 WITH Zed.app'
+  check script-menu-folder "" "$shop;type:build;key:cmd-k;type:folder;key:return;wait:300;state" 'at ~/Work/Shop/site text "" highlight "package.json"' 'no:scripts of'
+  check script-forget "" "$shop;type:dev.sh;key:return;wait:400;open;wait:100;key:cmd-e;wait:400;key:cmd-k;type:forget;key:return;wait:200;state" 'notice Forgot that dev.sh was run.' 'highlight "test"' 'no:SCRIPT dev.sh | scripts'
+  check script-from-menu "" "open;type:shop;key:cmd-k;type:run a;key:return;wait:500;state;key:cmd-e;wait:200;state" 'at ~/Work/Shop text "" highlight "test"' 'at start text "shop" highlight "Shop"'
+  check script-from-list "" "open;paste:~/Work;key:return;key:down;key:down;key:cmd-e;wait:500;state;key:cmd-up;wait:200;state" 'scripts of ' 'at ~/Work/Shop' 'at ~/Work text "" highlight "Shop"'
+  check script-everywhere "" "$shop;type:dev.sh;key:return;wait:400;open;paste:~/Documents;key:return;wait:100;key:cmd-e;wait:400;state;type:zz;wait:100;state;key:back;key:back;key:return;wait:400" 'at ~ text ""' 'scripts of all | 1 run before' 'SCRIPT dev.sh | Shop | Today at' 'was run' '/Work/Shop | scripts/dev.sh'
+  check script-nothing "" "open;paste:~/Work/Plain;key:return;key:cmd-e;wait:400;state;key:return;wait:300" 'empty "Nothing to run in Plain"' 'choice "Open Plain in Warp"' 'RUN warp ' '/Work/Plain'
+  check script-nothing-yet "" "open;key:cmd-e;wait:400;state;key:return;wait:200;state" 'empty "Nothing was run yet"' 'STATE open at start'
+  check script-reopen "" "open;paste:~/Work;key:return;key:down;key:down;key:cmd-e;wait:500;type:dev.sh;key:return;wait:400;open;wait:200;state" 'STATE open at ~/Work text "" highlight "Shop"' 'no:scripts of'
+  check script-kept "" "open;paste:~/Work/Shop;key:return;key:cmd-p;key:cmd-e;wait:500;key:return;wait:400;state" '| make test' 'STATE open' 'notice Started test in Warp.' 'SCRIPT test | Makefile'
+  check script-kept-words "" "open;paste:~/Work/Shop;key:return;key:cmd-p;key:cmd-e;wait:500;type:dev;key:tab;key:return;wait:400;state;key:return;wait:300" 'STATE open at ~/Work/Shop text "dev" highlight "dev' 'SCRIPT dev' 'notice Started dev' 'no:WORDS'
+  check script-deep "" "open;paste:~/Work/Shop/.tools/a/b;key:return;wait:200;key:cmd-e;wait:600;state" 'highlight "deep.sh"' 'SCRIPT deep.sh | Goes deep'
+  check script-with-it "" "$shop;type:check;wait:100;preview;key:return;wait:100;state" '[npm run check] [eslint && astro check && npm publish]' 'asks "Run check?" Its command says it sends something out.' 'no:WARP'
+  check script-gone "" "$shop;type:dev.sh;vanish:Work/Shop/scripts/dev.sh;key:return;wait:300;state" 'dev.sh is no longer there.' 'no:WARP' 'STATE open'
+  check script-other-keys "" "$shop;key:cmd-r;key:cmd-m;key:shift-down;key:shift-cmd-y;key:shift-cmd-c;key:cmd-z;state;key:cmd-return;wait:300" 'scripts of ' 'no:renaming' 'no:choosing' 'no:marked' 'no:COPY' 'FINDER ' '/Work/Shop/Makefile'
+  check script-to-files "" "$shop;key:cmd-l;wait:200;state" 'text "~/Work/Shop"' 'no:scripts of'
+  check script-braces "" "$shop;type:dev.sh;key:tab;type:{{a}};key:return;wait:200;state" 'Warp cannot run a command that has {{ in it.' 'no:WARP'
+  check script-paste-lines "" "$shop;type:dev.sh;key:tab;paste:one"$'\n'"two;wait:100;key:return;wait:300" '| scripts/dev.sh one two'
+  check script-over-finder "" "finder;key:cmd-e;answer:Work/Shop;wait:600;state" 'at ~/Work/Shop' 'scripts of '
+  check script-typed-meanwhile "" "open;paste:~/Work;key:return;key:cmd-e;type:sh;wait:400;state" 'STATE open'
   # Undoing Move to Trash.
   check trash-undo "" "open;type:contract;key:cmd-k;type:trash;key:return;key:return;wait:300;key:back;key:cmd-a;key:back;wait:100;key:cmd-z;wait:400;state;type:contract;wait:300;state" 'Put back Contract.pdf.' 'rows ["Contract.pdf"'
   check trash-undo-taken "" "$docs;key:down;key:cmd-k;type:trash;key:return;key:return;wait:300;put:Documents/Contract.pdf;key:cmd-z;wait:400;state;read:Documents/Contract.pdf" 'Put back Contract.pdf as Contract 2.pdf.' '"Contract 2.pdf"' 'READ kept'

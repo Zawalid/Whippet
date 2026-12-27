@@ -62,7 +62,7 @@ struct ActionsView: View {
         case .smaller, .join: 330
         case .convert: 300
         case .openWith: 278
-        case .actions: shown.contains { menu.weight($0) != nil } ? 330 : 278
+        case .actions: shown.contains { menu.weight($0) != nil } ? 330 : menu.rows.first?.script != nil ? 290 : 278
         }
     }
 
@@ -146,6 +146,11 @@ struct ActionsView: View {
         case .openInFinder, .showInFinder: "⌘↩"
         case .quickLook: "⇧⌘Y"
         case .space: "⌘S"
+        case .scripts: "⌘E"
+        case .runScript: "↩"
+        case .addWords: "⇥"
+        case .copyCommand: "⌘C"
+        case .showScript: "⌘↩"
         case .copyPath(let form) where form == model.form(isOther: false): "⌘C"
         case .copyPath(let form) where form == model.form(isOther: true): "⌥⌘C"
         case .copyItem: "⇧⌘C"
@@ -163,6 +168,7 @@ struct ActionsView: View {
         case .part(_, let index): Text("\(index + 1)").font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Theme.text3)
         case .action(.run(let command)): CommandIcon(command: command, size: 18)
         case .action(.space): LargestSign().foregroundStyle(Theme.text2)
+        case .action(.scripts), .action(.runScript): PromptSign().foregroundStyle(Theme.text2)
         case .action(let action):
             Image(systemName: symbol(action)).font(.system(size: 13, weight: .medium)).foregroundStyle(isTrash(entry) ? Theme.dangerText : Theme.text2)
         }
@@ -202,7 +208,13 @@ struct ActionsView: View {
         case .moveTo: "folder"
         case .copyTo: "folder.badge.plus"
         case .trash: "trash"
-        case .openInFinder, .showInFinder: "macwindow"
+        case .openInFinder, .showInFinder, .showScript: "macwindow"
+        case .scripts, .runScript: "terminal"
+        case .addWords: "plus"
+        case .copyCommand: "link"
+        case .editScript: "square.and.pencil"
+        case .scriptFolder: "folder"
+        case .forgetRun: "xmark"
         case .run: "circle"
         }
     }

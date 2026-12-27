@@ -31,6 +31,23 @@ func footprint() -> Double {
 func line(_ title: String, _ value: String) { print(title.padding(toLength: 34, withPad: " ", startingAt: 0) + value) }
 
 // `pathbar-bench --size <folder>` only times the size of one folder.
+// What projects can run, only read: `--scripts folder...`, and `--words` for what each of them says.
+if let at = CommandLine.arguments.firstIndex(of: "--scripts") {
+    let finder = ScriptFinder(home: home, rules: rules, git: GitReader.find(), hasAccess: true)
+    for folder in CommandLine.arguments[(at + 1)...] where !folder.hasPrefix("--") {
+        var start = clock.now
+        let near = finder.find(in: folder, isWhole: false), first = clock.now - start
+        start = clock.now
+        let all = finder.find(in: folder, isWhole: true)
+        line((folder as NSString).lastPathComponent, String(format: "%4d near in %4.0f ms, %4d in %4.0f ms", near.scripts.count, milliseconds(first), all.scripts.count, milliseconds(clock.now - start)))
+        if !arguments.contains("--words") { continue }
+        for script in all.scripts {
+            print("  \(script.place) | \(script.command()) | \(script.about)\(script.warning.map { " | WARNS " + $0 } ?? "")\(script.asks().map { " | ASKS " + $0 } ?? "")\(script.needsWords ? " | NEEDS WORDS" : "")")
+            for way in script.ways { print("      \(way.line) | \(way.note)") }
+        }
+    }
+    exit(0)
+}
 if let at = CommandLine.arguments.firstIndex(of: "--size"), CommandLine.arguments.indices.contains(at + 1) {
     let start = clock.now
     let total = FolderSize.count(CommandLine.arguments[at + 1], progress: { _ in }, isCancelled: { false })!

@@ -75,6 +75,7 @@ final class RowDrawing: NSView {
         let end = bounds.maxX - 10
         let side = Theme.iconSize
         if row.kind == .allInside { return drawAll(row, from: x, to: end) }
+        if let words = row.words { return draw(words, from: 12, to: end) }
         if let mark {
             draw(mark, at: x)
             x += Self.markSize + 8
@@ -86,6 +87,7 @@ final class RowDrawing: NSView {
         // The field lies over all of that.
         if isRenaming { return }
         if let space = row.space { return draw(space, row, from: x, to: end) }
+        if let script = row.script { return draw(script, row, from: x, to: end) }
         var edge = end
         if let hit = row.hit { return draw(hit, row, from: x, to: end) }
         if let date = row.date {
@@ -125,6 +127,31 @@ final class RowDrawing: NSView {
         let line = NSMutableAttributedString(string: hit.text, attributes: [.font: Self.lineFont, .foregroundColor: Self.soft])
         for mark in hit.marks where NSMaxRange(mark) <= line.length { line.addAttributes([.font: Self.foundFont, .foregroundColor: Self.accent], range: mark) }
         put(line, at: x, room: end - x, middle: Self.saidLine, cut: .end)
+    }
+
+    /// Its name and right after it what it does, or where it is below and when it was run.
+    private func draw(_ script: ScriptRow, _ row: LauncherRow, from x: CGFloat, to end: CGFloat) {
+        guard let place = script.place else {
+            let name = put(title(row), at: x, room: (end - x) * 0.62)
+            let said = NSAttributedString(string: row.detail, attributes: [.font: Self.lineFont, .foregroundColor: isHighlighted ? Self.soft : Self.dim])
+            put(said, at: x + name + 8, room: end - x - name - 8, cut: .end)
+            return
+        }
+        var edge = end
+        if !script.when.isEmpty {
+            let when = NSAttributedString(string: script.when, attributes: [.font: Self.countFont, .foregroundColor: Self.dim]), width = when.size().width.rounded(.up)
+            put(when, at: end - width, room: width + 1, middle: Self.nameLine)
+            edge -= width + 8
+        }
+        put(title(row), at: x, room: edge - x, middle: Self.nameLine)
+        put(NSAttributedString(string: place, attributes: [.font: Self.lineFont, .foregroundColor: Self.soft]), at: x, room: end - x, middle: Self.saidLine)
+    }
+
+    private static let wordsFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .medium)
+
+    private func draw(_ words: WordsRow, from x: CGFloat, to end: CGFloat) {
+        put(NSAttributedString(string: words.words, attributes: [.font: Self.wordsFont, .foregroundColor: Self.text]), at: x, room: end - x, middle: words.note.isEmpty ? nil : Self.nameLine)
+        put(NSAttributedString(string: words.note, attributes: [.font: Self.lineFont, .foregroundColor: Self.soft]), at: x, room: end - x, middle: Self.saidLine, cut: .end)
     }
 
     private static let hidden: CGFloat = 0.62
@@ -203,8 +230,8 @@ final class RowDrawing: NSView {
         switch row.kind {
         case .command(let command): Icons.app(command.bundleID) ?? Self.terminal
         // By the file's name, since the row says something else.
-        case .newKind, .create: Icons.byType(name: (row.path as NSString).lastPathComponent, isFolder: false)
-        case .allInside: nil
+        case .newKind, .create, .script: Icons.byType(name: (row.path as NSString).lastPathComponent, isFolder: false)
+        case .allInside, .words: nil
         case .item, .inside, .thisFolder: Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder)
         }
     }
@@ -214,7 +241,7 @@ final class RowDrawing: NSView {
         // A line break in a file name must not push the name out of its row.
         let name = row.name.contains(where: \.isNewline) ? String(row.name.map { $0.isNewline ? " " : $0 }) : row.name
         let text = NSMutableAttributedString(string: name, attributes: [.font: Self.nameFont, .foregroundColor: Self.text, .kern: -0.07])
-        guard row.kind == .item, !query.isEmpty else { return text }
+        guard row.kind == .item || row.script != nil, !query.isEmpty else { return text }
         for word in [query] + query.split(separator: " ").map(String.init) {
             let found = (name as NSString).range(of: word, options: [.caseInsensitive, .diacriticInsensitive])
             guard found.location != NSNotFound else { continue }

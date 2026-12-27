@@ -29,6 +29,8 @@ final class PreviewModel {
         case several([LauncherRow], icons: [CGImage])
         /// How much room it takes, with its icon when that is all there is to show.
         case space(SpaceSheet, icon: CGImage?)
+        /// What a script does and how it is run.
+        case script(ScriptSheet)
     }
 
     struct Detail: Equatable, Identifiable {
@@ -148,7 +150,8 @@ final class PreviewModel {
         if marks.count > 1, let new, marks.contains(where: { $0.path == new.path }) { return show(marks) }
         together = []
         // The list is often made again with the same item highlighted.
-        guard new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding else { return }
+        let isScript = if case .script = content { true } else { false }
+        guard isScript || new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding else { return }
         (wanted, finding) = (new, query)
         waiting?.cancel()
         generation += 1
@@ -183,6 +186,20 @@ final class PreviewModel {
             }
         }
     }
+
+    /// Known already, so it is there at once.
+    func show(_ sheet: ScriptSheet?) {
+        waiting?.cancel()
+        generation += 1
+        (waiting, wanted, together, finding, question, mark) = (nil, nil, [], nil, nil, nil)
+        use(nil)
+        (row, problem, page, hasChanges, isDownloading) = (nil, nil, nil, false, false)
+        (content, title, details) = (sheet.map(Content.script) ?? .nothing, sheet?.title ?? "", sheet?.facts.map { Detail($0.label, $0.value) } ?? [])
+        dropFocus()
+    }
+
+    /// Changes with what it is about.
+    var subject: String { if case .script(let sheet) = content { sheet.folder + sheet.command } else { row?.path ?? title } }
 
     private func show(_ marks: [LauncherRow]) {
         guard marks != together else { return }
