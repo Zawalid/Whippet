@@ -207,6 +207,13 @@ public struct GitSettings: Equatable, Sendable {
     public var remoteOfBranch: [String: String] = [:]
     /// Filters the project itself brought, which run programs.
     public var ownFilters: Set<String> = []
+
+    /// For comparing a file as it is now. Git LFS would put a copy of it in the project while doing so.
+    var onlyReading: GitSettings {
+        var new = self
+        new.ownFilters.insert("lfs")
+        return new
+    }
     /// False when one of those has a name that cannot be switched off for certain. Git is not asked anything then.
     public var isSafe = true
 
@@ -267,6 +274,8 @@ public struct GitHub: Equatable, Sendable {
         guard !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
         (owner, name) = (parts[0], parts[1])
     }
+
+    public func page(commit: String) -> URL? { page(branch: nil, path: "", isFolder: true).flatMap { URL(string: "\($0.absoluteString)/commit/\(commit)") } }
 
     /// Without a branch it is the one GitHub shows first.
     public func page(branch: String?, path: String, isFolder: Bool) -> URL? {

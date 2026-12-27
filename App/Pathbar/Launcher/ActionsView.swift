@@ -147,6 +147,10 @@ struct ActionsView: View {
         case .quickLook: "⇧⌘Y"
         case .space: "⌘S"
         case .scripts: "⌘E"
+        case .history: "⌘T"
+        case .openVersion: "↩"
+        case .copyVersion: "⌘C"
+        case .saveVersion: "⌘M"
         case .runScript: "↩"
         case .addWords: "⇥"
         case .copyCommand: "⌘C"
@@ -215,6 +219,12 @@ struct ActionsView: View {
         case .editScript: "square.and.pencil"
         case .scriptFolder: "folder"
         case .forgetRun: "xmark"
+        case .history: HistoryButton.symbol
+        case .openVersion: "arrow.right"
+        case .copyVersion: "square.on.square"
+        case .saveVersion: "square.and.arrow.down"
+        case .openCommit: "arrow.up.right.square"
+        case .copyCommit: "number"
         case .run: "circle"
         }
     }

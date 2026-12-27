@@ -3,7 +3,7 @@ import Foundation
 
 /// What fills the panel when there is nothing to list: why, and what can be done about it.
 public struct EmptyScreen: Equatable, Sendable {
-    public enum Picture: Equatable, Sendable { case folder(String), lock, page, terminal }
+    public enum Picture: Equatable, Sendable { case folder(String), lock, page, terminal, history }
 
     public enum Action: Equatable, Sendable {
         case searchInFinder(String)

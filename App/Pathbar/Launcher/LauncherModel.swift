@@ -108,12 +108,16 @@ final class LauncherModel {
     @ObservationIgnored let weighings: SpaceService
     /// What a project can run is listed in place of its files.
     var scripts: ScriptsView?
+    /// All versions of a file are listed in place of the files.
+    var history: HistoryView?
+    /// Where copies of old versions go: outside of every project.
+    @ObservationIgnored var versionsFolder = URL.temporaryDirectory.appending(path: "Pathbar versions").path(percentEncoded: false)
     /// Before one is run that may send something out or lose something.
     var asking: Asking?
     /// They are being looked for. Any other list that is asked for calls it off.
-    @ObservationIgnored private(set) var scriptsAsked: Int?
+    @ObservationIgnored private(set) var asideAsked: Int?
     /// Set to true when nobody waits for them any more.
-    @ObservationIgnored private var scriptsStop: Flag?
+    @ObservationIgnored private var asideStop: Flag?
     /// For each folder one was in, whether there is something to run.
     var runnable: [String: Bool] = [:]
     @ObservationIgnored var runnableAsked: (folder: String, stopped: Flag)?
@@ -239,6 +243,10 @@ final class LauncherModel {
             self?.pictures.changed([path])
             self?.laid += 1
         }
+        preview.openHistory = { [weak self] row, hash in
+            self?.whenSettled { model in if !model.isAside, model.choosing == nil { model.showHistory(of: row, at: hash) } }
+        }
+        preview.chooseLook = { [weak self] in self?.look($0) }
         git.changed = { [weak self] in self?.preview.marksChanged() }
         git.surveyed = { [weak self] in
             guard let self, self.isOpen, self.listsProjects else { return }
@@ -324,14 +332,15 @@ final class LauncherModel {
     private func forgetFiles() {
         if let was = choosing {
             (nav, contents) = (was.back, nil)
+            if let back = was.history?.back { (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight) }
             // The highlight is looked for again when it opens.
             rows = []
         }
-        callOffScripts()
+        callOffAside()
         // The next time it is asked again.
         runnableAsked?.stopped.withLock { $0 = true }
         runnableAsked = nil
-        if let back = dropScripts() {
+        if let back = dropScripts() ?? dropHistory() {
             (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight)
             rows = []
         }
@@ -373,8 +382,8 @@ final class LauncherModel {
         if background, renaming != nil { return isHeldBack = true }
         if background, staysAsIs { return }
         // What was thrown away here would come back for a moment. It is told when that is read again.
-        if background, isSpaceBehind || scriptsAsked != nil { return }
-        callOffScripts()
+        if background, isSpaceBehind || asideAsked != nil { return }
+        callOffAside()
         (isHeldBack, staysAsIs) = (false, false)
         generation += 1
         outdated.withLock { $0 = true }
@@ -383,7 +392,7 @@ final class LauncherModel {
             isSettled = false
             return
         }
-        if scripts != nil { return refreshScripts(background: background) }
+        if isAside { return refreshAside(background: background) }
         if isInside, canFilter { return refreshInside(background: background) }
         lookBesideNames(background: background)
         if nav.listed == nil, nav.query.isEmpty, kind == nil {
@@ -438,29 +447,36 @@ final class LauncherModel {
         if !isSettled, contents == nil, folder != nil, !background { clear() }
     }
 
-    private func refreshScripts(background: Bool) {
+    private func refreshAside(background: Bool) {
         beside.outdated.withLock { $0 = true }
         beside.start?.cancel()
         (beside.found, beside.isAwaited, contents, finding) = (nil, false, nil, nil)
-        apply(ListJob.Outcome(list: scriptList), keepsHighlight: background)
+        apply(ListJob.Outcome(list: history == nil ? scriptList : versionList), keepsHighlight: background)
     }
 
-    /// Keys that act on a row wait for the scripts from now on. Returns the number of this question.
-    func awaitScripts(_ stopped: Flag) -> Int {
-        callOffScripts()
-        scriptsStop = stopped
+    /// Keys that act on a row wait for what is listed in place of the files from now on. Returns the number of this question.
+    func awaitAside(_ stopped: Flag) -> Int {
+        callOffAside()
+        asideStop = stopped
         generation += 1
         outdated.withLock { $0 = true }
-        (isSettled, scriptsAsked) = (false, generation)
+        (isSettled, asideAsked) = (false, generation)
         return generation
     }
 
     /// They came, and the rest of the project is still read.
-    func haveScripts() { (scriptsAsked, scriptsStop) = (nil, nil) }
+    func haveAside() { (asideAsked, asideStop) = (nil, nil) }
 
-    private func callOffScripts() {
-        scriptsStop?.withLock { $0 = true }
-        haveScripts()
+    /// Nothing comes in place of what is listed, which is brought up to date where it may move.
+    func keepList() {
+        haveAside()
+        isSettled = true
+        refresh(background: true)
+    }
+
+    private func callOffAside() {
+        asideStop?.withLock { $0 = true }
+        haveAside()
     }
 
     private func refreshInside(background: Bool) {
@@ -714,7 +730,7 @@ final class LauncherModel {
 
     /// The folder shown whose order can be chosen.
     var orderedFolder: String? { nav.isPath ? nil : nav.folder }
-    var showsOrder: Bool { orderedFolder != nil && choosing == nil && scripts == nil }
+    var showsOrder: Bool { orderedFolder != nil && choosing == nil && !isAside }
     var isNewestFirst: Bool { orderedFolder.map(isNewest) ?? false }
 
     func toggleNewest() {
@@ -746,7 +762,7 @@ final class LauncherModel {
     }
 
     /// Whether the menu has any use here: not among folders to move to, nor in a path being written.
-    var canFilter: Bool { choosing == nil && !nav.isPath && scripts == nil }
+    var canFilter: Bool { choosing == nil && !nav.isPath && !isAside }
 
     // MARK: Typing and moving
 
@@ -759,6 +775,7 @@ final class LauncherModel {
         (menu, dropMenu, left, isReopening) = (nil, nil, nil, false)
         (asksToOpen, asking) = (false, nil)
         if scripts != nil { return editedScripts(new) }
+        if history != nil { return editedHistory(new) }
         // Something new typed over what was there is a new search, for names first.
         if let insideBefore, !new.hasPrefix(insideBefore), !insideBefore.hasPrefix(new) || new.count < 2 { (isInside, showsSoFar) = (false, false) }
         insideBefore = nil
@@ -775,6 +792,7 @@ final class LauncherModel {
     func editPath(withText: Bool = false) {
         menu = nil
         dropScripts()
+        dropHistory()
         if isAskingFinder { return whenSettled { $0.editPath(withText: withText) } }
         guard nav.editPath(withText: withText) else { return }
         (left, isReopening) = (nil, false)
@@ -790,6 +808,7 @@ final class LauncherModel {
     /// The words that are looked for in names, for the rows to colour.
     var words: String {
         if let scripts { return scripts.words == nil ? scripts.text.trimmingCharacters(in: .whitespaces) : "" }
+        if let history { return history.text.trimmingCharacters(in: .whitespaces) }
         if let reading { return TypedSearch(reading).words }
         return typed.flatMap { $0.filter == nil ? nil : $0.words } ?? nav.query
     }
@@ -816,6 +835,7 @@ final class LauncherModel {
 
     private func goUp() {
         if scripts != nil { return leaveScripts() }
+        if history != nil { return leaveHistory() }
         if isAskingFinder { return whenSettled { $0.goUp() } }
         guard nav.goUp() else { return }
         (waiting, left, isReopening, isSpaceUsed) = ([], nil, false, false)
@@ -846,6 +866,16 @@ final class LauncherModel {
         if choosing != nil, let isUsed = handleChoosing(key) { return isUsed }
         if asking != nil { return handleAsking(key) }
         if scripts != nil, let isUsed = handleScripts(key) { return isUsed }
+        if history != nil, let isUsed = handleHistory(key) { return isUsed }
+        // What is pressed while something else is about to be listed is for that.
+        if asideAsked != nil {
+            switch key {
+            case .actions, .changes, .finder, .moveTo, .copyPath, .copyItem, .quickLook, .rename, .stepIn, .enter, .run:
+                whenSettled { _ = $0.handle(key) }
+                return true
+            default: break
+            }
+        }
         let isConfirmed = asksToOpen
         asksToOpen = false
         switch key {
@@ -888,6 +918,7 @@ final class LauncherModel {
         case .newest: toggleNewest()
         case .largest: showLargest()
         case .scripts: toggleScripts()
+        case .history: toggleHistory()
         case .quickLook: whenSettled { model in model.item.map(model.toggleLarge) }
         case .preview: togglePreview()
         case .changes: return preview.finds != nil ? preview.step(1) : preview.toggleChanges()
@@ -938,6 +969,7 @@ final class LauncherModel {
     /// While the action list is open every key is for it, and acts on the item it was opened for.
     private func handleInMenu(_ key: LauncherKey, _ rows: [LauncherRow]) {
         if let row = rows.first, row.script != nil, handleInScriptMenu(key, row) { return }
+        if history != nil, handleInHistoryMenu(key, rows) { return }
         switch key {
         case .close, .actions: closeMenu()
         case .run: if let entry = menu?.selected { choose(entry) }
@@ -956,6 +988,7 @@ final class LauncherModel {
         case .newest: toggleNewest()
         case .largest: if rows.count == 1, rows[0].isFolder { perform(.space, rows) }
         case .scripts: if menu?.offers(.scripts) == true { perform(.scripts, rows) }
+        case .history: if menu?.offers(.history) == true { perform(.history, rows) }
         case .finder: perform(.showInFinder, rows)
         case .quickLook: if rows.count == 1, rows[0].isItem, !rows[0].isFolder { perform(.quickLook, rows) }
         case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), rows)
@@ -981,6 +1014,7 @@ final class LauncherModel {
         case .inside: openInside(row)
         case .allInside: toggleInside()
         case .script: run(script: row)
+        case .version: open(version: row)
         case .words: break
         }
     }
@@ -991,6 +1025,7 @@ final class LauncherModel {
         if renaming != nil { return cancelRenaming() }
         guard isSettled, rows.indices.contains(index) else { return }
         if scripts != nil { return clickScript(index) }
+        if history != nil { return highlight(index) }
         (asksToOpen, isSpaceUsed) = (false, true)
         if choosing == nil, flags.contains(.command) || flags.contains(.shift) { return markClicked(index, through: flags.contains(.shift)) }
         (highlighted, anchor, column) = (index, rows[index].id, nil)
@@ -1042,7 +1077,7 @@ final class LauncherModel {
     }
 
     private func type(_ text: String) {
-        if scripts != nil { scripts?.text = text } else { _ = nav.edit(text) }
+        if scripts != nil { scripts?.text = text } else if history != nil { history?.text = text } else { _ = nav.edit(text) }
         focusToken += 1
         selection = nil
         setNotice(nil)
@@ -1142,15 +1177,19 @@ final class LauncherModel {
     func leave(_ rows: [LauncherRow], _ work: @escaping @MainActor (Outside) async throws -> Void) {
         act(onAll: rows) { model in
             for row in rows { model.record(row, opened: true) }
-            if !model.isKept { model.close() }
-            let (outside, closed) = (model.outside, model.session)
-            Task {
-                do {
-                    try await work(outside)
-                } catch {
-                    if closed == model.session { model.reopen() }
-                    model.report(error)
-                }
+            model.leave(work)
+        }
+    }
+
+    func leave(_ work: @escaping @MainActor (Outside) async throws -> Void) {
+        if !isKept { close() }
+        let (outside, closed) = (outside, session)
+        Task {
+            do {
+                try await work(outside)
+            } catch {
+                if closed == session { reopen() }
+                report(error)
             }
         }
     }
@@ -1285,6 +1324,10 @@ final class LauncherModel {
             if layout.isPreviewShown { preview.show(empty == nil ? scriptSheet : nil) }
             return
         }
+        if history != nil {
+            if layout.isPreviewShown { preview.show(empty == nil ? versionQuestion : nil) }
+            return
+        }
         if let selected { lookForEditor(of: selected) }
         if large != nil, large != selected?.path { if let selected, selected.exists { enlarge(selected) } else { large = nil } }
         if layout.isPreviewShown { preview.follow(empty == nil ? selected : nil, among: marks.contains { $0.space != nil } ? current(marks) : marks, finding: selected?.hit == nil ? nil : finding, space: spaceQuestion) }
@@ -1298,6 +1341,10 @@ final class LauncherModel {
 
     /// A folder is gone into; anything that can be read takes the keyboard.
     private func stepIn() {
+        if history != nil {
+            if layout.isPreviewShown, preview.canStepIn { focusPreview() }
+            return
+        }
         if let row = selected, row.kind == .item, row.isFolder { return enter(row) }
         if layout.isPreviewShown, preview.canStepIn, preview.row?.path == selected?.path { focusPreview() }
     }
@@ -1332,7 +1379,7 @@ final class LauncherModel {
     private func openMenu(for row: LauncherRow, isProject: Bool) {
         let (rows, canChange) = ([row], !ProtectedPlaces.mustStay(row.path, home: home))
         func actions(_ state: GitState?) -> [ItemAction] {
-            ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject)
+            ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject, hasHistory: hasHistory(row, state))
         }
         menu = ActionMenu(rows: rows, actions: actions(git.state(for: row.path)))
         askGit(about: row) { [weak self] state in
@@ -1448,6 +1495,12 @@ final class LauncherModel {
         case .folderSize: countSize(row)
         case .space: showSpace(in: row)
         case .scripts: showScripts(of: row)
+        case .history: showHistory(of: row)
+        case .openVersion: open(version: row)
+        case .copyVersion: copyText(ofVersion: row)
+        case .saveVersion: save(version: row)
+        case .openCommit: openCommit()
+        case .copyCommit: copyCommit(of: row)
         case .runScript: run(script: row)
         case .addWords: addWords(to: row)
         case .copyCommand: copyCommand()

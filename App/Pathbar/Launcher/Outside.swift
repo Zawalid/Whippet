@@ -70,6 +70,10 @@ struct Outside {
         isCopy ? FileWork.copy(paths, into: folder, progress: progress, isStopped: isStopped)
             : FileWork.move(paths, into: folder, trash: Self.trashed, progress: progress, isStopped: isStopped)
     }
+    /// Puts a copy of an old version in a folder, and says what it is called there.
+    var save: @Sendable (_ path: String, _ folder: String, _ isProgram: Bool) -> Result<String, FileWork.Problem> = { path, folder, isProgram in
+        do throws(FileWork.Problem) { return .success(try FileWork.save(path, into: folder, isProgram: isProgram)) } catch { return .failure(error) }
+    }
     var undo: @Sendable (_ done: [FileWork.Done]) -> FileWork.Result = { FileWork.undo($0, trash: Self.trashed) }
 
     /// New files from these, each beside its original.

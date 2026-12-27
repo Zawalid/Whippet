@@ -59,7 +59,10 @@ struct ActionMenu {
     private(set) var parts: [LauncherRow]
     private(set) var pages: [String: (pages: Making.Pages, bytes: Int64)] = [:]
 
-    init(rows: [LauncherRow], actions: [ItemAction]) { (self.rows, self.actions, parts) = (rows, actions, rows) }
+    /// What it is about, where the names of the rows do not say it.
+    let title: String?
+
+    init(rows: [LauncherRow], actions: [ItemAction], title: String? = nil) { (self.rows, self.actions, parts, self.title) = (rows, actions, rows, title) }
 
     func offers(_ action: ItemAction) -> Bool { actions.contains(action) }
 
@@ -68,7 +71,7 @@ struct ActionMenu {
     private var isPictures: Bool { rows.allSatisfy { PreviewKind.of($0.name) == .picture } }
 
     /// What it is about.
-    var name: String { LauncherModel.name(rows) }
+    var name: String { title ?? LauncherModel.name(rows) }
     /// The same, and of what kind they are when there are several.
     var kindName: String {
         guard rows.count > 1, !rows.contains(where: \.isFolder) else { return name }

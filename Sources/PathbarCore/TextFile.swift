@@ -13,15 +13,22 @@ public struct TextFile: Equatable, Sendable {
 
     static let lineLimit = 5000
 
+    init(text: String, lines: Int, isCut: Bool, isShortened: Bool) { (self.text, self.lines, self.isCut, self.isShortened) = (text, lines, isCut, isShortened) }
+
     /// Nil when it cannot be read or is not text. Never downloads a file kept in the cloud.
     public static func read(_ path: String, limit: Int = 2 << 20) -> TextFile? {
         guard var data = bytes(path, limit + 1) else { return nil }
         let isCut = data.count > limit
         if isCut { data.removeLast(data.count - limit) }
-        guard let text = decode(data, isCut: isCut) else { return nil }
-        let (short, isShortened) = shortened(text)
+        return TextFile(data, isCut: isCut)
+    }
+
+    /// Nil when it is not text.
+    public init?(_ data: Data, isCut: Bool) {
+        guard let text = Self.decode(data, isCut: isCut) else { return nil }
+        let (short, isShortened) = Self.shortened(text)
         let breaks = short.utf8.count { $0 == 0x0A }
-        return TextFile(text: short, lines: short.isEmpty ? 0 : breaks + (short.utf8.last == 0x0A ? 0 : 1), isCut: isCut, isShortened: isShortened)
+        self.init(text: short, lines: short.isEmpty ? 0 : breaks + (short.utf8.last == 0x0A ? 0 : 1), isCut: isCut, isShortened: isShortened)
     }
 
     /// All of a text file as it is. Nil when it is longer than `limit` bytes.
@@ -29,6 +36,9 @@ public struct TextFile: Equatable, Sendable {
         guard let data = bytes(path, limit + 1), data.count <= limit else { return nil }
         return decode(data, isCut: false)
     }
+
+    /// All of it, as it is. Nil when it is not text.
+    public static func string(_ data: Data) -> String? { decode(data, isCut: false) }
 
     private static func bytes(_ path: String, _ count: Int) -> Data? {
         withDownloads(allowed: false) {

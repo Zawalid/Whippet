@@ -32,6 +32,9 @@ struct TextPreview: NSViewRepresentable {
     let lineStarts: [Int]
     /// For lines that changed: what became of each one.
     var signs: [GitDiff.Line.Kind?] = []
+    /// Lines to colour beside their numbers, and the one to begin with, both counted from 0.
+    var added: [Int] = []
+    var first: Int?
     let wraps: Bool
     let model: PreviewModel
     /// What was looked for, and which one of them is shown.
@@ -56,7 +59,7 @@ struct TextPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> CodeView { CodeView() }
 
     func updateNSView(_ view: CodeView, context: Context) {
-        view.show(text, lineStarts, signs, wraps: wraps)
+        view.show(text, lineStarts, signs, added: added, first: first, wraps: wraps)
         view.mark(marks, place)
         model.scroller = view
     }
@@ -111,7 +114,7 @@ final class CodeView: NSScrollView, PreviewScroller {
 
     @objc private func moved() { numbers.needsDisplay = true }
 
-    func show(_ new: NSAttributedString, _ starts: [Int], _ signs: [GitDiff.Line.Kind?], wraps: Bool) {
+    func show(_ new: NSAttributedString, _ starts: [Int], _ signs: [GitDiff.Line.Kind?], added: [Int] = [], first: Int? = nil, wraps: Bool) {
         guard new !== shown else { return }
         shown = new
         // Long lines of code go on to the right, where the eye expects them; other text is read as it wraps.
@@ -127,16 +130,20 @@ final class CodeView: NSScrollView, PreviewScroller {
         marked = ([], 0)
         let places = signs.isEmpty ? starts : Self.starts(of: new.string)
         lines.signs = Dictionary(zip(places, signs).compactMap { place, sign in sign.map { (place, $0) } }, uniquingKeysWith: { $1 })
-        (numbers.signs, numbers.starts) = (signs, places)
+        for line in added where places.indices.contains(line) { lines.signs[places[line]] = .added }
+        (numbers.signs, numbers.added, numbers.starts) = (signs, Set(added), places)
         // A page to read has no numbers, and more room around it.
         rulersVisible = !places.isEmpty
         // Colours stop at the edge of the text, so beside signs its margin is part of the lines.
-        text.textContainer?.lineFragmentPadding = signs.isEmpty ? 5 : 11
-        text.textContainerInset = places.isEmpty ? NSSize(width: 14, height: 16) : NSSize(width: signs.isEmpty ? 6 : 0, height: 12)
+        text.textContainer?.lineFragmentPadding = signs.isEmpty && added.isEmpty ? 5 : 11
+        text.textContainerInset = places.isEmpty ? NSSize(width: 14, height: 16) : NSSize(width: signs.isEmpty && added.isEmpty ? 6 : 0, height: 12)
         text.setSelectedRange(NSRange(location: 0, length: 0))
-        contentView.scroll(to: .zero)
+        contentView.scroll(to: NSPoint(x: start, y: 0))
         reflectScrolledClipView(contentView)
         numbers.needsDisplay = true
+        guard let first, places.indices.contains(first) else { return }
+        // Once it has its size.
+        DispatchQueue.main.async { [weak self] in if self?.shown === new { self?.reveal(NSRange(location: places[first], length: 0)) } }
     }
 
     /// Colours what was looked for and brings one of them into view.
@@ -160,6 +167,9 @@ final class CodeView: NSScrollView, PreviewScroller {
         lines.addTemporaryAttributes(isShown ? [.backgroundColor: NSColor(Theme.accent), .foregroundColor: NSColor(Theme.accentInk)] : [.backgroundColor: NSColor(Theme.found)], forCharacterRange: range)
     }
 
+    /// Where the text begins beside the numbers, which lie over its left side.
+    private var start: CGFloat { -contentView.contentInsets.left }
+
     /// A third from the top, where the lines around it can be read too.
     private func reveal(_ range: NSRange) {
         guard let container = text.textContainer, NSMaxRange(range) <= text.textStorage?.length ?? 0 else { return }
@@ -170,7 +180,7 @@ final class CodeView: NSScrollView, PreviewScroller {
         var origin = clip.bounds.origin
         if frame.minY < origin.y + 24 || frame.maxY > origin.y + clip.bounds.height - 24 { origin.y = frame.minY - clip.bounds.height / 3 }
         let width = clip.bounds.width - (rulersVisible ? numbers.ruleThickness : 0)
-        origin.x = frame.maxX > width - 16 ? frame.minX - width / 3 : 0
+        origin.x = frame.maxX > width - 16 ? frame.minX - width / 3 : start
         clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
         reflectScrolledClipView(clip)
     }
@@ -232,6 +242,8 @@ private final class ColouredLines: NSLayoutManager {
 private final class LineNumbers: NSRulerView {
     private let text: NSTextView
     var signs: [GitDiff.Line.Kind?] = []
+    /// Lines whose number is coloured with them.
+    var added: Set<Int> = []
     /// Set after the signs.
     var starts: [Int] = [] { didSet { ruleThickness = signs.isEmpty ? CGFloat(max(String(starts.count).count, 2)) * 7.3 + 22 : 24 } }
 
@@ -278,6 +290,10 @@ private final class LineNumbers: NSRulerView {
                 NSRect(x: 0, y: top, width: ruleThickness, height: line.height).fill()
                 sign.draw(at: NSPoint(x: 11, y: top + (line.height - sign.size().height) - 1))
                 continue
+            }
+            if added.contains(index), let colour = ColouredLines.colour(.added) {
+                colour.setFill()
+                NSRect(x: 0, y: convert(NSPoint(x: 0, y: line.minY + text.textContainerOrigin.y), from: text).y, width: ruleThickness, height: line.height).fill()
             }
             let label = NSAttributedString(string: String(index + 1), attributes: Self.attributes)
             let size = label.size()

@@ -182,9 +182,11 @@ struct GitTests {
 @Suite(.enabled(if: GitReader.find() != nil))
 struct GitReaderTests {
     /// A folder of projects, gone with the test.
-    private final class Place {
+    final class Place {
         let folder: String
         let reader = GitReader.find()!
+        /// Who commits next, and when.
+        var (author, date) = ("Ada", "2026-12-01T10:00:00Z")
 
         init() {
             let path = NSTemporaryDirectory() + "pathbar-git-" + UUID().uuidString
@@ -208,8 +210,8 @@ struct GitReaderTests {
             process.executableURL = URL(filePath: reader.program)
             process.arguments = ["-C", folder + "/" + project] + words
             process.environment = [
-                "HOME": folder, "PATH": "/usr/bin:/bin", "GIT_AUTHOR_DATE": "2026-12-01T10:00:00Z", "GIT_COMMITTER_DATE": "2026-12-01T10:00:00Z",
-                "GIT_AUTHOR_NAME": "Ada", "GIT_AUTHOR_EMAIL": "ada@example.com", "GIT_COMMITTER_NAME": "Ada", "GIT_COMMITTER_EMAIL": "ada@example.com",
+                "HOME": folder, "PATH": "/usr/bin:/bin", "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": "2026-12-01T10:00:00Z",
+                "GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": author.lowercased() + "@example.com", "GIT_COMMITTER_NAME": "Ada", "GIT_COMMITTER_EMAIL": "ada@example.com",
             ]
             (process.standardOutput, process.standardError) = (pipe, FileHandle.nullDevice)
             try! process.run()

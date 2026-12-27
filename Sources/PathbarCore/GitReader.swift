@@ -8,6 +8,10 @@ public struct GitReader: Sendable {
     let program: String
     /// Nobody waits longer than this for one answer.
     let patience: Double
+    /// Nobody waits for the answer any more. Asked now and then.
+    public var isStopped: @Sendable () -> Bool = { false }
+    /// What this app was started with.
+    var own = ProcessInfo.processInfo.environment
 
     /// The real programs. `/usr/bin/git` only passes on to one of them, and offers to install tools when there is none.
     public static let places = [
@@ -56,13 +60,19 @@ public struct GitReader: Sendable {
         return settings.isSafe ? settings : nil
     }
 
-    public func state(of root: String) -> GitState? {
+    public func state(of root: String) -> GitState? { state(of: root, only: nil) }
+
+    /// Only what changed in one file, which is much sooner known. One that has another name since the last commit looks new.
+    public func state(of root: String, for path: String) -> GitState? { state(of: root, only: path) }
+
+    private func state(of root: String, only path: String?) -> GitState? {
         guard let settings = settings(of: root) else { return nil }
-        guard let status = run(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"], in: root, settings),
+        let names = path.map { ["--"] + GitState(root: root, branch: nil).spellings(of: $0) } ?? []
+        guard let status = run(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"] + names, in: root, settings),
             status.code == 0, var state = GitState(root: root, status: status.data) else { return nil }
         state.settings = settings
         // A branch that follows no other: what none of the remotes has.
-        if state.upstream == nil, state.hasCommits, !settings.remotes.isEmpty,
+        if path == nil, state.upstream == nil, state.hasCommits, !settings.remotes.isEmpty,
             let count = run(["rev-list", "--count", "HEAD", "--not", "--remotes"], in: root, settings), count.code == 0 {
             state.ahead = Int(String(decoding: count.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         }
@@ -110,19 +120,22 @@ public struct GitReader: Sendable {
     }
 
     /// The last commit of a whole project, without looking at its files.
-    public func lastCommit(of root: String) -> GitCommit? {
+    public func lastCommit(of root: String) -> GitCommit? { quickState(of: root).flatMap { commit($0) } }
+
+    /// Enough to ask about commits, without looking at any file.
+    public func quickState(of root: String) -> GitState? {
         guard let settings = settings(of: root) else { return nil }
         var state = GitState(root: root, branch: nil)
         state.settings = settings
-        return commit(state)
+        return state
     }
 
     /// What changed in a file since the last commit, committed soon or not.
     public func diff(_ state: GitState, path: String) -> GitDiff? {
         guard state.hasCommits, let change = state.change(at: path) else { return nil }
         let words = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--submodule=short", "--ignore-submodules=dirty", "--unified=2", "-M", "HEAD", "--"]
-        guard let answer = run(words + [change.from, change.path].compactMap(\.self), in: state.root, state.settings, limit: 2 << 20), answer.code == 0 || answer.isCut else { return nil }
-        return GitDiff(answer.data, isCut: answer.isCut)
+        guard let answer = run(words + [change.from, change.path].compactMap(\.self), in: state.root, state.settings.onlyReading, limit: 2 << 20), answer.code == 0 || answer.isCut else { return nil }
+        return GitDiff(answer.data, isCut: answer.isCut).flatMap { $0.isElsewhere ? nil : $0 }
     }
 
     /// Its page on GitHub, on the first branch there that has it. Nil when none does, as this Mac last heard.
@@ -165,7 +178,7 @@ public struct GitReader: Sendable {
         do { try process.run() } catch { return nil }
         try? pipe.fileHandleForWriting.close()
         let end = Date.now.addingTimeInterval(patience)
-        let read = Self.read(pipe.fileHandleForReading.fileDescriptor, until: end, limit: limit)
+        let read = read(pipe.fileHandleForReading.fileDescriptor, until: end, limit: limit)
         if read?.isCut != false { process.terminate() }
         if isDone.wait(timeout: .now() + (read == nil ? 0.2 : max(end.timeIntervalSinceNow, 0.2))) == .timedOut {
             kill(process.processIdentifier, SIGKILL)
@@ -175,13 +188,15 @@ public struct GitReader: Sendable {
     }
 
     /// Nil when it took too long.
-    private static func read(_ file: Int32, until end: Date, limit: Int) -> (data: Data, isCut: Bool)? {
+    private func read(_ file: Int32, until end: Date, limit: Int) -> (data: Data, isCut: Bool)? {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 1 << 16)
         while true {
             var wanted = pollfd(fd: file, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&wanted, 1, Int32(max(end.timeIntervalSinceNow * 1000, 0)))
+            let ready = poll(&wanted, 1, Int32(min(max(end.timeIntervalSinceNow * 1000, 0), 50)))
             if ready < 0, errno == EINTR { continue }
+            if isStopped() { return nil }
+            if ready == 0, end.timeIntervalSinceNow > 0 { continue }
             guard ready > 0 else { return nil }
             let got = Darwin.read(file, &buffer, buffer.count)
             if got < 0, errno == EINTR { continue }
@@ -193,7 +208,6 @@ public struct GitReader: Sendable {
 
     /// Settings given this way win over the project's own.
     private func environment(_ root: String, _ settings: GitSettings) -> [String: String] {
-        let own = ProcessInfo.processInfo.environment
         var environment = [
             "HOME": own["HOME"] ?? NSHomeDirectory(), "PATH": "\((program as NSString).deletingLastPathComponent):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
             "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",

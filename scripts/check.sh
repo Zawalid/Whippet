@@ -119,6 +119,42 @@ runnables() {
   touch "$1/Plain/notes.txt"
 }
 
+# Past has files with several versions: code.swift with another name before and lines that are not committed, `une idée.md`
+# by two people, tint.png twice, tool.sh and blob.bin, film.psd kept elsewhere, and never.txt that was never committed.
+histories() {
+  local past="$1/Past" n
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  mkdir -p "$past"
+  git init -q -b main "$past"
+  keep() {
+    export GIT_AUTHOR_NAME="${3:-Me}" GIT_COMMITTER_NAME="${3:-Me}" GIT_AUTHOR_EMAIL="${3:-me}@example.com" GIT_COMMITTER_EMAIL="${3:-me}@example.com" GIT_AUTHOR_DATE="$2T10:20:00" GIT_COMMITTER_DATE="$2T10:20:00"
+    git -C "$past" add -A && git -C "$past" commit -qm "$1"
+  }
+  { echo 'final class Door {'; for n in $(seq 40); do echo "    let a$n = $n"; done; echo '}'; } >"$past/old door.swift"
+  printf '#!/bin/sh\ntouch "%s/../RAN"\n' "$1" >"$past/tool.sh" && chmod +x "$past/tool.sh"
+  printf 'a\0b' >"$past/blob.bin"
+  printf 'first\n' >"$past/une idée.md"
+  mkdir "$past/one" "$past/two" && echo one >"$past/one/same.txt" && echo second >"$past/two/same.txt"
+  printf 'version https://git-lfs.github.com/spec/v1\\noid sha256:2\\nsize 2\\n' >"$past/rows.csv"
+  : >"$past/empty.txt" && printf '<plist version="1.0"><dict><key>a</key><string>b</string></dict></plist>' >"$past/kept.plist" && plutil -convert binary1 "$past/kept.plist"
+  cp "$1/../Downloads/dot.png" "$past/tint.png"
+  printf 'version https://git-lfs.github.com/spec/v1\noid sha256:1\nsize 2\n' >"$past/film.psd"
+  keep 'feat: start' 2025-10-05
+  sed -i '' 's/a20 = 20/a20 = 21/' "$past/old door.swift" && printf 'first\nsecond\n' >"$past/une idée.md"
+  keep 'fix(door): count one more' 2025-11-08 sara
+  git -C "$past" mv 'old door.swift' code.swift
+  sips -z 60 90 "$past/tint.png" >/dev/null
+  keep 'chore: a better name' 2025-11-20
+  printf 'a\0c' >"$past/blob.bin" && echo 'exit 0' >>"$past/tool.sh"
+  sed -i '' '/let a30/d' "$past/code.swift"
+  keep 'feat: less of it' 2025-12-06
+  git init -q --bare "$1/far" && git -C "$past" remote add origin "$1/far" && git -C "$past" push -q origin main~1:refs/heads/main
+  git -C "$past" config remote.origin.url git@github.com:me/past.git
+  echo '// more' >>"$past/code.swift"
+  echo x >"$past/never.txt"
+  (cd "$past" && find . -type f -exec stat -f '%N %z %m %p' {} + | sort) >"$1/../before"
+}
+
 check() {
   local name="$1" options="$2" script="$3" home
   [[ "$name" == *"$ONLY"* ]] || return 0
@@ -134,6 +170,7 @@ check() {
   [[ "$name" == make-long* ]] && head -c 150000000 /dev/urandom >"$home/Documents/Making/Trip/film.bin"
   [[ "$name" == space-* ]] && weights "$home/Work"
   [[ "$name" == script-* ]] && runnables "$home/Work"
+  [[ "$name" == history-* ]] && histories "$home/Work"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -146,6 +183,11 @@ check() {
         grep -qF -- "$line" "$OUT/$name" || failed+="    should say: $line"$'\n'
       fi
     done
+    # Nothing in the project is another than before.
+    if [[ "$name" == history-* && "$name" != *-touches* ]]; then
+      (cd "$home/Work/Past" && find . -type f -exec stat -f '%N %z %m %p' {} + | sort) | cmp -s - "$home/before" || failed+="    the project is not as it was"$'\n'
+      [ -e "$home/RAN" ] && failed+="    ran something"$'\n'
+    fi
     if [ -z "$failed" ]; then echo "ok    $name"; else printf 'FAIL  %s\n%s' "$name" "$failed"; fi
   } &
   # Four at a time.
@@ -473,6 +515,47 @@ run() {
   check space-empty "" "open;paste:~/Documents/Studies;key:return;key:cmd-s;wait:300;state;key:cmd-s;wait:200;state;key:cmd-s;wait:300;state" 'by size In here' 'note No files over 1 MB in here' 'note No build folders in here'
   # Running what a project can run. Nothing is ever started: only what Warp would have been given is looked at.
   local shop="open;paste:~/Work/Shop;key:return;wait:200;key:cmd-e;wait:500"
+  local past="open;paste:~/Work/Past/;key:return;wait:100" door
+  door="$past;type:code.sw;wait:300;key:cmd-t;wait:600"
+  check history-part "" "$past;type:code.sw;wait:900;preview" 'PART 4 versions ["feat: less of it, 6 December 2025", "chore: a better name, 20 November 2025"]'
+  check history-part-click "" "$past;type:code.sw;wait:900;click:600,420;wait:600;state" 'history of code.swift | 4 versions' 'highlight "chore: a better name"' 'at ~/Work/Past text ""'
+  check history-part-all "" "$past;type:code.sw;wait:900;click:600,452;wait:600;state" 'history of code.swift | 4 versions' 'highlight "Not committed yet"'
+  check history-no-part "" "$past;type:never;wait:900;preview;key:esc;state;open;paste:~/Downloads/code.swift;wait:900;preview" 'of "never.txt"' 'of "code.swift"' 'no:PART'
+  check history-list "" "$door;state;preview" 'history of code.swift | 4 versions | since 5 October 2025' 'SECTION Now' 'SECTION December 2025' 'SECTION November 2025' 'SECTION October 2025' 'VERSION Not committed yet | Today at' 'VERSION feat: less of it | 6 December 2025, Me | +0 -1' 'VERSION chore: a better name | 20 November 2025, Me, renamed |' 'VERSION fix(door): count one more | 8 November 2025, sara | +1 -1' 'VERSION feat: start | 5 October 2025, Me | +42' 'version "Not committed yet" Changed today at' 'alone lines [Line 40, final class Door|    let a40 = 40|}|// more] +1 -0' 'Compared with 6 December 2025 at 10:20'
+  check history-looks "" "$door;key:down;key:down;key:down;wait:300;preview;key:cmd-g;wait:300;preview;key:cmd-g;wait:300;preview;key:cmd-g;wait:300;preview" 'version "fix(door): count one more" 8 November 2025 at 10:20, sara changes lines [Line 19, final class Door|let a18 = 18|let a19 = 19|let a20 = 20|let a20 = 21|let a21 = 21|let a22 = 22] +1 -1' 'since lines [Line ' 'whole whole [final class Door {|' 'green [20] from 20' 'Lines 1 added, 1 removed, Changed with it 1 other file'
+  check history-renamed "" "$door;key:down;key:down;wait:300;preview;key:down;key:cmd-c;wait:300;state" 'at 10:20, Me, renamed from old door.swift changes says [Only its name changed]' 'Name before old door.swift' 'COPY text("final class Door {\n' 'Copied the text of 8 November 2025 at 10:20.'
+  check history-switch-click "" "$door;key:down;wait:300;click:800,145;wait:300;preview" 'version "feat: less of it"' 'whole whole ['
+  check history-since-nothing "" "$past;type:tool;wait:200;key:cmd-t;wait:600;key:cmd-g;wait:300;preview" 'since says [Nothing has changed since then]'
+  check history-find "" "$door;type:sara;wait:200;state;key:esc;wait:200;state" 'rows ["fix(door): count one more"]' '| 1 found |' 'STATE open at ~/Work/Past text "code.sw" highlight "code.swift"'
+  check history-find-month "" "$door;type:november;wait:200;state" 'rows ["chore: a better name", "fix(door): count one more"]'
+  check history-find-none "" "$door;type:zzz;wait:200;state;key:return;wait:100;state" 'empty "No version with “zzz”"' 'choice "Show all"' '| 4 versions |'
+  check history-open "" "$door;key:down;key:down;key:down;key:return;wait:600;state;list:Versions" 'OPEN ' 'Versions/' '/old door (8 November 2025 10.20).swift' 'old door (8 November 2025 10.20).swift 444' 'STATE closed'
+  check history-open-now "" "$door;key:return;wait:400" '/Work/Past/code.swift' 'OPEN ' 'no:Versions/'
+  check history-open-script "" "$past;type:tool;key:cmd-t;wait:600;key:return;wait:500;list:Versions" 'EDIT ' 'tool (6 December 2025 10.20).sh WITH Zed.app' 'tool (6 December 2025 10.20).sh 444' 'no:OPEN'
+  check history-save "" "$door;key:down;key:cmd-m;wait:600;state;type:docum;wait:300;key:return;wait:500;state;list:Documents" 'choosing Save code (6 December 2025 10.20).swift to' 'SAVE code (6 December 2025 10.20).swift TO ' 'Saved code (6 December 2025 10.20).swift to Documents.' 'FILE code (6 December 2025 10.20).swift 644' 'history of code.swift | 4 versions' 'highlight "feat: less of it"'
+  check history-save-touches "" "$door;key:down;key:cmd-m;wait:600;key:return;wait:500;key:cmd-m;wait:600;key:return;wait:500;state;list:Work/Past" 'Saved code (6 December 2025 10.20) 2.swift to Past.' 'FILE code (6 December 2025 10.20).swift 644' 'FILE code (6 December 2025 10.20) 2.swift 644'
+  check history-save-cancel "" "$door;key:down;key:cmd-m;wait:600;state;key:esc;wait:300;state;key:esc;wait:300;state" 'choosing' 'history of code.swift | 4 versions' 'STATE open at ~/Work/Past text "code.sw" highlight "code.swift"' 'no:SAVE'
+  check history-menu "" "$door;key:cmd-k;state;key:esc;key:down;key:cmd-k;wait:300;state;key:esc;key:down;key:cmd-k;wait:300;state;type:github;key:return;wait:300" 'menu ["Open", "Show in Finder", "Copy path"]' 'menu ["Open this version", "Copy its text", "Save a copy to…", "Copy the commit' '"Open the commit on GitHub", "Copy the commit' 'BROWSE https://github.com/me/past/commit/'
+  check history-number "" "$door;key:down;key:cmd-k;type:number;key:return;wait:200;state" 'COPY text("' 'Copied the number of the commit, '
+  check history-from-menu "" "$past;type:code.sw;wait:300;key:cmd-k;wait:300;state;type:hist;key:return;wait:600;state;key:cmd-t;wait:300;state" 'menu ["Open", "Show in Finder", "History", ' 'history of code.swift' 'text "code.sw" highlight "code.swift"'
+  check history-none "" "$past;type:never;wait:300;key:cmd-k;wait:300;state;key:esc;key:cmd-t;wait:600;state;key:return;wait:300;state" 'empty "No history yet" "never.txt was never committed' 'choice "Back to your files"' 'text "never" highlight "never.txt"' 'no:"History"'
+  check history-no-project "" "open;type:contract;key:cmd-t;wait:500;state" 'is in no Git project' 'text "contract" highlight "Contract.pdf"' 'no:history of'
+  check history-folder "" "open;paste:~/Work;key:return;wait:100;key:down;key:cmd-t;wait:300;state" 'Highlight a file to see its history.' 'no:history of'
+  check history-picture "" "$past;type:tint;key:cmd-t;wait:700;preview;key:down;wait:400;preview;key:cmd-g;wait:200;preview" 'version "chore: a better name"' 'alone pictures ["20 November 2025, ' 'alone pictures ["5 October 2025, ' '1x1", "Now, ' 'no:waiting'
+  check history-accents "" "$past;type:idée;wait:800;preview;key:cmd-t;wait:600;state;preview" 'PART 2 versions' 'history of une idée.md | 2 versions' 'changes lines [Lines 1 to 2|first|second] +1 -0'
+  check history-blob "" "$past;type:blob;key:cmd-t;wait:600;state;preview;key:cmd-c;wait:100;state" 'VERSION feat: less of it | 6 December 2025 at 10:20 |' 'alone no lines' 'There is no text in it to copy.'
+  check history-elsewhere "" "$past;type:film;key:cmd-t;wait:600;preview;key:return;wait:300;state;list:Versions" 'alone says [Kept with Git LFS, not on this Mac]' 'kept with Git LFS and is not on this Mac' 'no:OPEN' 'no:FILE'
+  check history-keys-early "" "$past;type:code.sw;wait:300;key:cmd-t;key:down;key:cmd-g;wait:900;preview" 'version "feat: less of it"' 'since lines ['
+  check history-focus "" "$door;key:down;wait:300;key:right;wait:200;preview;key:left;key:down;wait:300;preview" 'version "feat: less of it"' ' focused' 'version "chore: a better name"'
+  check history-leave "" "$door;key:cmd-l;wait:300;state;open;paste:~/Work/Past/;key:return;type:code.sw;wait:300;key:cmd-t;wait:500;key:cmd-e;wait:500;state" 'text "~/Work/Past' 'scripts of ' 'SCRIPT tool.sh'
+  check history-reopen "" "$door;key:down;key:return;wait:500;open;wait:300;state" 'STATE open at ~/Work/Past text "code.sw" highlight "code.swift"' 'no:STATE closed'
+  check history-same-names "" "$past;type:one/same;wait:200;key:cmd-t;wait:500;key:return;wait:500;open;paste:~/Work/Past/two/same.txt;wait:300;key:cmd-t;wait:500;key:return;wait:500;list:Versions" '/same (5 October 2025 10.20).txt 444 4' '/same (5 October 2025 10.20).txt 444 7'
+  check history-elsewhere-text "" "$past;type:rows;wait:200;key:cmd-t;wait:500;preview;key:cmd-g;wait:300;preview;key:cmd-g;wait:300;preview" 'alone says [Kept with Git LFS, not on this Mac]' 'no:oid sha256'
+  check history-empty-file "" "$past;type:empty;wait:200;key:cmd-t;wait:500;preview" 'changes says [The file was empty]'
+  check history-not-lines "" "$past;type:kept;wait:200;key:cmd-t;wait:500;preview" 'says [No lines to show]' 'no:cannot read'
+  check history-after-rename "" "open;type:contract;wait:300;key:cmd-r;wait:100;type:Offer;key:return;wait:900;key:cmd-t;wait:600;state;key:cmd-k;wait:200;state" 'Offer.pdf is in no Git project' 'text "contract" highlight "Offer.pdf"' '"Show in Finder"'
+  check history-from-space "" "open;paste:~/Work/Past;key:return;key:cmd-s;wait:900;key:down;key:down;key:down;key:down;key:cmd-t;wait:600;state;key:esc;wait:400;key:cmd-t;wait:600;preview" 'history of ' ' version "'
+  check history-no-access "--no-access" "$door;state" 'history of code.swift'
   check script-list "" "$shop;state;key:down;preview" 'at ~/Work/Shop text "" highlight "test"' '8 to run | 1 more further down | note 1 more further down, type to find them' 'SCRIPT test | Runs the tests' 'SCRIPT dev | astro dev' 'SCRIPT release.sh | Cuts a release' 'no:hidden' 'warns "It says: DESTRUCTIVE, overwrites the database."' 'Run with bash, it is not marked as a program'
   check script-run "" "$shop;type:dev.sh;key:return;wait:400;state;read:RAN" 'WARP dev.sh | cd ' '/Work/Shop | scripts/dev.sh' 'STATE closed' 'READ nothing' 'no:asks'
   check script-again "" "$shop;type:dev.sh;key:return;wait:400;open;wait:100;key:cmd-e;wait:500;state;preview;key:return;wait:300" 'SCRIPT dev.sh | scripts' 'highlight "dev.sh"' 'Last run Today at' '8 to run'

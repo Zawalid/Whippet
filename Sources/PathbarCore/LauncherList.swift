@@ -19,6 +19,8 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         case script(ScriptRow)
         /// What can be written behind the script that is being run.
         case words(WordsRow)
+        /// A file as it was once.
+        case version(VersionRow)
     }
 
     public var kind: Kind
@@ -37,13 +39,13 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     }
 
     /// With a second line below the name.
-    public var isTall: Bool { hit != nil || space?.place != nil || script?.place != nil || words != nil }
+    public var isTall: Bool { hit != nil || space?.place != nil || script?.place != nil || words != nil || version != nil }
 
     /// False for a file that would still have to be made, which nothing else can act on.
     public var exists: Bool {
         switch kind {
         case .item, .thisFolder, .command, .inside: true
-        case .newKind, .create, .allInside, .script, .words: false
+        case .newKind, .create, .allInside, .script, .words, .version: false
         }
     }
 
@@ -57,6 +59,7 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
 
     public var hit: InsideHit? { if case .inside(let hit) = kind { hit } else { nil } }
     public var script: ScriptRow? { if case .script(let script) = kind { script } else { nil } }
+    public var version: VersionRow? { if case .version(let version) = kind { version } else { nil } }
     public var words: WordsRow? { if case .words(let words) = kind { words } else { nil } }
 
     public var id: String {
@@ -71,6 +74,7 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         // The same one is also among those that were run before.
         case .script(let row): "script:\(row.isAgain ? "again:" : "")\(row.script.key.kind.rawValue):\(path):\(name)"
         case .words(let words): "words:\(words.words):\(words.note)"
+        case .version(let row): "version:" + (row.version?.hash ?? "")
         }
     }
 }

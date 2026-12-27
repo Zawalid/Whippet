@@ -4,6 +4,18 @@ import PathbarCore
 
 /// What a project can run, listed in place of its files. Nothing runs before Return, and then in Warp, where it can be seen.
 extension LauncherModel {
+    /// Where the person was before something was listed in place of the files.
+    struct Back {
+        var nav: Navigator
+        var highlight: String?
+        var kind: KindFilter?
+        var isInside: Bool
+        var space: SpaceView?
+        var marks: [LauncherRow]
+    }
+
+    var here: Back { Back(nav: nav, highlight: selected?.id, kind: kind, isInside: isInside, space: space, marks: marks) }
+
     struct ScriptsView {
         /// Writing what goes behind one of them.
         struct Words {
@@ -11,16 +23,6 @@ extension LauncherModel {
             /// Which one in the list.
             var id: String
             var text: String
-        }
-
-        /// Where the person was.
-        struct Back {
-            var nav: Navigator
-            var highlight: String?
-            var kind: KindFilter?
-            var isInside: Bool
-            var space: SpaceView?
-            var marks: [LauncherRow]
         }
 
         /// Nil when it is what was run in all projects, which are `known`.
@@ -49,14 +51,17 @@ extension LauncherModel {
     }
 
     /// What the field holds.
-    var fieldText: String { scripts.map { $0.words?.text ?? $0.text } ?? nav.text }
+    var fieldText: String { scripts.map { $0.words?.text ?? $0.text } ?? history?.text ?? nav.text }
+
+    /// Something else is listed in place of the files.
+    var isAside: Bool { scripts != nil || history != nil }
 
     // MARK: Showing them
 
     func toggleScripts() {
         if scripts != nil { return leaveScripts() }
         whenSettled { model in
-            guard model.scripts == nil, model.choosing == nil else { return }
+            guard !model.isAside, model.choosing == nil else { return }
             let (row, isSearch) = (model.selected.flatMap { $0.exists ? $0 : nil }, !model.nav.query.isEmpty)
             // A file is only on the way to its project when it was looked for.
             let chosen = row.flatMap { $0.isFolder ? $0.path : isSearch ? PathForms.parent($0.path) : nil }
@@ -69,7 +74,7 @@ extension LauncherModel {
 
     /// The button is there wherever there is something to run.
     var offersScripts: Bool {
-        guard scripts == nil, choosing == nil, !nav.isPath, var folder = nav.listed else { return false }
+        guard !isAside, choosing == nil, !nav.isPath, var folder = nav.listed else { return false }
         // Until it is known for this folder it is as in the one around it, so that the button stays where it is.
         while runnable[folder] == nil, let above = PathForms.parent(folder) { folder = above }
         return runnable[folder] ?? false
@@ -105,17 +110,17 @@ extension LauncherModel {
         setNotice(nil)
         let stopped = Flag()
         let job = ScriptsJob(finder: finder, home: home, chosen: chosen, isSure: isSure, onlyItself: onlyItself, folder: nav.listed, runs: usage.value.runs, stopped: stopped)
-        let (asked, number) = (session, awaitScripts(stopped))
+        let (asked, number) = (session, awaitAside(stopped))
         // Most projects are read within this. What was listed stays until then.
         quickly(wait: .milliseconds(120), { job.run() }) { [weak self] answer in
-            guard let self, asked == self.session, number == self.scriptsAsked else { return }
-            self.haveScripts()
+            guard let self, asked == self.session, number == self.asideAsked else { return }
+            self.haveAside()
             self.show(answer, of: file, stopped)
         }
     }
 
     private func show(_ answer: ScriptsJob.Answer, of file: String?, _ stopped: Flag) {
-        var view = ScriptsView(back: .init(nav: nav, highlight: selected?.id, kind: kind, isInside: isInside, space: space, marks: marks), stopped: stopped)
+        var view = ScriptsView(back: here, stopped: stopped)
         (kind, isInside, space) = (nil, false, nil)
         marks = []
         switch answer {
@@ -155,7 +160,7 @@ extension LauncherModel {
 
     /// Without them, but still in the project.
     @discardableResult
-    func dropScripts() -> ScriptsView.Back? {
+    func dropScripts() -> Back? {
         guard let old = scripts else { return nil }
         old.stopped.withLock { $0 = true }
         (scripts, asking, contents) = (nil, nil, nil)
@@ -180,9 +185,9 @@ extension LauncherModel {
     }
 
     /// Said at the bottom: how many there are.
-    var scriptBar: SpaceBar? {
+    var asideBar: SpaceBar? {
         _ = laid
-        guard let scripts, scripts.words == nil, asking == nil else { return nil }
+        guard isAside, scripts?.words == nil, asking == nil else { return nil }
         return laidOut.foot.map { SpaceBar(foot: $0) }
     }
 
@@ -214,7 +219,7 @@ extension LauncherModel {
             return nil
         case .selectAll, .paste, .text, .undo, .other: return false
         case .settings, .keepOpen, .preview: return nil
-        case .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page: break
+        case .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page, .history: break
         }
         return true
     }
@@ -237,7 +242,7 @@ extension LauncherModel {
         case .copyPath: perform(.copyCommand, [row])
         case .finder: perform(.showScript, [row])
         case .enter: perform(.addWords, [row])
-        case .copyItem, .rename, .moveTo, .newest, .largest, .quickLook, .scripts: break
+        case .copyItem, .rename, .moveTo, .newest, .largest, .quickLook, .scripts, .history: break
         default: return false
         }
         return true

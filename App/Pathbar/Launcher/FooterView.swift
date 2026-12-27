@@ -16,7 +16,7 @@ struct FooterView: View {
                 }
             } else if let work = model.work, work.isShown {
                 WorkView(work: work) { model.stopWork?() }
-            } else if let bar = model.spaceBar ?? model.scriptBar {
+            } else if let bar = model.spaceBar ?? model.asideBar {
                 SpaceBarView(bar: bar) { model.press($0) }
             } else if let about = model.about {
                 AboutView(name: about.name, facts: about.facts)
@@ -68,9 +68,13 @@ struct FooterView: View {
             guard let row = model.selected?.script else { return [] }
             return row.wantsWords ? [hint("Add words", ["↩"], .run), actions] : [run, hint("Add words", ["⇥"], .enter), actions]
         }
+        if model.history != nil {
+            guard let row = model.selected?.version else { return [] }
+            return (row.version == nil ? [hint("Open", ["↩"], .run)] : row.version?.content == nil ? [] : [hint("Open this version", ["↩"], .run)]) + [actions]
+        }
         if let choosing = model.choosing {
             guard model.selected != nil else { return [hint("Cancel", ["esc"], .close)] }
-            let here = hint(choosing.isCopy ? "Copy here" : "Move here", ["↩"], .run)
+            let here = hint(choosing.history != nil ? "Save here" : choosing.isCopy ? "Copy here" : "Move here", ["↩"], .run)
             return model.isOnFolder ? [here, hint("Cancel", ["esc"], .close)] : [here, hint("Look inside", ["⇥"], .enter)]
         }
         if model.marks.count > 1 { return [hint("Open \(model.marks.count)", ["↩"], .run), actions] }
@@ -84,6 +88,7 @@ struct FooterView: View {
         case .inside: model.line(for: row).map { "Open at line \($0.formatted())" } ?? "Open"
         case .allInside: "Show all"
         case .script, .words: "Run in Warp"
+        case .version: "Open this version"
         }
         return [hint(title, ["↩"], .run)] + (row.exists ? [actions] : [])
     }
@@ -97,7 +102,7 @@ private struct WherePill: View {
 
     var body: some View {
         // An empty folder has choices of its own, which are not for the folder itself.
-        let isLit = model.isOnFolder && model.scripts == nil && model.marks.isEmpty && (model.empty == nil || model.choosing != nil)
+        let isLit = model.isOnFolder && !model.isAside && model.marks.isEmpty && (model.empty == nil || model.choosing != nil)
         Button { model.toggle(.panel) } label: {
             HStack(spacing: 9) {
                 if !model.marks.isEmpty {
@@ -107,7 +112,7 @@ private struct WherePill: View {
                     let folder = model.nav.listed ?? model.home
                     ItemIcon(path: folder, name: name(folder), isFolder: true, size: 20)
                     Text(model.nav.listed == nil ? "Everywhere" : name(folder)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170).fixedSize(horizontal: true, vertical: false)
-                    if model.nav.listed != nil, model.scripts == nil, let branch = model.git.here?.branch {
+                    if model.nav.listed != nil, !model.isAside, let branch = model.git.here?.branch {
                         Text(branch).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle).frame(maxWidth: 110).fixedSize(horizontal: true, vertical: false)
                             .accessibilityLabel("branch \(branch)")
                     }

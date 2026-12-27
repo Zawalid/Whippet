@@ -6,7 +6,7 @@ extension LauncherModel {
     // MARK: When
 
     /// What remembers whether it is shown as pictures: a folder, or every search for pictures. Nil where that is not offered.
-    var viewed: String? { choosing != nil || scripts != nil || nav.isPath ? nil : kind == .pictures ? "pictures" : nav.folder }
+    var viewed: String? { choosing != nil || isAside || nav.isPath ? nil : kind == .pictures ? "pictures" : nav.folder }
 
     /// Chosen for this folder, or else by what is in it.
     var wantsGrid: Bool {

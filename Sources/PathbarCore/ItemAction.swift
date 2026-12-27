@@ -17,6 +17,10 @@ public enum ItemAction: Equatable, Sendable {
     case space
     /// Lists what a project can run.
     case scripts
+    /// Lists all versions of a file.
+    case history
+    /// For one of those.
+    case openVersion, copyVersion, saveVersion, openCommit, copyCommit
     /// For a script: running it, with words behind it, and where it comes from.
     case runScript, addWords, copyCommand
     case editScript(app: String)
@@ -48,6 +52,12 @@ public enum ItemAction: Equatable, Sendable {
         case .folderSize: "Folder size"
         case .space: "What takes up space"
         case .scripts: "Run a script"
+        case .history: "History"
+        case .openVersion: "Open this version"
+        case .copyVersion: "Copy its text"
+        case .saveVersion: "Save a copy to\u{2026}"
+        case .openCommit: "Open the commit on GitHub"
+        case .copyCommit: "Copy the commit's number"
         case .runScript: "Run"
         case .addWords: "Add words"
         case .copyCommand: "Copy the command"
@@ -78,9 +88,9 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .runScript, .addWords: 0
+        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
         case .smaller, .convert, .join, .make: 1
-        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder: 2
+        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyCommit: 2
         case .trash, .forgetRun: 3
         }
     }
@@ -94,11 +104,12 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
-    /// `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, and `isProject` says that it likely has something to run. What can be done with a row, in the order it is shown.
-    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false) -> [ItemAction] {
+    /// `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, `isProject` says that it likely has something to run, and `hasHistory` that it was committed. What can be done with a row, in the order it is shown.
+    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false, hasHistory: Bool = false) -> [ItemAction] {
         if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
+        if hasHistory { list.append(.history) }
         if isProject { list.append(.scripts) }
         list.append(.openWith)
         list += commands.map(ItemAction.run)
@@ -119,6 +130,12 @@ public enum ItemAction: Equatable, Sendable {
     /// For something a project can run. `editor` is the app that would show it.
     public static func available(forScriptIn editor: String?, wasRun: Bool) -> [ItemAction] {
         [.runScript, .addWords, .copyCommand] + (editor.map { [.editScript(app: $0)] } ?? []) + [.showScript, .scriptFolder] + (wasRun ? [.forgetRun] : [])
+    }
+
+    /// For an old version of a file.
+    public static func available(for version: GitVersion, isText: Bool, isPushed: Bool) -> [ItemAction] {
+        let copy: [ItemAction] = version.content == nil ? [] : [.openVersion] + (isText ? [.copyVersion] : []) + [.saveVersion]
+        return copy + (isPushed ? [.openCommit] : []) + [.copyCommit]
     }
 
     /// Only what makes sense for all of them at once. Warp and command lines take one folder.

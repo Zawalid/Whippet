@@ -31,10 +31,12 @@ final class PreviewModel {
         case space(SpaceSheet, icon: CGImage?)
         /// What a script does and how it is run.
         case script(ScriptSheet)
+        /// One version of a file.
+        case version(VersionShown)
     }
 
     struct Detail: Equatable, Identifiable {
-        enum Tint { case none, changed, new, lines }
+        enum Tint { case none, changed, new, lines, counts }
 
         var label: String
         var value: String
@@ -87,6 +89,22 @@ final class PreviewModel {
     private(set) var hasChanges = false
     /// What Git said about the file when it was read.
     @ObservationIgnored private var mark: GitMark?
+
+    // The versions of a file: see PreviewHistory.
+    /// Of the file shown last, for its "History" part.
+    private(set) var history: (path: String, value: GitHistory)?
+    /// Read since the panel opened, so that going back to a file shows its part at once.
+    @ObservationIgnored private(set) var known: [String: GitHistory] = [:]
+    @ObservationIgnored var historyStop: Flag?
+    /// Shows all versions of a file, beginning with one of them.
+    @ObservationIgnored var openHistory: (LauncherRow, String?) -> Void = { _, _ in }
+    /// Looks at the version shown in another way.
+    @ObservationIgnored var chooseLook: (VersionLook) -> Void = { _ in }
+    /// The version shown, or on its way.
+    @ObservationIgnored private var version: VersionQuestion?
+    @ObservationIgnored private var versionStop: Flag?
+    /// The one that is really shown, and whether all is known about it.
+    @ObservationIgnored private var versionShown: (question: VersionQuestion, isWhole: Bool)?
 
     init(home: String, git: GitService) { (self.home, self.git) = (home, git) }
 
@@ -145,13 +163,17 @@ final class PreviewModel {
     /// Follows the highlight, once it has rested. On a marked item it shows all of them.
     /// `finding` is what the file was found by, when that was not its name.
     func follow(_ new: LauncherRow?, among marks: [LauncherRow] = [], finding query: InsideQuery? = nil, space: SpaceQuestion? = nil) {
+        if version != nil { leaveVersion() }
         if let space, let new { return weigh(new, among: marks, space) }
         if question != nil { (question, wanted, together) = (nil, nil, []) }
         if marks.count > 1, let new, marks.contains(where: { $0.path == new.path }) { return show(marks) }
         together = []
         // The list is often made again with the same item highlighted.
-        let isScript = if case .script = content { true } else { false }
-        guard isScript || new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding else { return }
+        let isOther = switch content {
+        case .script, .version: true
+        default: false
+        }
+        guard isOther || new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding else { return }
         (wanted, finding) = (new, query)
         waiting?.cancel()
         generation += 1
@@ -159,6 +181,11 @@ final class PreviewModel {
             try? await Task.sleep(for: .milliseconds(80))
             if !Task.isCancelled { self?.read(new) }
         }
+    }
+
+    private func leaveVersion() {
+        versionStop?.withLock { $0 = true }
+        (version, versionStop, versionShown) = (nil, nil, nil)
     }
 
     /// The size of it, made again while more becomes known. What is shown stays until then.
@@ -190,6 +217,7 @@ final class PreviewModel {
     /// Known already, so it is there at once.
     func show(_ sheet: ScriptSheet?) {
         waiting?.cancel()
+        leaveVersion()
         generation += 1
         (waiting, wanted, together, finding, question, mark) = (nil, nil, [], nil, nil, nil)
         use(nil)
@@ -198,8 +226,92 @@ final class PreviewModel {
         dropFocus()
     }
 
+    func learn(_ found: GitHistory?, of path: String) {
+        known[path] = found
+        history = found.map { (path, $0) }
+    }
+
+    /// Whether the version shown can be looked at in several ways.
+    var hasLooks: Bool { if case .version(let shown) = content { shown.hasLooks } else { false } }
+
+    /// What is known of a version is there at once, and its lines a moment later.
+    func show(_ question: VersionQuestion?) {
+        guard question == nil || question != version else { return }
+        waiting?.cancel()
+        versionStop?.withLock { $0 = true }
+        generation += 1
+        let (last, isSame) = (version, question.map { versionShown?.question.isAbout($0) == true } ?? false)
+        (waiting, wanted, together, finding, self.question, mark, version, versionStop) = (nil, nil, [], nil, nil, nil, question, nil)
+        historyStop?.withLock { $0 = true }
+        historyStop = nil
+        use(nil)
+        (row, problem, page, hasChanges, isDownloading) = (nil, nil, nil, false, false)
+        guard let question else {
+            (content, title, details, versionShown) = (.nothing, "", [], nil)
+            return dropFocus()
+        }
+        let sheet = VersionSheet(question.row, title: question.title, in: question.history)
+        if last?.isAbout(question) != true { dropFocus() }
+        let take: @MainActor (VersionShown.Body) -> Void = { [self] body in
+            (content, title) = (.version(VersionShown(sheet: sheet, look: question.look, hasLooks: question.hasLooks && !body.isFinal, body: body)), question.title)
+            if versionShown?.question.isAbout(question) != true { (details, versionShown) = (Self.details(sheet), (question, false)) }
+        }
+        // The lines before it stay for the moment it takes, unless they are of something else.
+        if case .version(var shown) = content, isSame {
+            shown.look = question.look
+            content = .version(shown)
+        } else if case .version = content {} else {
+            take(.waiting)
+        }
+        let (asked, stopped, isWhole) = (generation, Flag(), isSame && versionShown?.isWhole == true)
+        versionStop = stopped
+        var reader = question.reader
+        reader.isStopped = { stopped.withLock { $0 } }
+        let mine = VersionQuestion(reader: reader, state: question.state, file: question.file, history: question.history, row: question.row, title: question.title, look: question.look)
+        let late = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self, asked == self.generation else { return }
+            take(.waiting)
+        }
+        waiting = Task { [weak self] in
+            // Going through many only reads the one where it rests.
+            if last != nil, last?.isAbout(question) != true { try? await Task.sleep(for: .milliseconds(40)) }
+            guard !Task.isCancelled else { return late.cancel() }
+            PreviewReader.queue.async {
+                let body = Read(body: VersionReader(question: mine).read())
+                DispatchQueue.main.async {
+                    late.cancel()
+                    guard let self, asked == self.generation else { return }
+                    take(body.body)
+                }
+                guard !isWhole, let version = mine.row.version, let others = mine.reader.others(mine.state, version) else { return }
+                DispatchQueue.main.async {
+                    guard let self, asked == self.generation else { return }
+                    self.details = Self.details(VersionSheet(mine.row, title: mine.title, in: mine.history, others: others))
+                    self.versionShown = (mine, true)
+                }
+            }
+        }
+    }
+
+    /// Made on the reading thread and handed over once.
+    private struct Read: @unchecked Sendable { let body: VersionShown.Body }
+
+    private static func details(_ sheet: VersionSheet) -> [Detail] {
+        var all = sheet.facts.map { Detail($0.label, $0.value) }
+        let counts = [(sheet.added, "added"), (sheet.removed, "removed")].compactMap { count, word in count.flatMap { $0 > 0 ? "\($0.formatted()) \(word)" : nil } }
+        if !counts.isEmpty, all.first?.label == "Version" { all.insert(Detail("Lines", counts.joined(separator: ", "), .counts), at: 1) }
+        return all
+    }
+
     /// Changes with what it is about.
-    var subject: String { if case .script(let sheet) = content { sheet.folder + sheet.command } else { row?.path ?? title } }
+    var subject: String {
+        switch content {
+        case .script(let sheet): sheet.folder + sheet.command
+        case .version(let shown): "version " + shown.sheet.title + shown.sheet.said
+        default: row?.path ?? title
+        }
+    }
 
     private func show(_ marks: [LauncherRow]) {
         guard marks != together else { return }
@@ -227,6 +339,9 @@ final class PreviewModel {
         use(nil)
         generation += 1
         (row, content, details, problem, isDownloading) = (nil, .nothing, [], nil, false)
+        historyStop?.withLock { $0 = true }
+        versionStop?.withLock { $0 = true }
+        (history, known, historyStop, version, versionStop, versionShown) = (nil, [:], nil, nil, nil, nil)
         dropFocus()
     }
 
@@ -274,6 +389,8 @@ final class PreviewModel {
                 (self.row, self.content, self.details, self.problem, self.title, self.page) = (new, answer.content, answer.details, answer.problem, new.name, nil)
                 self.hasChanges = answer.hasChanges
                 self.use(answer.finds)
+                self.history = self.known[new.path].map { (new.path, $0) }
+                self.askHistory(of: new)
                 // Git may have said more while this was read.
                 self.marksChanged()
             }
@@ -321,6 +438,11 @@ final class PreviewModel {
     var canStepIn: Bool {
         switch content {
         case .text, .pdf, .changes: true
+        case .version(let shown):
+            switch shown.body {
+            case .lines, .whole: true
+            default: false
+            }
         default: false
         }
     }
@@ -461,8 +583,9 @@ struct PreviewReader: Sendable {
         return git.lastCommit(of: row.path)
     }
 
-    private func changes(_ diff: GitDiff) -> Answer {
-        let ending = (row.name as NSString).pathExtension
+    /// The lines of a comparison under where they are, and what became of each.
+    static func lines(_ diff: GitDiff, name: String) -> (NSAttributedString, [GitDiff.Line.Kind?]) {
+        let ending = (name as NSString).pathExtension
         let shown = NSMutableAttributedString()
         var signs: [GitDiff.Line.Kind?] = []
         let plain = TextPreview.attributes(isCode: true)
@@ -471,13 +594,19 @@ struct PreviewReader: Sendable {
             style.paragraphSpacingBefore = signs.isEmpty ? 0 : 8
             var heading = plain
             (heading[.foregroundColor], heading[.paragraphStyle]) = (NSColor(Theme.text3), style.copy())
-            shown.append(NSAttributedString(string: (signs.isEmpty ? "" : "\n") + part.title, attributes: heading))
-            signs.append(nil)
             let code = NSMutableAttributedString(string: "\n" + part.lines.map(\.text).joined(separator: "\n"), attributes: plain)
-            for span in CodeColors.spans(code.string, ending: ending) { code.addAttribute(.foregroundColor, value: Theme.code(span.kind), range: span.range) }
+            let spans = CodeColors.spans(code.string, ending: ending)
+            shown.append(NSAttributedString(string: (signs.isEmpty ? "" : "\n") + part.title(inCode: !spans.isEmpty), attributes: heading))
+            signs.append(nil)
+            for span in spans { code.addAttribute(.foregroundColor, value: Theme.code(span.kind), range: span.range) }
             shown.append(code)
             signs += part.lines.map(\.kind)
         }
+        return (shown, signs)
+    }
+
+    private func changes(_ diff: GitDiff) -> Answer {
+        let (shown, signs) = Self.lines(diff, name: row.name)
         var details = [PreviewModel.Detail("Changed lines", "+\(diff.count(.added)) \u{2212}\(diff.count(.removed))" + (diff.isCut ? " and more" : ""), .lines)]
         details += [.init("Last commit", ""), .init("When", ""), .init("Where", PathForms.display(PathForms.parent(row.path) ?? "/", home: home))]
         return Answer(content: .changes(shown, signs: signs), details: details, hasChanges: true, wantsCommit: true)
@@ -497,7 +626,7 @@ struct PreviewReader: Sendable {
         return Answer(content: .several(rows, icons: rows.prefix(4).compactMap { icon($0.path) }), details: details)
     }
 
-    private static func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
+    static func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
 
     /// Large, and sharp on every screen.
     static func icon(_ path: String) -> CGImage? {
@@ -523,6 +652,13 @@ struct PreviewReader: Sendable {
         let ending = (row.name as NSString).pathExtension
         let full = file.text as NSString
         if asPage, ["md", "markdown"].contains(ending.lowercased()), full.length <= MarkdownPage.longest { return .text(MarkdownPage.make(file.text), lineStarts: [], wraps: true) }
+        let (shown, starts, wraps) = Self.text(file, name: row.name)
+        return .text(shown, lineStarts: starts, wraps: wraps)
+    }
+
+    /// Its text in colour, where each line starts, and whether long ones go on below.
+    static func text(_ file: TextFile, name: String) -> (NSAttributedString, [Int], wraps: Bool) {
+        let (ending, full) = ((name as NSString).pathExtension, file.text as NSString)
         let start = full.length > Self.coloured ? full.substring(to: full.rangeOfComposedCharacterSequence(at: Self.coloured).location) : file.text
         let spans = CodeColors.spans(start, ending: ending)
         let isCode = !spans.isEmpty
@@ -537,6 +673,6 @@ struct PreviewReader: Sendable {
             if letter == 0x0A { starts.append(at) }
         }
         if starts.count > 1, starts.last == at { starts.removeLast() }
-        return .text(shown, lineStarts: starts, wraps: !isCode)
+        return (shown, starts, !isCode)
     }
 }

@@ -31,6 +31,7 @@ struct EmptyScreenView: View {
                     case .folder(let path): FolderPicture(path: path).frame(width: 112, height: 112)
                     case .page: Image(systemName: "doc.text").font(.system(size: 46, weight: .light)).foregroundStyle(Theme.text2).frame(height: 60)
                     case .terminal: TerminalPicture().foregroundStyle(Theme.text2)
+                    case .history: Image(systemName: HistoryButton.symbol).font(.system(size: 50, weight: .light)).foregroundStyle(Theme.text2).frame(height: 64)
                     case .lock: Image(systemName: "lock").font(.system(size: 50, weight: .light)).foregroundStyle(Theme.text2).frame(height: 64)
                     }
                 }

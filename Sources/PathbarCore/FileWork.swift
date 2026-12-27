@@ -122,6 +122,27 @@ public enum FileWork {
         }
     }
 
+    /// Puts a copy of a file in a folder, under its own name or else with a number behind it, and returns its path.
+    /// What is in the folder stays as it is.
+    public static func save(_ path: String, into folder: String, isProgram: Bool = false) throws(Problem) -> String {
+        var place = stat()
+        guard stat(folder, &place) == 0, place.st_mode & S_IFMT == S_IFDIR else { throw .folderGone }
+        let (name, ending) = split((path as NSString).lastPathComponent)
+        for number in 1...999 {
+            let new = join(folder, number == 1 ? name + ending : "\(name) \(number)\(ending)")
+            if copyfile(path, new, nil, copyfile_flags_t(COPYFILE_DATA | COPYFILE_EXCL)) == 0 {
+                chmod(new, isProgram ? 0o755 : 0o644)
+                return new
+            }
+            let reason = errno
+            if reason == EEXIST { continue }
+            // Only what was made here, which is not whole.
+            if reason == ENOSPC || reason == EDQUOT || reason == EIO { unlink(new) }
+            throw problem(reason, path)
+        }
+        throw .taken
+    }
+
     /// An item inside another one of them goes along with that.
     public static func outermost(_ paths: [String]) -> [String] {
         let all = Set(paths)
@@ -192,7 +213,7 @@ public enum FileWork {
     }
 
     /// A folder such as `.build` has no ending.
-    private static func split(_ name: String) -> (name: String, ending: String) {
+    static func split(_ name: String) -> (name: String, ending: String) {
         let ending = (name as NSString).pathExtension
         return ending.isEmpty || name.dropLast(ending.count + 1).isEmpty ? (name, "") : (String(name.dropLast(ending.count + 1)), "." + ending)
     }

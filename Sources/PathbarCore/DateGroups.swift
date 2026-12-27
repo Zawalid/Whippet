@@ -65,6 +65,24 @@ public enum DateGroups {
         }
     }
 
+    /// "15 November", with the year when that is another one.
+    public static func date(_ date: Date, showsYear: Bool, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(parts.day ?? 1) \(months[(parts.month ?? 1) - 1])" + (showsYear ? " \(parts.year ?? 0)" : "")
+    }
+
+    /// "15 November at 22:43"
+    public static func moment(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return day(date, now: now, calendar: calendar) + String(format: " at %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    /// "November", with the year when that is another one.
+    static func month(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month], from: date), name = months[(parts.month ?? 1) - 1]
+        return parts.year == calendar.component(.year, from: now) ? name : "\(name) \(parts.year ?? 0)"
+    }
+
     /// How long ago, in a sentence.
     public static func past(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
         func many(_ count: Int, _ unit: String) -> String { "\(count) \(unit)\(count == 1 ? "" : "s") ago" }

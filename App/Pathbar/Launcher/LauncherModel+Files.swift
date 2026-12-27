@@ -19,8 +19,10 @@ extension LauncherModel {
         var back: Navigator
         var highlight: String?
         var kind: KindFilter?
+        /// It is a copy of an old version, and these are the others.
+        var history: HistoryView?
 
-        var title: String { "\(isCopy ? "Copy" : "Move") \(LauncherModel.name(rows)) to" }
+        var title: String { history != nil ? "Save \(LauncherModel.name(rows)) to" : "\(isCopy ? "Copy" : "Move") \(LauncherModel.name(rows)) to" }
     }
 
     /// Something that takes long under way. It goes on when the panel closes.
@@ -271,15 +273,15 @@ extension LauncherModel {
         if !isCopy, let row = rows.first(where: { ProtectedPlaces.mustStay($0.path, home: home) }) {
             return setNotice(Notice(text: "macOS needs \(row.name) where it is."))
         }
-        choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id, kind: kind)
-        kind = nil
+        choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id, kind: kind, history: history)
+        (kind, history) = (nil, nil)
         go(to: Navigator(home: home), highlight: nil)
     }
 
     /// Back to where the person was.
     func stopChoosing() {
         guard let was = choosing else { return }
-        (choosing, kind) = (nil, was.kind)
+        (choosing, kind, history) = (nil, was.kind, was.history)
         go(to: was.back, highlight: was.highlight)
     }
 
@@ -309,6 +311,7 @@ extension LauncherModel {
         if work != nil { return setNotice(Notice(text: "The last one is not finished yet.")) }
         stopChoosing()
         marks = []
+        if choosing.history != nil { return save(choosing.rows[0], into: row) }
         transfer(choosing.rows, into: row, isCopy: choosing.isCopy)
     }
 

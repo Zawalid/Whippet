@@ -59,6 +59,7 @@ final class Check {
         // The same on every Mac.
         let keyboards = Keyboards.named(["com.apple.keylayout.ABC", "com.apple.keylayout.Arabic"])
         model.keyboards = { keyboards }
+        model.versionsFolder = home + "/Versions"
         model.pasteText = { print("  PASTE TEXT") }
         model.outside = Outside(
             open: { path, app in print("  OPEN \(path)\(app.map { " WITH " + $0.lastPathComponent } ?? "")") },
@@ -97,6 +98,11 @@ final class Check {
                 guard (paths + [folder + "/"]).allSatisfy(isOurs) else { return FileWork.Result() }
                 return isCopy ? FileWork.copy(paths, into: folder, progress: progress, isStopped: isStopped)
                     : FileWork.move(paths, into: folder, trash: trashed, progress: progress, isStopped: isStopped)
+            },
+            save: { [isOurs] path, folder, isProgram in
+                print("  SAVE \((path as NSString).lastPathComponent) TO \(folder)\(isProgram ? " to run" : "")")
+                guard isOurs(folder + "/") else { return .failure(.notAllowed) }
+                do throws(FileWork.Problem) { return .success(try FileWork.save(path, into: folder, isProgram: isProgram)) } catch { return .failure(error) }
             },
             undo: { [trashed] done in FileWork.undo(done, trash: trashed) },
             produce: { [isOurs] make, paths, progress, isStopped in
@@ -229,6 +235,12 @@ final class Check {
         case "inside-on": launcher.model.inside.turn(on: true)
         case "inside-state": print("INSIDE \(launcher.model.inside.status) kept \(FileManager.default.fileExists(atPath: store.appending(path: "inside.index").path(percentEncoded: false)))")
         case "put": if isOurs(home + "/" + value) { try? "kept".write(toFile: home + "/" + value, atomically: true, encoding: .utf8) }
+        // What everything in a folder may be used for, and how large it is.
+        case "list":
+            for path in (FileManager.default.subpaths(atPath: home + "/" + value) ?? []).sorted() {
+                var info = stat()
+                if stat(home + "/" + value + "/" + path, &info) == 0, info.st_mode & S_IFMT == S_IFREG { print("  FILE \(path) \(String(info.st_mode & 0o777, radix: 8)) \(info.st_size)") }
+            }
         case "read": print("  READ \((try? String(contentsOfFile: home + "/" + value, encoding: .utf8)) ?? "nothing")")
         case "answer":
             let names = value.split(separator: "|").map { home + "/" + $0 }
@@ -354,10 +366,24 @@ final class Check {
         case .cloud: "cloud"
         case .space(let sheet, _): "space \(sheet.size) \"\(sheet.line)\"\(sheet.isCaution ? " caution" : "") \(sheet.parts.map { $0.name + " " + $0.size })"
         case .script(let sheet): "script \"\(sheet.about)\"\(sheet.warning.map { " warns \"\($0)\"" } ?? "") [\(sheet.folder)] [\(sheet.command)]\(sheet.stands.map { " [" + $0 + "]" } ?? "") ways \(sheet.ways.map { $0.line + " = " + $0.note })"
+        case .version(let shown): "version \"\(shown.sheet.title)\" \(shown.sheet.said) \(shown.hasLooks ? "\(shown.look)" : "alone") \(words(shown.body))"
         case .several(let rows, _): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
         print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.shownDetails.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.finds.map { " found \(model.place + 1) of \($0.count)" } ?? "")\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
+        if let history = model.fileHistory { print("  PART \(history.count) \(history.versions.prefix(2).map { $0.subject + ", " + DateGroups.day($0.date) })") }
+    }
+
+    private func words(_ body: VersionShown.Body) -> String {
+        func plain(_ text: NSAttributedString) -> String { String(text.string.replacingOccurrences(of: "\n", with: "|").prefix(200)) }
+        return switch body {
+        case .waiting: "waiting"
+        case .lines(let text, let signs): "lines [\(plain(text))] +\(signs.count { $0 == .added }) -\(signs.count { $0 == .removed })"
+        case .whole(let text, _, let added, let first, _): "whole [\(plain(text))] green \(added) from \(first.map(String.init) ?? "none")"
+        case .words(let words): "says [\(words)]"
+        case .pictures(let all): "pictures \(all.map { "\($0.words) \($0.image.width)x\($0.image.height)" })"
+        case .none: "no lines"
+        }
     }
 
     private func grid(_ model: LauncherModel) {
@@ -389,10 +415,17 @@ final class Check {
         if model.isInside { print("  only inside files") }
         if model.offersScripts { print("  offers scripts") }
         if let scripts = model.scripts {
-            print("  scripts of \(scripts.found?.project ?? "all")\(scripts.words.map { " words for " + $0.row.script.name } ?? "")\(model.scriptBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")\(model.laidOut.note.map { " | note " + $0 } ?? "")")
+            print("  scripts of \(scripts.found?.project ?? "all")\(scripts.words.map { " words for " + $0.row.script.name } ?? "")\(model.asideBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")\(model.laidOut.note.map { " | note " + $0 } ?? "")")
             for row in model.rows.prefix(20) {
                 if let script = row.script { print("  SCRIPT \(row.name) | \(script.place ?? row.detail)\(script.when.isEmpty ? "" : " | " + script.when)\(script.wantsWords ? " | wants words" : "")") }
                 if let words = row.words { print("  WORDS \(words.words) | \(words.note)") }
+            }
+        }
+        if let history = model.history {
+            print("  history of \(history.file.name)\(model.asideBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")")
+            for line in model.lines.prefix(30) {
+                if case .header(let title, _) = line.content { print("  SECTION \(title)") }
+                if case .row(let row, _) = line.content, let version = row.version { print("  VERSION \(row.name) | \(version.said) | \(version.added.map { "+\($0)" } ?? "") \(version.removed.map { "-\($0)" } ?? "")") }
             }
         }
         if let asking = model.asking { print("  asks \"Run \(asking.script.name)?\" \(asking.reason) | \(asking.command) | \(asking.isOnYes ? "yes" : "no")") }
@@ -446,7 +479,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

@@ -29,6 +29,10 @@ struct PreviewView: View {
                         PreviewHeading(text: "Ways to call it")
                         ScriptWays(ways: sheet.ways)
                     }
+                    if let history = model.fileHistory, let row = model.row {
+                        PreviewHeading(text: "History")
+                        HistoryPart(history: history) { model.openHistory(row, $0) }
+                    }
                     if !model.details.isEmpty {
                         PreviewHeading(text: model.heading)
                         DetailsTable(details: model.shownDetails)
@@ -88,14 +92,32 @@ struct PreviewView: View {
                 if sheet.showsIcon { hero(LargeIcon(image: icon, row: model.row, side: 152), 178) }
             }
         case .script(let sheet): ScriptPreview(sheet: sheet)
+        case .version(let shown): version(shown)
         case .several(let rows, let icons): hero(StackPreview(rows: rows, icons: icons), heroHeight)
         }
     }
 
-    private func well(_ content: some View) -> some View {
+    /// While it has the keyboard its lines take all of the side.
+    @ViewBuilder
+    private func version(_ shown: VersionShown) -> some View {
+        let height = model.isFocused ? wellHeight : (height * 0.506).rounded()
+        VStack(spacing: 0) {
+            if !model.isFocused { VersionHead(shown: shown, look: model.chooseLook) }
+            switch shown.body {
+            case .waiting: well(Color.clear, height)
+            case .lines(let text, let signs): well(TextPreview(text: text, lineStarts: [], signs: signs, wraps: false, model: model), height)
+            case .whole(let text, let starts, let added, let first, let wraps): well(TextPreview(text: text, lineStarts: starts, added: added, first: first, wraps: wraps, model: model), height)
+            case .words(let words): well(Text(words).font(.system(size: 14)).foregroundStyle(Theme.text2), height)
+            case .pictures(let pictures): well(VersionPictures(pictures: pictures), height)
+            case .none: EmptyView()
+            }
+        }
+    }
+
+    private func well(_ content: some View, _ height: CGFloat? = nil) -> some View {
         content
             .frame(maxWidth: .infinity)
-            .frame(height: wellHeight)
+            .frame(height: height ?? wellHeight)
             .background(Theme.well)
             .clipShape(shape)
             .overlay { if model.isFocused { shape.strokeBorder(Theme.accentText, lineWidth: 1.5) } }
@@ -178,6 +200,14 @@ private struct DetailsTable: View {
         case .none: return Text(detail.value)
         case .changed: return Text(detail.value).foregroundStyle(Theme.git(.changed))
         case .new: return Text(detail.value).foregroundStyle(Theme.git(.new))
+        case .counts:
+            var text = AttributedString()
+            for words in detail.value.components(separatedBy: ", ") {
+                var part = AttributedString((text.characters.isEmpty ? "" : "   ") + words)
+                part.foregroundColor = words.hasSuffix("added") ? Theme.git(.new) : Theme.dangerText
+                text += part
+            }
+            return Text(text)
         case .lines:
             // Each number in its colour.
             var text = AttributedString()
