@@ -495,6 +495,19 @@ extension GitReaderTests {
         #expect(moved.reader.pending(after, folder: all + "/a", countsLines: true).map(\.change) == [GitChange("a/x.txt", .deleted)] && moved.reader.pending(after, folder: all + "/b", countsLines: true).map(\.change.path) == ["b/x.txt"])
     }
 
+    @Test func whatIsLeftOut() throws {
+        let place = Place(), root = place.project("Left", ["src/a.txt": "a", "old/b.txt": "b", ".gitignore": "made/\n", "one[1]/c.txt": "c"])
+        place.git("Left", "rm", "-rq", "--cached", "old")
+        place.put("Left/.gitignore", "made/\nold/\n")
+        place.git("Left", "commit", "-qam", "chore: leave it out")
+        place.put("Left/made/deep/x.txt", "x")
+        #expect(rename(root + "/src", root + "/Src") == 0)
+        let state = try #require(place.reader.state(of: root))
+        func was(_ name: String) -> Bool? { place.reader.wasCommitted(state, folder: root + name) }
+        #expect(was("") == true && was("/Src") == true && was("/one[1]") == true && was("/old") == true)
+        #expect(was("/made") == false && was("/made/deep") == false && place.reader.wasCommitted(state, folder: "/elsewhere") == nil)
+    }
+
     @Test func mergesByHand() throws {
         let place = Place(), root = place.project("Hand", ["a.txt": "1\n"])
         place.git("Hand", "checkout", "-qb", "side")

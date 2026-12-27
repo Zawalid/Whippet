@@ -120,7 +120,8 @@ runnables() {
 }
 
 # Past has files with several versions: code.swift with another name before and lines that are not committed, `une idée.md`
-# by two people, tint.png twice, tool.sh and blob.bin, film.psd kept elsewhere, and never.txt that was never committed.
+# by two people, tint.png twice, tool.sh and blob.bin, film.psd kept elsewhere, never.txt that was never
+# committed, and vendor that Git leaves out.
 histories() {
   local past="$1/Past" n
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -152,6 +153,7 @@ histories() {
   git -C "$past" config remote.origin.url git@github.com:me/past.git
   echo '// more' >>"$past/code.swift"
   echo x >"$past/never.txt"
+  mkdir -p "$past/vendor/lib" && echo x >"$past/vendor/lib/x.js" && echo 'vendor/' >>"$past/.git/info/exclude"
   (cd "$past" && find . -type f -exec stat -f '%N %z %m %p' {} + | sort) >"$1/../before"
 }
 
@@ -524,6 +526,9 @@ run() {
   check history-button "" "$past;type:code.sw;wait:900;state;click:515,32;wait:600;state;click:812,32;wait:400;state" 'offers versions' 'history of code.swift | 4 versions' 'text "code.sw" highlight "code.swift"' 'no:dimmed'
   check history-button-folder "" "$past;wait:900;state;click:515,32;wait:600;state;click:812,32;wait:400;state" 'offers versions' 'history of Past | 4 commits | since 5 October 2025' 'COMMIT Not committed yet | Today at ' 'STATE open at ~/Work/Past text "" highlight "one"' 'no:dimmed' 'no:also all of'
   check history-button-dimmed "" "$past;type:never;wait:900;state" 'offers versions, dimmed'
+  check history-button-ignored "" "open;paste:~/Work/Past/vendor/;key:return;wait:900;state" 'at ~/Work/Past/vendor text' 'offers versions, dimmed'
+  check history-button-ignored-file "" "open;paste:~/Work/Past/vendor/lib/;key:return;wait:900;state" 'highlight "x.js"' 'offers versions, dimmed'
+  check history-button-part "" "open;paste:~/Work/Past/one/;key:return;wait:900;state" 'at ~/Work/Past/one text' 'offers versions' 'no:dimmed'
   check history-button-marks "" "$past;key:shift-down;key:shift-down;wait:300;state;key:cmd-t;wait:300;state" 'offers versions, dimmed' 'notice Only one at a time has a history to show.' 'no:history of'
   check history-button-search "" "open;type:blob.bin;wait:900;state;key:esc;open;type:contract;wait:900;state" 'highlight "blob.bin"' 'highlight "Contract.pdf"' 'offers versions' 'no:dimmed'
   check history-no-button "" "open;state;paste:~/Downloads;key:return;wait:600;state;paste:~/Work/Past/never.txt;wait:900;state" 'at ~/Downloads' 'highlight "never.txt"' 'no:offers versions'

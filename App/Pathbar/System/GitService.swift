@@ -15,6 +15,9 @@ final class GitService {
     /// What Git said about each project. Nil inside when it could not read it.
     private(set) var states: [String: GitState?] = [:]
 
+    /// Folders that were shown and of which nothing was ever committed.
+    private var uncommitted: Set<String> = []
+
     @ObservationIgnored let reader: GitReader?
     @ObservationIgnored let home: String
     /// Folders macOS would ask about are left alone without Full Disk Access.
@@ -25,6 +28,8 @@ final class GitService {
     @ObservationIgnored var surveyed: () -> Void = {}
     /// When each was asked.
     @ObservationIgnored private var read: [String: ContinuousClock.Instant] = [:]
+    /// What was known of the project when Git was asked whether anything in a folder was committed.
+    @ObservationIgnored private var askedOf: [String: GitState] = [:]
     /// Being asked now.
     @ObservationIgnored private var asking: Set<String> = []
     /// Waiting to be asked, in the order of the list.
@@ -89,7 +94,7 @@ final class GitService {
     /// The panel opened again, and anything may have happened since.
     func forget() {
         epoch += 1
-        read = [:]
+        (read, askedOf) = ([:], [:])
         lastSurvey = nil
     }
 
@@ -122,6 +127,26 @@ final class GitService {
         let isNews = isNews || new != here
         if new != here { here = new }
         if isNews { changed() }
+        askOfFolder()
+    }
+
+    /// Git does not list what it leaves out, so that has to be asked for the folder shown.
+    private func askOfFolder() {
+        guard let reader, let folder, let state = here, state.hasCommits, state.inside(folder)?.isEmpty == false, askedOf[folder] != state else { return }
+        askedOf[folder] = state
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let was = reader.wasCommitted(state, folder: folder)
+            DispatchQueue.main.async {
+                // Anything may have been committed since, and then it is asked again.
+                guard let self, let was, self.askedOf[folder] == state else { return }
+                if was { self.uncommitted.remove(folder) } else { self.uncommitted.insert(folder) }
+            }
+        }
+    }
+
+    /// Whether it is, or is in, a folder of which nothing was ever committed. A project of its own in there is another matter.
+    func isUncommitted(_ path: String, in state: GitState) -> Bool {
+        uncommitted.contains { $0.hasPrefix(state.root + "/") && (path == $0 || path.hasPrefix($0 + "/")) }
     }
 
     private func askNext() {

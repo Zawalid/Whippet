@@ -177,6 +177,26 @@ extension GitReader {
         return name.isEmpty || name.utf8.elementsEqual(inside.utf8) ? nil : name
     }
 
+    /// Whether anything in a folder is kept, or ever was. Not so for what a project leaves out, such as what it makes when it
+    /// is built. Nil when Git does not say.
+    public func wasCommitted(_ state: GitState, folder: String) -> Bool? {
+        guard state.hasCommits else { return false }
+        guard let inside = state.inside(folder) else { return nil }
+        if inside.isEmpty { return true }
+        let names = state.spellings(of: folder)
+        for name in names {
+            // One name is enough, and there may be very many.
+            guard let answer = run(["ls-files", "-z", "--", name], in: state.root, state.settings, limit: 1), answer.code == 0 || answer.isCut else { return nil }
+            if !answer.data.isEmpty { return true }
+        }
+        if spelling(of: inside, state) != nil { return true }
+        for name in names {
+            guard let answer = run(["log", "-1", "--format=%H", "--", name], in: state.root, state.settings), answer.code == 0 else { return nil }
+            if !answer.data.isEmpty { return true }
+        }
+        return false
+    }
+
     /// The commits that changed something in a folder, or in the whole project. Counting lines takes much longer, and also finds
     /// which files got another name. Nil when Git does not say.
     public func log(_ state: GitState, folder: String, countsLines: Bool, most: Int = GitHistory.most) -> GitLog? {

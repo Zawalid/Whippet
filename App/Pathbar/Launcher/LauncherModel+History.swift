@@ -38,7 +38,7 @@ extension LauncherModel {
     /// Whether the action list of this offers it.
     func hasHistory(_ row: LauncherRow, _ state: GitState?) -> Bool {
         guard let state else { return false }
-        return preview.hasHistory(row) ?? (state.hasCommits && state.mark(for: row.path, isFolder: row.isFolder) != .file(.new))
+        return preview.hasHistory(row) ?? (state.hasCommits && state.mark(for: row.path, isFolder: row.isFolder) != .file(.new) && !git.isUncommitted(row.path, in: state))
     }
 
     enum Offer { case none, dimmed, ready }
