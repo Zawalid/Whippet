@@ -104,7 +104,10 @@ private struct HeaderView: View {
                 HeaderMenuButton(symbol: model.isGrid ? "square.grid.2x2" : "rectangle.grid.1x2", title: nil, help: "Shown \(model.isGrid ? "as pictures" : "as a list") (⌘1, ⌘2)", isOn: false) { model.toggle(.view) }
             }
             if model.showsOrder {
-                HeaderMenuButton(symbol: model.isNewestFirst ? "clock" : "arrow.up.arrow.down", title: nil, help: "Order: \(model.isNewestFirst ? "newest first" : "by name") (⌘D)", isOn: false) { model.toggle(.order) }
+                let isLargest = model.space != nil
+                HeaderMenuButton(
+                    symbol: isLargest ? nil : model.isNewestFirst ? "clock" : "arrow.up.arrow.down", title: nil,
+                    help: "Order: \(isLargest ? "largest first" : model.isNewestFirst ? "newest first" : "by name") (⌘D, ⌘S)", isOn: isLargest) { model.toggle(.order) }
             }
         }
         .font(.system(size: 19))
@@ -161,7 +164,8 @@ private struct InsideButton: View {
 
 /// Opens one of the small menus of the top bar.
 private struct HeaderMenuButton: View {
-    let symbol: String
+    /// Nil for the largest first.
+    let symbol: String?
     let title: String?
     let help: String
     let isOn: Bool
@@ -171,7 +175,7 @@ private struct HeaderMenuButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+                if let symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)) } else { LargestSign() }
                 if let title { Text(title).font(.system(size: 14)).lineLimit(1).fixedSize() }
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
             }
@@ -334,7 +338,7 @@ private struct ListView: View {
             field.overlay { edge }
                 .padding(.leading, 10 + Theme.iconSize + 4 + (model.marks.isEmpty ? 0 : RowDrawing.markSize + 8))
                 .padding(.trailing, 10)
-                .frame(height: renaming.row.hit == nil ? line.height : RowDrawing.nameLine * 2)
+                .frame(height: renaming.row.isTall ? RowDrawing.nameLine * 2 : line.height)
                 .padding(.top, line.y)
         }
     }
@@ -382,6 +386,7 @@ private struct ListView: View {
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        case .views: SpaceSwitch(chosen: model.space ?? .here) { model.show(space: $0) }
         case .tile(let row, let index, let caption):
             if let tile = model.tile {
                 let isMarked = model.isMarked(row)
@@ -395,12 +400,12 @@ private struct ListView: View {
                     .accessibilityAction { model.click(index) }
             }
         case .row(let row, let index):
-            let mark = row.kind == .item ? model.git.mark(for: row.path, isFolder: row.isFolder) : nil
+            let mark = row.kind == .item && row.space == nil ? model.git.mark(for: row.path, isFolder: row.isFolder) : nil
             RowCanvas(
                 row: row, query: model.words, mark: model.marks.isEmpty || !row.isItem ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id,
-                git: mark)
+                git: mark, isHighlighted: row.space != nil && index == model.highlighted)
                 .accessibilityElement()
-                .accessibilityLabel(row.kind == .allInside ? row.name : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
+                .accessibilityLabel(row.kind == .allInside ? row.name : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.space.map { [$0.size, $0.place].compactMap(\.self).joined(separator: ", in ") } ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.click(index) }
         }

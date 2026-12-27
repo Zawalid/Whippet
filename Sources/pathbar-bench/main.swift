@@ -38,6 +38,40 @@ if let at = CommandLine.arguments.firstIndex(of: "--size"), CommandLine.argument
     exit(0)
 }
 
+// `pathbar-bench --space <folder>` weighs it as the launcher does, and says how long each question takes after that.
+if let at = CommandLine.arguments.firstIndex(of: "--space"), CommandLine.arguments.indices.contains(at + 1) {
+    let folder = CommandLine.arguments[at + 1], weigher = SpaceWeigher(folder), told = Mutex((0, Duration.zero)), start = clock.now
+    weigher.weigh {
+        let before = clock.now
+        _ = weigher.level(of: folder)
+        told.withLock { $0 = ($0.0 + 1, max($0.1, clock.now - before)) }
+    }
+    let took = milliseconds(clock.now - start), total = weigher.weight(of: folder)!
+    line("Weighed", "\(Int(took)) ms, \(total.files) files, \(total.unread) unread, memory \(Int(footprint())) MB")
+    line("Real, comes free, copies in full", "\(total.bytes / 1_000_000) MB, \(total.free / 1_000_000) MB, \(total.looks / 1_000_000) MB, cloud \(total.cloud / 1_000_000) MB, snapshots \(total.held / 1_000_000) MB")
+    func time(_ title: String, _ work: () -> String) {
+        let before = clock.now, answer = work()
+        line(title, String(format: "%.1f ms, ", milliseconds(clock.now - before)) + answer)
+    }
+    line("Asked on the way", told.withLock { "\($0.0) times, slowest \(Int(milliseconds($0.1))) ms" })
+    time("In here") { "\(weigher.level(of: folder)!.items.count) items" }
+    time("Largest files") { weigher.largest(in: folder).map { "\($0.count) over \($0.over / 1_000_000) MB" }! }
+    time("Build folders") { weigher.buildFolders(in: folder).map { all in "\(all.count), \(all.filter { $0.madeBy != nil }.count) known how, \(all.reduce(0) { $0 + $1.weight.bytes } / 1_000_000) MB" }! }
+    time("Left to Git") { "\(weigher.unsureOfGit().count)" }
+    time("Asked Git") {
+        let left = GitReader.find().map { $0.leftOut(weigher.unsureOfGit(), home: home) } ?? []
+        weigher.leftOut(left)
+        return "\(left.count) left out"
+    }
+    time("Build folders then") { weigher.buildFolders(in: folder).map { all in "\(all.count), \(all.filter { $0.madeBy != nil }.count) known how, \(all.reduce(0) { $0 + $1.weight.bytes } / 1_000_000) MB" }! }
+    time("What it is made of") { "\(weigher.parts(of: folder, 5).count) parts" }
+    time("Read again") {
+        weigher.refresh([folder])
+        return weigher.weight(of: folder) == total ? "the same" : "changed since"
+    }
+    exit(0)
+}
+
 /// Typed letter by letter, as a person would.
 let texts = [
     "projects", "readme", "package.json", "invoice", "design", "screenshot", "index.html", "main.swift", "cv 2026", "contract", "notes",

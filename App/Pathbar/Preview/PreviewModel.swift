@@ -27,6 +27,8 @@ final class PreviewModel {
         case cloud(Int64)
         /// The marked items together.
         case several([LauncherRow], icons: [CGImage])
+        /// How much room it takes, with its icon when that is all there is to show.
+        case space(SpaceSheet, icon: CGImage?)
     }
 
     struct Detail: Equatable, Identifiable {
@@ -44,6 +46,8 @@ final class PreviewModel {
     private(set) var content = Content.nothing
     /// The table under it.
     private(set) var details: [Detail] = []
+    /// Above that table.
+    var heading: String { if case .space(let sheet, _) = content { sheet.heading } else { "Details" } }
     /// What went wrong, under its icon.
     private(set) var problem: String?
     /// Names of the marked items; one alone is named by its row.
@@ -69,6 +73,8 @@ final class PreviewModel {
     /// What was asked for last, shown or still on its way.
     @ObservationIgnored private var wanted: LauncherRow?
     @ObservationIgnored private var together: [LauncherRow] = []
+    /// It is about the room things take.
+    @ObservationIgnored private var question: SpaceQuestion?
 
     @ObservationIgnored let git: GitService
     /// The last commit of the project shown.
@@ -130,13 +136,15 @@ final class PreviewModel {
     /// Git said something new about what is shown.
     func marksChanged() {
         // Until the next one is read, what is shown is not what `mark` is about.
-        guard finding == nil, let row, row.path == wanted?.path, !row.isFolder, case let new = git.mark(for: row.path, isFolder: false), new != mark, new?.hasLines == true || mark?.hasLines == true else { return }
+        guard question == nil, finding == nil, let row, row.path == wanted?.path, !row.isFolder, case let new = git.mark(for: row.path, isFolder: false), new != mark, new?.hasLines == true || mark?.hasLines == true else { return }
         readAgain()
     }
 
     /// Follows the highlight, once it has rested. On a marked item it shows all of them.
     /// `finding` is what the file was found by, when that was not its name.
-    func follow(_ new: LauncherRow?, among marks: [LauncherRow] = [], finding query: InsideQuery? = nil) {
+    func follow(_ new: LauncherRow?, among marks: [LauncherRow] = [], finding query: InsideQuery? = nil, space: SpaceQuestion? = nil) {
+        if let space, let new { return weigh(new, among: marks, space) }
+        if question != nil { (question, wanted, together) = (nil, nil, []) }
         if marks.count > 1, let new, marks.contains(where: { $0.path == new.path }) { return show(marks) }
         together = []
         // The list is often made again with the same item highlighted.
@@ -147,6 +155,32 @@ final class PreviewModel {
         waiting = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(80))
             if !Task.isCancelled { self?.read(new) }
+        }
+    }
+
+    /// The size of it, made again while more becomes known. What is shown stays until then.
+    private func weigh(_ new: LauncherRow, among marks: [LauncherRow], _ asked: SpaceQuestion) {
+        let all = marks.count > 1 && marks.contains { $0.path == new.path } ? marks : []
+        guard question != asked || wanted != new || together != all else { return }
+        let isSame = question != nil && wanted?.path == new.path && together.map(\.path) == all.map(\.path)
+        (question, wanted, together, finding) = (asked, new, all, nil)
+        waiting?.cancel()
+        generation += 1
+        let (current, home) = (generation, home)
+        waiting = Task { [weak self] in
+            if !isSame { try? await Task.sleep(for: .milliseconds(80)) }
+            guard !Task.isCancelled else { return }
+            PreviewReader.queue.async {
+                let sheet = all.isEmpty ? asked.sheet(new, home: home) : SpaceSheet(all, free: asked.free) ?? asked.sheet(new, home: home)
+                let answer = PreviewReader.Answer(content: .space(sheet, icon: sheet.showsIcon ? PreviewReader.icon(new.path) : nil), details: sheet.facts.map { Detail($0.label, $0.value) })
+                DispatchQueue.main.async {
+                    guard let self, current == self.generation else { return }
+                    if !isSame { self.dropFocus() }
+                    (self.row, self.content, self.details, self.problem) = (sheet.isSeveral ? nil : new, answer.content, answer.details, nil)
+                    (self.title, self.page, self.hasChanges, self.isDownloading) = (sheet.isSeveral ? all.map(\.name).joined(separator: ", ") : new.name, nil, false, false)
+                    self.use(nil)
+                }
+            }
         }
     }
 
@@ -172,7 +206,7 @@ final class PreviewModel {
     func clear() {
         waiting?.cancel()
         (waiting, wanted, together, title, page) = (nil, nil, [], "", nil)
-        (showsWholeFiles, hasChanges, mark, commit, finding) = (false, false, nil, nil, nil)
+        (showsWholeFiles, hasChanges, mark, commit, finding, question) = (false, false, nil, nil, nil, nil)
         use(nil)
         generation += 1
         (row, content, details, problem, isDownloading) = (nil, .nothing, [], nil, false)
@@ -186,7 +220,7 @@ final class PreviewModel {
     }
 
     /// The file changed, or came down from the cloud.
-    func readAgain() { read(wanted ?? row) }
+    func readAgain() { if question == nil { read(wanted ?? row) } }
 
     private func read(_ new: LauncherRow?) {
         generation += 1
@@ -449,7 +483,7 @@ struct PreviewReader: Sendable {
     private static func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
 
     /// Large, and sharp on every screen.
-    private static func icon(_ path: String) -> CGImage? {
+    static func icon(_ path: String) -> CGImage? {
         var frame = NSRect(x: 0, y: 0, width: 400, height: 400)
         return NSWorkspace.shared.icon(forFile: path).cgImage(forProposedRect: &frame, context: nil, hints: nil)
     }

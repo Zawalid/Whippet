@@ -12,9 +12,11 @@ struct RowCanvas: NSViewRepresentable {
     /// A field lies over the name.
     var isRenaming = false
     var git: GitMark?
+    /// Only told where that changes how it is drawn.
+    var isHighlighted = false
 
     func makeNSView(context: Context) -> RowDrawing { RowDrawing() }
-    func updateNSView(_ view: RowDrawing, context: Context) { view.show(row, query, mark, isRenaming, git) }
+    func updateNSView(_ view: RowDrawing, context: Context) { view.show(row, query, mark, isRenaming, git, isHighlighted) }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: RowDrawing, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
 }
 
@@ -24,6 +26,7 @@ final class RowDrawing: NSView {
     private var mark: Bool?
     private var isRenaming = false
     private var git: GitMark?
+    private var isHighlighted = false
     private var loading: Task<Void, Never>?
 
     private static let nameFont = NSFont.systemFont(ofSize: 14, weight: .medium)
@@ -46,8 +49,8 @@ final class RowDrawing: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    func show(_ new: LauncherRow, _ newQuery: String, _ newMark: Bool?, _ renaming: Bool, _ newGit: GitMark?) {
-        guard new != row || newQuery != query || newMark != mark || renaming != isRenaming || newGit != git else { return }
+    func show(_ new: LauncherRow, _ newQuery: String, _ newMark: Bool?, _ renaming: Bool, _ newGit: GitMark?, _ highlighted: Bool) {
+        guard new != row || newQuery != query || newMark != mark || renaming != isRenaming || newGit != git || highlighted != isHighlighted else { return }
         if new.path != row?.path {
             loading?.cancel()
             if new.isItem || new.kind == .thisFolder, Icons.hasOwn(name: new.name, isFolder: new.isFolder), Icons.cached(new.path) == nil {
@@ -57,7 +60,7 @@ final class RowDrawing: NSView {
                 }
             }
         }
-        (row, query, mark, isRenaming, git) = (new, newQuery, newMark, renaming, newGit)
+        (row, query, mark, isRenaming, git, isHighlighted) = (new, newQuery, newMark, renaming, newGit, highlighted)
         needsDisplay = true
     }
 
@@ -77,10 +80,12 @@ final class RowDrawing: NSView {
             x += Self.markSize + 8
         }
         image(row)?.draw(
-            in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: 1,
+            in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: row.space?.isHidden == true ? Self.hidden : 1,
             respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         x += side + 12
+        // The field lies over all of that.
         if isRenaming { return }
+        if let space = row.space { return draw(space, row, from: x, to: end) }
         var edge = end
         if let hit = row.hit { return draw(hit, row, from: x, to: end) }
         if let date = row.date {
@@ -120,6 +125,40 @@ final class RowDrawing: NSView {
         let line = NSMutableAttributedString(string: hit.text, attributes: [.font: Self.lineFont, .foregroundColor: Self.soft])
         for mark in hit.marks where NSMaxRange(mark) <= line.length { line.addAttributes([.font: Self.foundFont, .foregroundColor: Self.accent], range: mark) }
         put(line, at: x, room: end - x, middle: Self.saidLine, cut: .end)
+    }
+
+    private static let hidden: CGFloat = 0.62
+    private static let sizeFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    private static let (line, caution) = (NSColor(Theme.hairline), NSColor(Theme.changedText))
+    private static let cloud = symbol("icloud", 12, .regular, dim)
+    private static let barSize = CGSize(width: 64, height: 4)
+
+    /// The name, a bar as long as it is large beside the others, and its size. Or where it is, below its name.
+    private func draw(_ space: SpaceFacts, _ row: LauncherRow, from x: CGFloat, to end: CGFloat) {
+        let isTall = space.place != nil, middle = isTall ? Self.nameLine : bounds.height / 2
+        let color = space.isWaiting || space.isUnread ? Self.dim : space.isLittle ? Self.caution : isHighlighted ? Self.text : Self.soft
+        let size = NSAttributedString(string: space.size, attributes: [.font: Self.sizeFont, .foregroundColor: color]), width = size.size().width.rounded(.up)
+        put(size, at: end - width, room: width + 1, middle: middle)
+        var edge = end - max(width, 58) - 12
+        if let place = space.place {
+            put(NSAttributedString(string: space.copies > 1 ? "\(space.copies.formatted()) copies, one in \(place)" : place, attributes: [.font: Self.lineFont, .foregroundColor: Self.soft]), at: x, room: end - x, middle: Self.saidLine)
+        } else if let share = space.share {
+            let bar = NSRect(x: edge - Self.barSize.width, y: middle - Self.barSize.height / 2, width: Self.barSize.width, height: Self.barSize.height)
+            let outline = NSBezierPath(roundedRect: bar, xRadius: 2, yRadius: 2)
+            Self.line.setFill()
+            outline.fill()
+            NSGraphicsContext.saveGraphicsState()
+            outline.addClip()
+            (space.isWaiting ? Self.dim : Self.accent).setFill()
+            if space.weight.bytes > 0 { NSBezierPath(roundedRect: NSRect(origin: bar.origin, size: CGSize(width: bar.width * max(min(share, 1), 0.02), height: bar.height)), xRadius: 2, yRadius: 2).fill() }
+            NSGraphicsContext.restoreGraphicsState()
+            edge = bar.minX - 12
+        }
+        let name = NSMutableAttributedString(attributedString: title(row))
+        if space.isHidden { name.addAttribute(.foregroundColor, value: Self.text.withAlphaComponent(Self.hidden), range: NSRange(location: 0, length: name.length)) }
+        let sign = space.weight.isInCloud ? Self.cloud : nil
+        let used = put(name, at: x, room: edge - x - (sign.map { $0.size.width + 7 } ?? 0), middle: middle)
+        sign?.draw(in: NSRect(x: x + used + 7, y: middle - sign!.size.height / 2, width: sign!.size.width, height: sign!.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     private func drawAll(_ row: LauncherRow, from x: CGFloat, to end: CGFloat) {

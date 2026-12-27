@@ -145,6 +145,7 @@ struct ActionsView: View {
         case .goIn, .open: "↩"
         case .openInFinder, .showInFinder: "⌘↩"
         case .quickLook: "⇧⌘Y"
+        case .space: "⌘S"
         case .copyPath(let form) where form == model.form(isOther: false): "⌘C"
         case .copyPath(let form) where form == model.form(isOther: true): "⌥⌘C"
         case .copyItem: "⇧⌘C"
@@ -161,6 +162,7 @@ struct ActionsView: View {
         case .app(let url): ItemIcon(path: url.path(percentEncoded: false), name: url.lastPathComponent, isFolder: false, size: 18)
         case .part(_, let index): Text("\(index + 1)").font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Theme.text3)
         case .action(.run(let command)): CommandIcon(command: command, size: 18)
+        case .action(.space): LargestSign().foregroundStyle(Theme.text2)
         case .action(let action):
             Image(systemName: symbol(action)).font(.system(size: 13, weight: .medium)).foregroundStyle(isTrash(entry) ? Theme.dangerText : Theme.text2)
         }
@@ -172,6 +174,7 @@ struct ActionsView: View {
         case .openWith: "square.grid.2x2"
         case .quickLook: "eye"
         case .folderSize: "scalemass"
+        case .space: "chart.bar.doc.horizontal"
         case .smaller: "arrow.down.right.and.arrow.up.left"
         case .convert: "arrow.left.arrow.right"
         case .join: "doc.on.doc"

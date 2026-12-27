@@ -96,6 +96,7 @@ extension LauncherModel {
         (isInside, showsSoFar) = (false, false)
         marks = rows.count > 1 ? rows : []
         run = nil
+        if space != nil { space = .here }
         contents = nil
         nav.goIn(PathForms.parent(last) ?? "/", reveal: last)
         focusToken += 1

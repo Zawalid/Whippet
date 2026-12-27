@@ -40,8 +40,9 @@ extension LauncherModel {
             ] : [])
         case .order:
             [
-                DropEntry(title: "Newest first", hint: "⌘ D", isOn: isNewestFirst) { $0.order(newest: true) },
-                DropEntry(title: "By name", isOn: !isNewestFirst) { $0.order(newest: false) },
+                DropEntry(title: "By name", isOn: space == nil && !isNewestFirst) { $0.order(newest: false) },
+                DropEntry(title: "Newest first", hint: "⌘ D", isOn: space == nil && isNewestFirst) { $0.order(newest: true) },
+                DropEntry(title: "Largest first", hint: "⌘ S", isOn: space != nil) { if $0.space == nil { $0.showLargest() } },
             ]
         case .panel:
             (this.map { this in [DropEntry(title: "Actions for \(this.name)", symbol: "folder") { $0.openFolderMenu() }] } ?? []) + [
@@ -90,8 +91,11 @@ struct DropMenuView: View {
                 if entry.isApart { MenuLine() }
                 Button { model.choose(entry) } label: {
                     HStack(spacing: 10) {
+                        if menu.which == .order {
+                            Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.accentText).frame(width: 14).opacity(entry.isOn ? 1 : 0)
+                        }
                         if let symbol = entry.symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 18) }
-                        Text(entry.title).lineLimit(1).truncationMode(.middle).foregroundStyle(entry.isOn ? Theme.accentText : Theme.text)
+                        Text(entry.title).lineLimit(1).truncationMode(.middle).foregroundStyle(entry.isOn && menu.which != .order ? Theme.accentText : Theme.text)
                         Spacer(minLength: 18)
                         Text(entry.hint).font(.system(size: 12.5)).foregroundStyle(Theme.text3)
                     }
@@ -102,7 +106,7 @@ struct DropMenuView: View {
                 .accessibilityAddTraits(entry.isOn ? .isSelected : [])
             }
         }
-        .frame(width: menu.which == .panel ? 236 : 204)
+        .frame(width: menu.which == .panel ? 236 : menu.which == .order ? 232 : 204)
         .modifier(MenuSurface())
     }
 }

@@ -26,6 +26,7 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Tab, `/` | Go into the highlighted folder |
 | Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
 | Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
+| Command-S | What takes up space: the folder with the largest first, then the largest files below it, then what builds left behind |
 | Command-1, Command-2 | Show this folder as pictures, or as a list. It is kept for each folder |
 | Command-plus, Command-minus | Larger or smaller pictures, from 3 to 8 in a row |
 | Arrows, among pictures | Go all four ways. Option and the arrows then move in the text, and Shift marks several |
@@ -42,7 +43,7 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Option-Up, Option-Down, while joining PDFs | Change their order |
 | Command-R | Rename |
 | Command-M | Move to another folder. Copy to is in the actions |
-| Command-Z, with nothing typed | Undo the last rename or move, or put what was just made in the Trash, until the panel closes |
+| Command-Z, with nothing typed | Undo the last rename, move or Move to Trash, or put what was just made in the Trash, until the panel closes |
 | Command-P | Keep the panel open |
 | Escape | Take the marks away, then the chosen type, then close |
 
@@ -80,6 +81,10 @@ pushed" is what this Mac last heard, since nothing is fetched. It needs the Git 
 When there is nothing to list, the panel says why and offers what to do about it: arrows choose, Return does it. In an empty
 folder Command-V copies in the files you copied in Finder. A name typed with the wrong keyboard is found all the same: it is
 tried as the same keys on the other keyboards turned on in System Settings.
+
+Command-S lists a folder by the room things really take: copies that share their room count once, and what is only in the cloud
+takes none. The preview shows what something is made of, how much deleting it would give back, and for build folders what makes
+them again. Pathbar never empties the Trash and never deletes anything by itself.
 
 Renaming, moving and copying never overwrite anything. A move to another disk is copied and checked first, and only then does
 the original go to the Trash. Nothing kept only in the cloud is downloaded unless you press Download in the preview.

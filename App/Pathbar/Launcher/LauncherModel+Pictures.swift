@@ -10,7 +10,8 @@ extension LauncherModel {
 
     /// Chosen for this folder, or else by what is in it.
     var wantsGrid: Bool {
-        guard let viewed else { return false }
+        // Sizes are read one below the other.
+        guard let viewed, !listsSpace else { return false }
         return layout.isAsPictures(viewed) ?? (kind == .pictures || suits(viewed))
     }
 
@@ -22,6 +23,7 @@ extension LauncherModel {
     func show(asPictures isOn: Bool) {
         guard let viewed, isOn != isGrid else { return }
         layout.show(viewed, asPictures: isOn)
+        if space != nil { return show(space: nil) }
         setNotice(nil)
         layout.isGrid = isOn
         arrange(always: true)

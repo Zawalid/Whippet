@@ -2,12 +2,18 @@ import Foundation
 
 /// Folders that need care before they are read or acted on.
 public enum ProtectedPlaces {
+    /// The folders macOS asks about, one by one.
+    public static func asking(home: String) -> [String] {
+        [
+            "Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage",
+            "Library/Containers", "Library/Group Containers", "Library/Calendars", "Library/Reminders", "Library/Application Support/AddressBook",
+            "Pictures/Photos Library.photoslibrary",
+        ].map { home + "/" + $0 }
+    }
+
     /// Without Full Disk Access, reading these makes macOS ask for each one, so they are not read at all.
     public static func asksPermission(_ path: String, home: String) -> Bool {
-        let folders = [
-            "Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage",
-            "Library/Containers", "Library/Group Containers",
-        ].map { (home + "/" + $0).lowercased() }
+        let folders = asking(home: home).map { $0.lowercased() }
         // The path as typed and where its links lead. The disk ignores case, and the data volume is a second name.
         return [path, URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)].contains { candidate in
             var lower = candidate.lowercased()

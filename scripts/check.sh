@@ -85,6 +85,17 @@ materials() {
   cp "$1/../../Downloads/pages.pdf" "$1/one.pdf" && cp "$1/one.pdf" "$1/two.pdf"
 }
 
+# Room taken in Work: Veil 30 MB, of which 20 are for node_modules that share their room with Notes, Aright 12 and .cache 8.
+weights() {
+  mkdir -p "$1"/{Veil/{node_modules/x,film},Aright/{.build/debug,src},Notes,.cache,Locked}
+  mb() { head -c "${2}000000" /dev/urandom >"$1"; }
+  mb "$1/Veil/node_modules/x/lib.js" 20 && cp -c "$1/Veil/node_modules/x/lib.js" "$1/Notes/copy.js"
+  mb "$1/Veil/film/tour.mov" 10 && mb "$1/Aright/.build/debug/app.o" 9 && mb "$1/Aright/src/a.bin" 3 && mb "$1/.cache/blob" 8
+  touch "$1/Ideas.md" "$1/Aright/Package.swift" "$1/Veil/node_modules/.package-lock.json"
+  echo '{}' | tee "$1/Veil/package.json" >"$1/Veil/package-lock.json"
+  chmod 000 "$1/Locked"
+}
+
 # check NAME OPTIONS SCRIPT LINE... : each LINE must be in the output, or must not when it starts with "no:".
 check() {
   local name="$1" options="$2" script="$3" home
@@ -99,6 +110,7 @@ check() {
   [[ "$name" == grid-* || "$name" == make-* ]] && pictures "$home"
   [[ "$name" == make-* ]] && materials "$home/Documents/Making"
   [[ "$name" == make-long* ]] && head -c 150000000 /dev/urandom >"$home/Documents/Making/Trip/film.bin"
+  [[ "$name" == space-* ]] && weights "$home/Work"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -257,7 +269,7 @@ run() {
   check kinds-back-from-move "" "open;menu:kinds;key:down;key:down;key:return;wait:200;put:Documents/a.png;key:down;key:cmd-m;wait:100;state;key:esc;wait:200;state" 'choosing' 'only Pictures' 'highlight "dot.png"'
   check kinds-named "" "open;menu:kinds;key:down;key:down;key:return;type:new pages;wait:100;state" 'only Pictures' 'no:pages.pdf'
   check move-no-folders "" "$contract;key:cmd-m;type:studies;key:tab;wait:100;state;key:return;wait:300;state" 'empty "No folders in Studies" "It is empty." ["Move Contract.pdf here", "Back to Documents"]' 'Moved Contract.pdf to Studies.'
-  check order "" "open;paste:~/Downloads;key:return;menu:order;state;key:down;key:return;wait:100;sections" 'small menu ["*Newest first", "By name"] highlight 0' 'DATES []'
+  check order "" "open;paste:~/Downloads;key:return;menu:order;state;key:up;key:return;wait:100;sections" 'small menu ["By name", "*Newest first", "Largest first"] highlight 1' 'DATES []'
 
   # Nothing to list.
   local studies="open;paste:~/Documents/Studies;key:return"
@@ -414,12 +426,40 @@ run() {
   check make-join-undo "" "$pdfs;type:join;key:return;wait:300;key:return;wait:900;key:cmd-z;wait:500;state" 'Moved Joined.pdf to the Trash.' 'no:renaming'
   check make-erase-weighs "" "$two;type:heic;wait:900;key:back;key:back;key:back;wait:900;state" 'page "h" ' 'no:Convert to HEIC | …' 'no:Convert to one PDF | …'
   check make-meanwhile-marks "" "$desk;key:down;key:cmd-k;type:heic;key:return;key:down;key:shift-down;key:shift-down;wait:900;state" 'marked ["b.jpg", "one.pdf"]' 'notice Made a.heic'
+  # What takes up space.
+  local work="open;paste:~/Work;key:return;wait:100;key:cmd-s;wait:400"
+  check space-here "" "$work;state;preview" 'rows ["Veil", "Notes", "Aright", ".cache", "Locked", "Ideas.md"]' 'by size In here | 50 MB | in all, ' 'free on this Mac | note 1 folder could not be read' 'SIZE Veil 30 MB' 'SIZE Notes 20 MB little' 'SIZE .cache 8 MB hidden' 'SIZE Locked Not read' 'space 30 MB "but deleting it frees only 10 MB" caution ["node_modules 20 MB", "film 10 MB"]' 'Shared with Copies outside this folder'
+  check space-files "" "$work;key:cmd-s;wait:300;state;preview" 'by size Largest files | 5 files over 1 MB | ' 'SIZE copy.js 20 MB little in Notes' 'SIZE tour.mov 10 MB in Veil/film' 'no:SIZE lib.js' '"but deleting it frees nothing" caution' 'Shared with 1 copy of it in Work'
+  check space-builds "" "$work;key:cmd-s;key:cmd-s;wait:400;state;preview;key:cmd-s;wait:200;state" 'by size Build folders | 29 MB in 2 folders | ' 'SIZE node_modules 20 MB little in Veil by npm install' 'SIZE .build 9 MB in Aright by swift build' 'Made again by npm install' 'by size In here'
+  check space-walk "" "$work;key:return;wait:300;state;key:cmd-up;wait:300;state" 'at ~/Work/Veil text "" highlight "node_modules"' 'by size In here | 30 MB' 'at ~/Work text "" highlight "Veil"'
+  check space-from-build "" "$work;key:cmd-s;key:cmd-s;wait:300;key:return;wait:300;state" 'at ~/Work/Veil/node_modules' 'by size In here'
+  check space-typing "" "$work;type:not;wait:200;state;key:back;key:back;key:back;wait:200;state" 'rows ["Notes"]' 'by size In here'
+  check space-ends "" "$work;key:cmd-d;wait:200;state;key:cmd-d;wait:200;state;key:cmd-s;wait:200;key:esc;open;wait:200;state" 'rows ["Aright", "Locked", "Notes", "Veil", "Ideas.md"]' 'at ~/Work text ""'
+  check space-menu "" "$work;menu:order;state;key:up;key:up;key:return;wait:200;state" 'small menu ["By name", "Newest first", "*Largest first"] highlight 2' 'rows ["Aright", "Locked", "Notes", "Veil", "Ideas.md"]'
+  check space-from-menu "" "open;type:work;key:cmd-k;type:takes up;key:return;wait:400;state" 'at ~/Work text "" highlight "Veil"' 'by size In here'
+  check space-home "" "open;key:cmd-s;wait:400;state" 'STATE open at ~ text "" highlight "Work"' 'by size In here'
+  check space-start-text "" "open;type:contr;key:cmd-s;wait:200;state" 'text "contr" highlight "Contract.pdf"' 'no:by size'
+  check space-no-access "--no-access" "open;key:cmd-s;wait:300;state;paste:~/Documents;key:return;key:cmd-s;wait:300;state" 'by size In here' 'Full Disk Access'
+  check space-marks "" "$work;key:cmd-s;key:cmd-s;wait:300;key:shift-down;key:shift-down;key:up;wait:300;state;preview" 'marked ["node_modules", ".build"]' 'by size Build folders | 9 MB | would come free' '"would come free by deleting these 2 folders" ["Veil/node_modules 20 MB", "Aright/.build 9 MB"]' 'Veil npm install, Aright swift build'
+  check space-trash "" "$work;key:down;key:down;key:cmd-k;type:trash;key:return;key:return;wait:700;state;key:cmd-z;wait:700;state" 'TRASH ' 'notice Aright in the Trash | 12 MB free once emptied | Undo' 'by size In here | 38 MB' 'notice Put back Aright.' 'by size In here | 50 MB'
+  check space-trash-shared "" "$work;key:down;key:cmd-k;type:trash;key:return;key:return;wait:700;state" 'notice Notes in the Trash | Emptying it frees nothing | Undo' 'SIZE Veil 30 MB'
+  check space-clicks "" "$work;click:150,86;wait:300;state;click:270,86;wait:300;state;click:100,115;wait:300;state" 'by size Largest files' 'by size Build folders' 'at ~/Work/Veil/node_modules text ""'
+  check space-marked-copies "" "$work;key:shift-down;key:shift-down;key:up;wait:300;state;key:cmd-k;type:trash;key:return;key:return;wait:600;state" 'marked ["Veil", "Notes"]' '30 MB | would come free' 'notice 2 folders in the Trash | 30 MB free once emptied'
+  check space-over-finder "" "finder;key:cmd-s;answer:Documents;wait:400;state" 'at ~/Documents' 'by size In here'
+  check space-start-again "" "$work;key:cmd-s;wait:200;key:cmd-up;key:cmd-up;wait:200;key:cmd-s;wait:400;state" 'at ~ text' 'by size In here'
+  check space-empty "" "open;paste:~/Documents/Studies;key:return;key:cmd-s;wait:300;state;key:cmd-s;wait:200;state;key:cmd-s;wait:300;state" 'by size In here' 'note No files over 1 MB in here' 'note No build folders in here'
+  # Undoing Move to Trash.
+  check trash-undo "" "open;type:contract;key:cmd-k;type:trash;key:return;key:return;wait:300;key:back;key:cmd-a;key:back;wait:100;key:cmd-z;wait:400;state;type:contract;wait:300;state" 'Put back Contract.pdf.' 'rows ["Contract.pdf"'
+  check trash-undo-taken "" "$docs;key:down;key:cmd-k;type:trash;key:return;key:return;wait:300;put:Documents/Contract.pdf;key:cmd-z;wait:400;state;read:Documents/Contract.pdf" 'Put back Contract.pdf as Contract 2.pdf.' '"Contract 2.pdf"' 'READ kept'
+  check trash-undo-several "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;type:trash;key:return;key:return;wait:300;state;key:cmd-z;wait:400;state" 'Moved 2 items to the Trash.' 'Put back 2 items.' 'rows ["Studies", "Contract.pdf", "Invoice.pdf"]'
   check make-meanwhile "" "$two;type:heic;key:return;type:trip;wait:1200;state" 'text "trip"' 'notice Made 2 new pictures'
 
   # Staying open, and the other form of the path.
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'
   check copy-other-path "" "open;type:contr;key:alt-cmd-c;wait:100" 'COPY text("~/Documents/Contract.pdf")'
   wait
+  # One of them was made so that it cannot be read.
+  chmod 755 "${HOMES[@]/%//Work/Locked}" 2>/dev/null
   rm -r "${HOMES[@]}"
 }
 RESULT="$(run | tee /dev/stderr)"

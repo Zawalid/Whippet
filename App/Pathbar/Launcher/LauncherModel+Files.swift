@@ -47,6 +47,8 @@ extension LauncherModel {
         case rename(FileWork.Done)
         case move([FileWork.Done])
         case make([FileWork.Made])
+        /// With what was known about them.
+        case trash([FileWork.Done], [Usage.Memory])
     }
 
     nonisolated static func name(_ rows: [LauncherRow]) -> String { rows.count == 1 ? rows[0].name : "\(rows.count) items" }
@@ -148,26 +150,25 @@ extension LauncherModel {
         // Whatever is inside another one goes with it.
         let paths = FileWork.outermost(rows.map(\.path))
         act(onAll: rows) { model in
-            let asked = model.session
-            Task {
-                var (gone, problem): (Set<String>, (any Error)?) = ([], nil)
-                for path in paths {
-                    do {
-                        try await model.outside.trash(path)
-                        model.usage.value.forget(path)
-                        gone.insert(path)
-                    } catch {
-                        problem = problem ?? error
-                    }
-                }
+            let (asked, trash, foot) = (model.session, model.outside.trash, model.freed(by: rows))
+            // The Trash of another disk can take a moment.
+            quickly(wait: .seconds(0), { trash(paths) }) { [weak model] result in
+                guard let model else { return }
+                let gone = Set(result.done.map(\.from))
+                let memories = result.done.map { model.usage.value.forget($0.from) }
                 model.marks.removeAll { row in gone.contains { row.path == $0 || row.path.hasPrefix($0 + "/") } }
                 model.dropRows(gone)
+                // They are in the Trash now, which may be listed too.
+                model.weighings.filesChanged(result.done.map(\.to))
                 guard asked == model.session else { return }
-                if let problem {
-                    if paths.count == 1 { return model.report(problem) }
-                    return model.setNotice(Notice(text: "Moved \(gone.count) of \(paths.count) to the Trash. \(problem.localizedDescription)", lasts: true))
+                if !gone.isEmpty { model.undoable = .trash(result.done, memories) }
+                if let first = result.refused.first {
+                    let words = first.problem.words((first.path as NSString).lastPathComponent)
+                    if paths.count == 1 { return model.setNotice(Notice(text: words)) }
+                    return model.setNotice(Notice(text: "Moved \(gone.count) of \(paths.count) to the Trash. \(words)", undoes: !gone.isEmpty, lasts: true))
                 }
-                model.setNotice(Notice(text: "Moved \(Self.name(rows)) to the Trash."))
+                let notice = foot.map { Notice(text: "\($0.strong) in the Trash", detail: $0.rest, undoes: true, lasts: true) }
+                model.setNotice(notice ?? Notice(text: "Moved \(Self.name(rows)) to the Trash.", undoes: true, lasts: true))
             }
         }
     }
@@ -372,7 +373,12 @@ extension LauncherModel {
 
     /// False when there is nothing to undo, or the field has text of its own to undo.
     func undo() -> Bool {
-        guard nav.text.isEmpty, let last = undoable, work == nil else { return false }
+        guard nav.text.isEmpty, let last = undoable else { return false }
+        if case .trash = last {
+            undoByButton()
+            return true
+        }
+        guard work == nil else { return false }
         if case .make = last {
             undoMaking()
             return true
@@ -381,7 +387,7 @@ extension LauncherModel {
         let done: [FileWork.Done] = switch last {
         case .rename(let one): [one]
         case .move(let all): all
-        case .make: []
+        case .make, .trash: []
         }
         let (asked, undo) = (session, outside.undo)
         quickly({ undo(done) }) { [weak self] result in
@@ -397,5 +403,34 @@ extension LauncherModel {
             self.setNotice(Notice(text: done.count > 1 ? "Put back \(done.count) items." : { if case .rename = last { "Named \(name) again." } else { "Put back \(name)." } }()))
         }
         return true
+    }
+
+    /// Whether Command-Z does what the button at the bottom does. While something is typed, that key is for the text.
+    var canUndoByKey: Bool { if case .trash? = undoable { nav.text.isEmpty && menu == nil && renaming == nil } else { undoesMaking } }
+    var undoHelp: String { if case .trash? = undoable { "Put it back" } else { "Move it to the Trash" } }
+
+    /// Whatever has been typed or opened since.
+    func undoByButton() {
+        guard case .trash(let done, let memories)? = undoable else { return undoMaking() }
+        if renaming != nil { cancelRenaming() }
+        closeMenus()
+        undoable = nil
+        let (asked, putBack) = (session, outside.putBack)
+        quickly(wait: .seconds(0), { putBack(done) }) { [weak self] result in
+            guard let self else { return }
+            // Where another one has the name now, what was known is about that.
+            for (item, memory) in zip(done, memories).reversed() where result.done.contains(where: { $0.to == item.from }) { self.usage.value.remember(memory) }
+            self.filesChanged(result.done.flatMap { [$0.from, $0.to] })
+            self.contents = nil
+            guard asked == self.session else { return }
+            self.refresh(background: true)
+            let named = result.done.first { back in !done.contains { $0.from == back.to } }.map { ($0.to as NSString).lastPathComponent }
+            if let first = result.refused.first {
+                let what = result.done.isEmpty ? "Nothing was put back." : "Put back \(result.done.count) of \(done.count)."
+                return self.setNotice(Notice(text: "\(first.problem.words((first.path as NSString).lastPathComponent)) \(what)", lasts: true))
+            }
+            let what = done.count == 1 ? (done[0].from as NSString).lastPathComponent : "\(done.count) items"
+            self.setNotice(Notice(text: "Put back \(what)\(named.map { done.count == 1 ? " as \($0)" : ", one of them as \($0)" } ?? "")."))
+        }
     }
 }

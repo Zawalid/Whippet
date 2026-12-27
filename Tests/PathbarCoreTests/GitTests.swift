@@ -228,6 +228,15 @@ struct GitReaderTests {
         }
     }
 
+    @Test func whatProjectsLeaveOut() {
+        let place = Place()
+        let one = place.project("One", ["a.txt": "a", ".gitignore": "build/\n.cache/\n"]), two = place.project("Two", ["build/kept.txt": "k"])
+        for path in ["One/build/x", "One/.cache/deep/build/y", "One/dist/z", "Loose/build/w"] { place.put(path, "x") }
+        let asked = [one + "/build", one + "/.cache/deep/build", one + "/dist", two + "/build", place.folder + "/Loose/build"]
+        #expect(place.reader.leftOut(asked, home: place.folder) == [one + "/.cache/deep/build", one + "/build"])
+        #expect(place.reader.leftOut(asked, home: place.folder, skipping: { $0 == one }).isEmpty)
+    }
+
     @Test func readsAProject() throws {
         let place = Place()
         let root = place.project("Embers", ["a.txt": "one\ntwo\n", "b.txt": "b\n", "docs/été.md": "c\n"])

@@ -26,7 +26,7 @@ struct PreviewView: View {
                         DetailsTable(details: model.gitDetails)
                     }
                     if !model.details.isEmpty {
-                        PreviewHeading(text: "Details")
+                        PreviewHeading(text: model.heading)
                         DetailsTable(details: model.shownDetails)
                     }
                 }
@@ -78,6 +78,11 @@ struct PreviewView: View {
         case .archive(let list): ArchivePreview(list: list, room: heroHeight + 6)
         case .quickLook(let url): well(QuickLookPreview(url: url))
         case .cloud(let size): hero(CloudPreview(size: size, isDownloading: model.isDownloading) { model.download() }, heroHeight)
+        case .space(let sheet, let icon):
+            VStack(alignment: .leading, spacing: 0) {
+                SpacePreview(sheet: sheet)
+                if sheet.showsIcon { hero(LargeIcon(image: icon, row: model.row, side: 152), 178) }
+            }
         case .several(let rows, let icons): hero(StackPreview(rows: rows, icons: icons), heroHeight)
         }
     }
@@ -182,7 +187,7 @@ private struct DetailsTable: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(details.enumerated()), id: \.element.id) { index, detail in
+            ForEach(Array(details.enumerated()), id: \.offset) { index, detail in
                 HStack(spacing: 20) {
                     Text(detail.label).foregroundStyle(Theme.text2).fixedSize()
                     Spacer(minLength: 0)

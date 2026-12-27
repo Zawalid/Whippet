@@ -34,6 +34,8 @@ struct ListJob: Sendable {
 
     /// What Return would put in a folder, while one is being chosen.
     var putting: Putting?
+    /// The folder is listed by the room things take.
+    var space: SpaceJob?
     /// To read what was typed with the wrong one.
     var keyboards: [Keyboard]
     /// Set once another key was pressed. Nobody waits for the answer then.
@@ -66,6 +68,11 @@ struct ListJob: Sendable {
             search(query, &outcome)
             if listsProjects { outcome.list = builder.unfinished(projects, before: outcome.list) }
         } else if let all = outcome.contents {
+            if let space {
+                outcome.list = space.list(all, builder, reveal: nav.reveal)
+                if all.items.isEmpty { outcome.list.empty = builder.emptyFolder(all, made: ItemFacts.read(all.path)?.created) }
+                return outcome
+            }
             let contents = onlyFolders ? FolderContents(path: all.path, items: all.items.filter(\.isFolder)) : all
             outcome.list = nav.typedPath.map { builder.typedPath(contents, name: $0.name) }
                 ?? builder.browse(contents, reveal: nav.reveal, searched: index.searches(contents.path) || !isReady, newest: isNewest ? .now : nil)

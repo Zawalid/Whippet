@@ -25,10 +25,15 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     public var detail: String
     /// Shown at the end of the row where dates matter.
     public var date: Date?
+    /// The room it takes, where that is what is listed.
+    public var space: SpaceFacts?
 
-    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", date: Date? = nil) {
-        (self.kind, self.path, self.name, self.isFolder, self.detail, self.date) = (kind, path, name, isFolder, detail, date)
+    public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", date: Date? = nil, space: SpaceFacts? = nil) {
+        (self.kind, self.path, self.name, self.isFolder, self.detail, self.date, self.space) = (kind, path, name, isFolder, detail, date, space)
     }
+
+    /// With a second line below the name.
+    public var isTall: Bool { hit != nil || space?.place != nil }
 
     /// False for a file that would still have to be made, which nothing else can act on.
     public var exists: Bool {
@@ -91,6 +96,10 @@ public struct LauncherList: Equatable, Sendable {
     public var note: String?
     /// Shown when there are no rows.
     public var empty: EmptyScreen?
+    /// It says what takes up space, this way.
+    public var view: SpaceView?
+    /// What all of it comes to.
+    public var foot: Foot?
 
     public init() {}
 

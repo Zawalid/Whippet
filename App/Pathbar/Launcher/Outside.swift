@@ -81,7 +81,7 @@ struct Outside {
         return new
     }
 
-    var trash: (_ path: String) async throws -> Void = { path in
-        try await Task.detached { try withDownloads(allowed: true) { try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil) } }.value
-    }
+    var trash: @Sendable (_ paths: [String]) -> FileWork.Result = { FileWork.trash($0, trash: Self.trashed) }
+    /// Out of the Trash again.
+    var putBack: @Sendable (_ done: [FileWork.Done]) -> FileWork.Result = { FileWork.putBack($0) }
 }

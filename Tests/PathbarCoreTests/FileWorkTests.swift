@@ -395,3 +395,52 @@ private func copy(_ paths: [String], into folder: String, isStopped: @Sendable (
         #expect(FileWork.Problem.badName.words("a.txt") == "A name cannot be empty, only dots, or have a slash in it.")
     }
 }
+
+@Suite struct TrashAndBack {
+    @Test func everythingComesBack() {
+        let place = Place(["p/build/a": "1", "p/build/deep/b": "2", "p/note.txt": "n", "q/build/c": "3"]), before = place.all
+        let gone = FileWork.trash([place["p/build"], place["p/note.txt"]], trash: place.trash)
+        #expect(gone.done.map(\.from) == [place["p/build"], place["p/note.txt"]] && gone.refused.isEmpty && place.text("p/build/a") == nil && place.text(".Trash/note.txt") == "n")
+        let back = FileWork.putBack(gone.done)
+        #expect(back.refused.isEmpty && Set(back.done.map(\.to)) == [place["p/build"], place["p/note.txt"]])
+        #expect(place.all.filter { !$0.hasPrefix(".Trash") } == before && place.text("p/build/deep/b") == "2")
+    }
+
+    /// A build that ran again made another one meanwhile. Neither is lost.
+    @Test func anotherOfTheSameName() {
+        let place = Place(["p/build/a": "old", "p/note.txt": "old"])
+        let gone = FileWork.trash([place["p/build"], place["p/note.txt"]], trash: place.trash)
+        place.put("p/build/a", "new")
+        place.put("p/note.txt", "new")
+        place.put("p/note 2.txt", "mine")
+        let back = FileWork.putBack(gone.done)
+        #expect(back.refused.isEmpty && Set(back.done.map(\.to)) == [place["p/build 2"], place["p/note 3.txt"]])
+        #expect(place.text("p/build/a") == "new" && place.text("p/build 2/a") == "old" && place.text("p/note.txt") == "new" && place.text("p/note 2.txt") == "mine" && place.text("p/note 3.txt") == "old")
+    }
+
+    @Test func saysWhatCannotComeBack() throws {
+        let place = Place(["p/one": "1", "p/two": "2", "q/three": "3"])
+        let gone = FileWork.trash([place["p/one"], place["p/two"], place["q/three"], place["none"]], trash: place.trash)
+        #expect(gone.done.count == 3 && gone.refused.map(\.path) == [place["none"]] && gone.refused.map(\.problem) == [.gone])
+        // The Trash was emptied of one, and the folder of another is gone.
+        try FileManager.default.removeItem(atPath: place[".Trash/one"])
+        try FileManager.default.removeItem(atPath: place["q"])
+        let back = FileWork.putBack(gone.done)
+        #expect(back.done.map(\.to) == [place["p/two"]] && Set(back.refused.map(\.path)) == [place["p/one"], place["q/three"]])
+        #expect(back.refused.first { $0.path == place["p/one"] }?.problem == .notInTrash && back.refused.first { $0.path == place["q/three"] }?.problem == .folderGone)
+        // Something else has its name in the Trash.
+        let again = FileWork.trash([place["p/two"]], trash: place.trash)
+        try FileManager.default.removeItem(atPath: place[".Trash/two"])
+        place.put(".Trash/two", "another")
+        #expect(FileWork.putBack(again.done).refused.map(\.problem) == [.notInTrash] && place.text(".Trash/two") == "another")
+    }
+
+    @Test func oneThatMayNotGoStays() {
+        let place = Place(["p/one": "1", "p/two": "2"])
+        let gone = FileWork.trash([place["p/one"], place["p/two"]]) { path in
+            if path.hasSuffix("one") { throw CocoaError(.fileWriteNoPermission) }
+            return try place.trash(path)
+        }
+        #expect(gone.done.map(\.from) == [place["p/two"]] && gone.refused.map(\.problem) == [.notAllowed] && place.text("p/one") == "1")
+    }
+}

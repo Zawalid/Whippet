@@ -20,6 +20,14 @@ final class MouseView: NSView, NSDraggingSource {
     private var press: (event: NSEvent, id: String)?
 
     override var isFlipped: Bool { true }
+
+    /// The switch above a list by size has buttons of its own.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let place = convert(point, from: superview)
+        if case .views? = model?.lines(from: place.y, to: place.y + 0.1).first?.content { return nil }
+        return super.hitTest(point)
+    }
+
     override func isAccessibilityElement() -> Bool { false }
     // The app is never the active one.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

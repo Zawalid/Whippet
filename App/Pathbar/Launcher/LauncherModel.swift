@@ -30,6 +30,8 @@ final class LauncherModel {
             /// One of several beside each other, with what is written below the picture.
             case tile(LauncherRow, index: Int, caption: String)
             case note(String)
+            /// The three ways to look at what takes up space.
+            case views
         }
 
         var id: String
@@ -43,7 +45,7 @@ final class LauncherModel {
         var index: Int? {
             switch content {
             case .row(_, let index), .tile(_, let index, _): index
-            case .header, .note: nil
+            case .header, .note, .views: nil
             }
         }
     }
@@ -101,6 +103,14 @@ final class LauncherModel {
     var endingsWithLines: [String: Bool] = [:]
     /// Looking inside files was left on when the panel closed, with this typed.
     @ObservationIgnored private var insideBefore: String?
+    /// The folder is listed by the room things take, this way. Only for this showing.
+    var space: SpaceView?
+    @ObservationIgnored let weighings: SpaceService
+    /// The person began to use the list, so it stays still until all is weighed.
+    @ObservationIgnored var isSpaceUsed = false
+    /// Which list by size is being made, and whether more was known since.
+    @ObservationIgnored var spaceListing: Int?
+    @ObservationIgnored var listsSpaceAgain = false
     /// The folder shown, highlighted when `highlighted` is `LauncherList.folderItself`.
     private(set) var this: LauncherRow?
     /// Clicking elsewhere and opening files leave the panel open. Only for this showing.
@@ -113,7 +123,14 @@ final class LauncherModel {
 
     // Several files, renaming and moving: see LauncherModel+Files.
     /// Marked items, in the order they were marked. They stay while typing and walking to other folders.
-    var marks: [LauncherRow] = [] { didSet { markedPaths = Set(marks.map(\.path)) } }
+    var marks: [LauncherRow] = [] {
+        didSet {
+            markedPaths = Set(marks.map(\.path))
+            if space != nil { weighMarks() }
+        }
+    }
+    /// What the marked ones take together, in a list by size.
+    var markedSpace: MarkedSpace?
     private(set) var markedPaths: Set<String> = []
     /// Where a Shift-click starts from: the last row chosen by a click or a key. Pointing at a row does not count.
     @ObservationIgnored var anchor: String?
@@ -149,7 +166,7 @@ final class LauncherModel {
     @ObservationIgnored private(set) var isHeldBack = false
     /// A file renamed in a search stays in sight until the next key, though its new name may not fit what was typed.
     @ObservationIgnored var staysAsIs = false
-    @ObservationIgnored private var isAskingFinder = false
+    @ObservationIgnored var isAskingFinder = false
     /// Set when the panel was opened over Finder and Finder answered.
     @ObservationIgnored private var finder: FinderContext?
     /// The template picked after typing `new`, and the folder it is for.
@@ -203,6 +220,7 @@ final class LauncherModel {
         (self.home, self.search, self.inside, self.usage, self.templatesFolder, self.layout) = (home, search, inside, usage, templatesFolder, layout)
         git = GitService(home: home)
         preview = PreviewModel(home: home, git: git)
+        weighings = SpaceService(git: git)
         nav = Navigator(home: home)
         preview.downloaded = { [weak self] path in
             self?.pictures.changed([path])
@@ -214,6 +232,7 @@ final class LauncherModel {
             // The list comes in two parts. Until the person moves, the first row is the chosen one.
             self.refresh(background: self.isSettled && (self.highlighted != 0 || self.renaming != nil || self.menu != nil))
         }
+        weighings.changed = { [weak self] in self?.spaceChanged() }
         layout.resized = { [weak self] in self?.arrange() }
         use(hasAccess: hasAccess)
     }
@@ -282,6 +301,8 @@ final class LauncherModel {
         beside.outdated.withLock { $0 = true }
         beside.start?.cancel()
         (beside.isAwaited, beside.held) = (false, nil)
+        (space, listsSpaceAgain) = (nil, false)
+        weighings.forget()
         setNotice(nil)
     }
 
@@ -329,6 +350,8 @@ final class LauncherModel {
         // The row being renamed must not move away.
         if background, renaming != nil { return isHeldBack = true }
         if background, staysAsIs { return }
+        // What was thrown away here would come back for a moment. It is told when that is read again.
+        if background, isSpaceBehind { return }
         (isHeldBack, staysAsIs) = (false, false)
         generation += 1
         outdated.withLock { $0 = true }
@@ -358,17 +381,22 @@ final class LauncherModel {
         outdated = Flag()
         var isReady: Bool { if case .ready = search.status { true } else { false } }
         if listsProjects, isReady { git.survey(search.index) }
+        var space = spaceJob
+        space?.isBackground = background
         let job = ListJob(
             nav: nav, builder: builder, index: search.index, usage: usage.value.signal(for: nav.query), commands: commands(),
             templatesFolder: templatesFolder, chosen: template.flatMap { $0.folder == folder ? $0.value : nil }, known: contents?.value,
             hasFullDiskAccess: hasFullDiskAccess, status: search.status, isErased: search.isErased,
             isNewest: isNewestFirst && choosing == nil, kind: choosing == nil ? kind : nil,
             projects: isReady ? git.projects : nil, listsProjects: listsProjects,
-            putting: choosing.map { Putting(name: Self.name($0.rows), isCopy: $0.isCopy) }, keyboards: known, outdated: outdated)
+            putting: choosing.map { Putting(name: Self.name($0.rows), isCopy: $0.isCopy) }, space: space, keyboards: known, outdated: outdated)
         let current = generation
+        if space != nil { spaceListing = current }
         if !background { isSettled = false }
         quickly(wait: background ? .seconds(0) : .milliseconds(40), { job.run() }) { [weak self] outcome in
-            guard let self, current == self.generation else { return }
+            guard let self else { return }
+            defer { self.spaceListed(current) }
+            guard current == self.generation else { return }
             if let folder, let value = outcome.contents {
                 if self.contents == nil { self.suited = (folder, PictureGrid.suits(value)) }
                 self.contents = (folder, value)
@@ -438,7 +466,9 @@ final class LauncherModel {
 
     private func apply(_ outcome: ListJob.Outcome, keepsHighlight: Bool) {
         // Where nothing was, nothing was chosen: what comes there is highlighted as in a new list.
-        let old = keepsHighlight ? empty == nil ? selected?.id : nil : left
+        // A list by size moves until it is used, and its first row stays the chosen one.
+        let isMoving = keepsHighlight && !isSpaceUsed && outcome.list.view != nil && outcome.list.view == laidOut.view && outcome.list.this?.path == laidOut.this?.path
+        let old = isMoving ? nil : keepsHighlight ? empty == nil ? selected?.id : nil : left
         (isReopening, left) = (false, nil)
         beside.held = nil
         layout.isGrid = wantsGrid
@@ -450,7 +480,7 @@ final class LauncherModel {
         lay(out: list)
         // When the highlighted item is gone, the next one takes its place.
         highlighted = place(of: old, or: old == nil ? list.initial : highlighted)
-        if !keepsHighlight || old == nil {
+        if !isMoving, !keepsHighlight || old == nil {
             revision += 1
             anchor = selected?.id
         }
@@ -481,6 +511,7 @@ final class LauncherModel {
         laid += 1
         tile = layout.isGrid ? PictureGrid.tile(size: layout.pictureSize, across: gridWidth, isBeside: layout.isPreviewShown, showsLines: isInside) : nil
         var y: CGFloat = 0
+        if list.view != nil { (lines, y) = ([Line(id: "views", content: .views, y: 0, height: Theme.viewsHeight)], Theme.viewsHeight) }
         func add(_ id: String, _ content: Line.Content, _ height: CGFloat) {
             lines.append(Line(id: id, content: content, y: y, height: height))
             y += height
@@ -494,7 +525,7 @@ final class LauncherModel {
             guard let tile, isTiled[number] else {
                 for row in section.rows {
                     places.append(lines.count)
-                    add(row.id, .row(row, index: places.count - 1), row.hit == nil ? Theme.rowHeight : Theme.insideHeight)
+                    add(row.id, .row(row, index: places.count - 1), row.isTall ? Theme.insideHeight : Theme.rowHeight)
                 }
                 continue
             }
@@ -507,7 +538,7 @@ final class LauncherModel {
             }
             y += 2
         }
-        if !list.rows.isEmpty, let note = list.note { add("note", .note(note), Theme.sectionHeight) }
+        if !list.rows.isEmpty || list.view != nil, let note = list.note { add("note", .note(note), Theme.sectionHeight) }
         height = y
     }
 
@@ -524,6 +555,7 @@ final class LauncherModel {
     func filesChanged(_ paths: [String]) {
         search.changed(paths)
         pictures.changed(paths)
+        weighings.filesChanged(paths)
         git.forget()
         if isOpen { git.look(at: rows, in: nav.listed) }
     }
@@ -635,13 +667,21 @@ final class LauncherModel {
 
     func toggleNewest() {
         guard let folder = orderedFolder else { return }
+        if space != nil { return order(newest: true) }
         setNewest(!isNewestFirst, folder)
         setNotice(nil)
         left = nil
         refresh()
     }
 
-    func order(newest: Bool) { if newest != isNewestFirst { toggleNewest() } }
+    func order(newest: Bool) {
+        if space != nil {
+            if let folder = orderedFolder, newest != isNewestFirst { setNewest(newest, folder) }
+            show(space: nil)
+        } else if newest != isNewestFirst {
+            toggleNewest()
+        }
+    }
 
     // MARK: One kind only
 
@@ -709,6 +749,8 @@ final class LauncherModel {
         record(row, opened: false)
         nav.goIn(row.path)
         contents = nil
+        // The order stays, but what is in a build folder is no build folder.
+        if space != nil { (space, isSpaceUsed) = (.here, false) }
         setNotice(nil)
         refresh()
     }
@@ -720,7 +762,7 @@ final class LauncherModel {
     private func goUp() {
         if isAskingFinder { return whenSettled { $0.goUp() } }
         guard nav.goUp() else { return }
-        (waiting, left, isReopening) = ([], nil, false)
+        (waiting, left, isReopening, isSpaceUsed) = ([], nil, false, false)
         setNotice(nil)
         refresh()
     }
@@ -729,7 +771,7 @@ final class LauncherModel {
         guard menu == nil, dropMenu == nil, rows.indices.contains(index) || index == LauncherList.folderItself && this != nil else { return }
         if !isPointer { anchor = rows.indices.contains(index) ? rows[index].id : nil }
         guard index != highlighted else { return }
-        highlighted = index
+        (highlighted, isSpaceUsed) = (index, true)
         if isPointer { column = nil }
         followHighlight()
     }
@@ -738,6 +780,7 @@ final class LauncherModel {
 
     /// False when the key belongs to the text field.
     func handle(_ key: LauncherKey) -> Bool {
+        isSpaceUsed = true
         if renaming != nil { return handleRenaming(key) }
         if let menu {
             handleInMenu(key, menu.rows)
@@ -785,6 +828,7 @@ final class LauncherModel {
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
+        case .largest: showLargest()
         case .quickLook: whenSettled { model in model.item.map(model.toggleLarge) }
         case .preview: togglePreview()
         case .changes: return preview.finds != nil ? preview.step(1) : preview.toggleChanges()
@@ -850,6 +894,7 @@ final class LauncherModel {
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
+        case .largest: if rows.count == 1, rows[0].isFolder { perform(.space, rows) }
         case .finder: perform(.showInFinder, rows)
         case .quickLook: if rows.count == 1, rows[0].isItem, !rows[0].isFolder { perform(.quickLook, rows) }
         case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), rows)
@@ -882,7 +927,7 @@ final class LauncherModel {
         if menu != nil || dropMenu != nil { return (menu, dropMenu) = (nil, nil) }
         if renaming != nil { return cancelRenaming() }
         guard isSettled, rows.indices.contains(index) else { return }
-        asksToOpen = false
+        (asksToOpen, isSpaceUsed) = (false, true)
         if choosing == nil, flags.contains(.command) || flags.contains(.shift) { return markClicked(index, through: flags.contains(.shift)) }
         (highlighted, anchor, column) = (index, rows[index].id, nil)
         followHighlight()
@@ -1173,7 +1218,7 @@ final class LauncherModel {
     func followHighlight() {
         if let selected { lookForEditor(of: selected) }
         if large != nil, large != selected?.path { if let selected, selected.exists { enlarge(selected) } else { large = nil } }
-        if layout.isPreviewShown { preview.follow(empty == nil ? selected : nil, among: marks, finding: selected?.hit == nil ? nil : finding) }
+        if layout.isPreviewShown { preview.follow(empty == nil ? selected : nil, among: marks.contains { $0.space != nil } ? current(marks) : marks, finding: selected?.hit == nil ? nil : finding, space: spaceQuestion) }
     }
 
     func togglePreview() {
@@ -1315,6 +1360,7 @@ final class LauncherModel {
         case .copyTo: startChoosing(rows, isCopy: true)
         case .quickLook: toggleLarge(row)
         case .folderSize: countSize(row)
+        case .space: showSpace(in: row)
         case .copyPath(let form): copy(form, rows)
         case .copyItem: copyItem(rows)
         case .copyText: copyText(of: row)

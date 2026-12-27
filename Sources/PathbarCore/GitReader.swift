@@ -1,5 +1,6 @@
 import FileIndex
 import Foundation
+import Synchronization
 
 /// Asks Git about projects. It only reads: nothing in a project is changed, nothing is fetched, and no program named in a
 /// project's own settings is run. Never on the main thread.
@@ -73,6 +74,28 @@ public struct GitReader: Sendable {
         guard let settings = settings(of: root),
             let answer = run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], in: root, settings), answer.code == 0 else { return [] }
         return answer.data.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { $0.hasSuffix("/") && $0 != "./" }.map { root + "/" + $0.dropLast() }
+    }
+
+    /// Which of these folders their projects leave out. `skips` is for projects that may not be read.
+    public func leftOut(_ paths: [String], home: String, skipping skips: (String) -> Bool = { _ in false }) -> [String] {
+        let projects = Dictionary(grouping: paths) { Self.root(of: PathForms.parent($0) ?? "/", home: home) ?? "" }.filter { !$0.key.isEmpty && !skips($0.key) }.map { $0 }
+        let found = Mutex<[String]>([])
+        // Several at once, but not so many that the Mac is busy with it.
+        DispatchQueue.concurrentPerform(iterations: min(projects.count, 4)) { lane in
+            for index in stride(from: lane, to: projects.count, by: 4) {
+                let (root, folders) = projects[index], ignored = Set(ignoredFolders(in: root))
+                let left = folders.filter { folder in
+                    var up = folder
+                    while up.count > root.count {
+                        if ignored.contains(up) { return true }
+                        up = PathForms.parent(up) ?? "/"
+                    }
+                    return false
+                }
+                found.withLock { $0 += left }
+            }
+        }
+        return found.withLock(\.self).sorted()
     }
 
     /// The last commit, of the project or of one thing in it.

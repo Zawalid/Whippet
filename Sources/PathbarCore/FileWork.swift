@@ -9,6 +9,8 @@ public enum FileWork {
         /// Something else has this place now.
         case changed
         case cloudOnly, stopped
+        /// The Trash was emptied, or it was taken out.
+        case notInTrash
         case other(String)
 
         public func words(_ name: String) -> String {
@@ -24,6 +26,7 @@ public enum FileWork {
             case .changed: "\(name) has changed since."
             case .cloudOnly: "\(name) is only in the cloud. Download it first."
             case .stopped: "\(name) was left out, since this was stopped."
+            case .notInTrash: "\(name) is no longer in the Trash."
             case .other(let reason): "\(name) could not be done: \(reason)."
             }
         }
@@ -132,6 +135,66 @@ public enum FileWork {
             }
             return true
         }
+    }
+
+    // MARK: The Trash
+
+    /// `trash` returns where it went.
+    public static func trash(_ paths: [String], trash: (String) throws -> String) -> Result {
+        // What is only in the cloud comes down first, or the Trash would hold nothing of it.
+        withDownloads(allowed: true) {
+            var result = Result()
+            for path in outermost(paths) {
+                do throws(Problem) {
+                    guard identity(path) != nil else { throw .gone }
+                    let place: String
+                    do { place = try trash(path) } catch {
+                        let code = (error as? CocoaError)?.code
+                        throw code == .fileWriteNoPermission || code == .fileReadNoPermission ? .notAllowed : code == .fileNoSuchFile ? .gone : .other(error.localizedDescription.trimmingCharacters(in: .punctuationCharacters))
+                    }
+                    guard let identity = identity(place) else { throw .notInTrash }
+                    result.done.append(Done(from: path, to: place, identity: identity))
+                } catch {
+                    result.refused.append((path, error))
+                }
+            }
+            return result
+        }
+    }
+
+    /// Out of the Trash again. Where something else took the name meanwhile, it comes back beside it.
+    /// Unlike elsewhere, those refused are named by where they were.
+    public static func putBack(_ done: [Done]) -> Result {
+        withDownloads(allowed: false) {
+            var result = Result()
+            for item in done.reversed() {
+                do throws(Problem) {
+                    guard identity(item.to) == item.identity else { throw .notInTrash }
+                    let folder = PathForms.parent(item.from) ?? "/", (name, ending) = split((item.from as NSString).lastPathComponent)
+                    var (target, number) = (item.from, 2)
+                    while true {
+                        do throws(Problem) {
+                            try place(item.to, target)
+                            break
+                        } catch .taken where number < 1000 {
+                            target = join(folder, "\(name) \(number)\(ending)")
+                            number += 1
+                        }
+                    }
+                    guard let identity = identity(target) else { throw .gone }
+                    result.done.append(Done(from: item.to, to: target, identity: identity))
+                } catch {
+                    result.refused.append((item.from, error))
+                }
+            }
+            return result
+        }
+    }
+
+    /// A folder such as `.build` has no ending.
+    private static func split(_ name: String) -> (name: String, ending: String) {
+        let ending = (name as NSString).pathExtension
+        return ending.isEmpty || name.dropLast(ending.count + 1).isEmpty ? (name, "") : (String(name.dropLast(ending.count + 1)), "." + ending)
     }
 
     // MARK: Undoing

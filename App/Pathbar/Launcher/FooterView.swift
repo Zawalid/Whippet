@@ -9,9 +9,15 @@ struct FooterView: View {
         HStack(spacing: 10) {
             WherePill(model: model)
             if let notice = model.notice {
-                if notice.detail != nil { MadeView(notice: notice, hasKey: model.undoesMaking) { model.undoMaking() } } else { NoticeView(notice: notice) }
+                if notice.detail != nil || notice.undoes {
+                    MadeView(notice: notice, hasKey: model.canUndoByKey, help: model.undoHelp) { model.undoByButton() }
+                } else {
+                    NoticeView(notice: notice)
+                }
             } else if let work = model.work, work.isShown {
                 WorkView(work: work) { model.stopWork?() }
+            } else if let bar = model.spaceBar {
+                SpaceBarView(bar: bar) { model.press($0) }
             } else if let about = model.about {
                 AboutView(name: about.name, facts: about.facts)
             }
@@ -142,12 +148,13 @@ private struct MadeView: View {
     let notice: Notice
     /// Whether Command-Z does it now. While something is typed, that key is for the text.
     let hasKey: Bool
+    let help: String
     let undo: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Text(notice.text).fontWeight(.medium).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-            Text(notice.detail ?? "").foregroundStyle(Theme.text2).monospacedDigit().lineLimit(1).truncationMode(.tail)
+            if let detail = notice.detail { Text(detail).foregroundStyle(Theme.text2).monospacedDigit().lineLimit(1).truncationMode(.tail) }
             if notice.undoes {
                 Button(action: undo) {
                     HStack(spacing: 3) {
@@ -161,7 +168,7 @@ private struct MadeView: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
-                .help("Move it to the Trash")
+                .help(help)
             }
         }
         .font(.system(size: 12.5))
@@ -189,10 +196,7 @@ private struct WorkView: View {
                 ProgressView().controlSize(.mini)
             }
             if let amount = work.amount { Text(amount).foregroundStyle(Theme.text2).monospacedDigit().fixedSize() }
-            Button(action: stop) { Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.text2).frame(width: 16, height: 16).contentShape(Circle()) }
-                .buttonStyle(.plain)
-                .help("Stop. Nothing half done is left behind.")
-                .accessibilityLabel("Stop")
+            StopButton(help: "Stop. Nothing half done is left behind.", action: stop)
         }
         .font(.system(size: 12.5))
         .padding(.leading, 14)

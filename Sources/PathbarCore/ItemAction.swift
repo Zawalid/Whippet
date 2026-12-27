@@ -13,6 +13,8 @@ public enum ItemAction: Equatable, Sendable {
     case run(Command)
     case quickLook
     case folderSize
+    /// Lists what is in a folder by the room it takes.
+    case space
     /// These have a page of their own, with what it would weigh.
     case smaller, convert, join
     /// New files from it. The original stays.
@@ -38,6 +40,7 @@ public enum ItemAction: Equatable, Sendable {
         case .run(let command): command.title
         case .quickLook: "Quick Look"
         case .folderSize: "Folder size"
+        case .space: "What takes up space"
         case .smaller: "Make smaller"
         case .convert: "Convert to"
         case .join: "Join PDFs"
@@ -61,7 +64,7 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .openOnGitHub: 0
+        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub: 0
         case .smaller, .convert, .join, .make: 1
         case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo: 2
         case .trash: 3
@@ -84,7 +87,7 @@ public enum ItemAction: Equatable, Sendable {
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
         list.append(.openWith)
         list += commands.map(ItemAction.run)
-        list.append(row.isFolder ? .folderSize : .quickLook)
+        list += row.isFolder ? [.space, .folderSize] : [.quickLook]
         // What was made since the last commit cannot be there.
         let isOnGitHub = git?.github != nil && git?.mark(for: row.path, isFolder: row.isFolder) != .file(.new)
         if isOnGitHub { list.append(.openOnGitHub) }

@@ -107,10 +107,20 @@ final class Check {
                     return path
                 }
             },
-            trash: { [isOurs] path in 
-                print("  TRASH \(path)")
-                if isOurs(path) { try FileManager.default.removeItem(atPath: path) }
-            })
+            trash: { [isOurs, home] paths in
+                FileWork.trash(paths) { path in
+                    print("  TRASH \(path)")
+                    guard isOurs(path) else { throw CocoaError(.featureUnsupported) }
+                    // One of its own, never the real one.
+                    let bin = home + "/.Trash", name = (path as NSString).lastPathComponent
+                    try FileManager.default.createDirectory(atPath: bin, withIntermediateDirectories: true)
+                    var (place, number) = (bin + "/" + name, 2)
+                    while exists(place) { (place, number) = (bin + "/\(number) " + name, number + 1) }
+                    try FileManager.default.moveItem(atPath: path, toPath: place)
+                    return place
+                }
+            },
+            putBack: { done in FileWork.putBack(done) })
         Task {
             while true {
                 if case .ready = search.status, launcher.model.inside.progress == .ready || !looksInside { break }
@@ -205,6 +215,7 @@ final class Check {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? "from \(value)".write(to: folder.appending(path: value), atomically: true, encoding: .utf8)
         // A file with this text: `say:<path>|<text>`.
+        case "weighing": launcher.model.press(value == "stop" ? .stop : .goOn)
         case "say":
             let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
             if parts.count == 2, isOurs(home + "/" + parts[0]) { try? parts[1].write(toFile: home + "/" + parts[0], atomically: true, encoding: .utf8) }
@@ -338,6 +349,7 @@ final class Check {
         case .project: "project \(model.gitDetails.map { $0.label + " " + $0.value })"
         case .changes(let text, let signs): "changes \(signs.count) lines \"\(text.string.prefix(40).replacingOccurrences(of: "\n", with: "|"))\""
         case .cloud: "cloud"
+        case .space(let sheet, _): "space \(sheet.size) \"\(sheet.line)\"\(sheet.isCaution ? " caution" : "") \(sheet.parts.map { $0.name + " " + $0.size })"
         case .several(let rows, _): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
@@ -372,6 +384,10 @@ final class Check {
         if let kind = model.kind { print("  only \(kind.title)") }
         if model.isInside { print("  only inside files") }
         for row in model.rows { if let hit = row.hit { print("  SAYS \(row.name) line \(hit.line)\(hit.page.map { " page \($0)" } ?? "") \(hit.count) times \"\(hit.text)\" marks \(hit.marks.map { (hit.text as NSString).substring(with: $0) })") } }
+        if let view = model.laidOut.view {
+            print("  by size \(view.title) \(model.spaceBar.map { "| \($0.foot.strong) | \($0.foot.rest)\($0.button.map { " | \($0)" } ?? "")" } ?? "")\(model.laidOut.note.map { " | note " + $0 } ?? "")")
+            for row in model.rows.prefix(12) { if let space = row.space { print("  SIZE \(row.name) \(space.size)\(space.isLittle ? " little" : "")\(space.isWaiting ? " waiting" : "")\(space.isHidden ? " hidden" : "")\(space.weight.isInCloud ? " cloud" : "")\(space.place.map { " in " + $0 } ?? "")\(space.build.map { " by " + ($0.madeBy ?? "?") } ?? "")") } }
+        }
         if let menu = model.dropMenu { print("  small menu \(model.entries(menu.which).map { ($0.isOn ? "*" : "") + $0.title }) highlight \(menu.highlighted)") }
         if let menu = model.menu { print("  menu \(menu.shown.map(\.title)) highlight \"\(menu.selected?.title ?? "")\"")
             if menu.page != .actions || !menu.filter.isEmpty {
@@ -417,7 +433,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

@@ -57,12 +57,31 @@ public struct Usage: Codable, Equatable, Sendable {
         }
     }
 
+    /// What was forgotten, should it come back.
+    public struct Memory: Sendable {
+        var items: [String: Item]
+        var picks: [String: [String: Double]]
+        var pinned: [(index: Int, place: Place)]
+    }
+
     /// Something that is gone, with everything that was in it.
-    public mutating func forget(_ path: String) {
+    @discardableResult
+    public mutating func forget(_ path: String) -> Memory {
         func isGone(_ other: String) -> Bool { other == path || other.hasPrefix(path + "/") }
+        let memory = Memory(
+            items: items.filter { isGone($0.key) }, picks: picks.mapValues { $0.filter { isGone($0.key) } }.filter { !$0.value.isEmpty },
+            pinned: pinned.enumerated().filter { isGone($0.element.path) }.map { ($0.offset, $0.element) })
         items = items.filter { !isGone($0.key) }
         picks = picks.mapValues { $0.filter { !isGone($0.key) } }.filter { !$0.value.isEmpty }
         pinned.removeAll { isGone($0.path) }
+        return memory
+    }
+
+    /// It came back. What was learned about its path since counts more.
+    public mutating func remember(_ memory: Memory) {
+        items.merge(memory.items) { new, _ in new }
+        for (typed, chosen) in memory.picks { picks[typed, default: [:]].merge(chosen) { new, _ in new } }
+        for (index, place) in memory.pinned where !isPinned(place.path) { pinned.insert(place, at: min(index, pinned.count)) }
     }
 
     /// Something that has another path now, with everything in it.

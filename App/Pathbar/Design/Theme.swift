@@ -12,6 +12,8 @@ enum Theme {
     /// A row with the line that says it.
     static let insideHeight: CGFloat = 56
     static let sectionHeight: CGFloat = 30
+    /// The switch above a list by size, with the room around it.
+    static let viewsHeight: CGFloat = 44
     /// What is free at the end of the list, so its last row can stand clear of the footer that floats over it.
     static let footerInset: CGFloat = 66
     static let footerHeight: CGFloat = 36
