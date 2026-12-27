@@ -2,7 +2,7 @@ import AppKit
 import PathbarCore
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, up, editPath, actions, settings, copyItem, keepOpen, newest, largest, scripts, history, changes, previousFind, inside, rename, moveTo, undo, paste
+    case close, run, finder, enter, backTab, third, up, editPath, actions, settings, copyItem, keepOpen, newest, largest, scripts, history, changes, previousFind, inside, rename, moveTo, undo, paste
     /// Marks the highlighted item and moves on.
     case mark(Int, isHeld: Bool)
     /// The pane beside the list, and the large preview over the panel.
@@ -63,6 +63,8 @@ final class LauncherPanel: NSPanel {
     var isGrid: (() -> Bool)?
     /// The action list is open.
     var hasActions: (() -> Bool)?
+    /// The keyboard is on one of a few choices side by side, which the arrows change.
+    var isOnSwitch: (() -> Bool)?
     /// The person clicked in the preview, or back in the field.
     var focusMoved: ((_ isInPreview: Bool) -> Void)?
     weak var field: FocusField?
@@ -257,7 +259,7 @@ final class LauncherPanel: NSPanel {
     private func key(for event: NSEvent) -> LauncherKey? {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if isInPreview?() == true, let key = Self.keyInPreview(event.keyCode, flags) { return key }
-        if hasActions?() == true {
+        if hasActions?() == true || isOnSwitch?() == true {
             switch (event.keyCode, flags) {
             case (123, []): return .side(-1)
             case (124, []): return .side(1)
@@ -276,6 +278,8 @@ final class LauncherPanel: NSPanel {
         case (36, []), (76, []): return .run
         case (36, .command), (76, .command): return .finder
         case (48, []): return .enter
+        case (48, .shift): return .backTab
+        case (20, .command), (85, .command): return .third
         case (51, []): return .erase(isHeld: event.isARepeat)
         case (125, []), (45, .control): return .move(1)
         case (126, []), (35, .control): return .move(-1)

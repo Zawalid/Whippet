@@ -26,6 +26,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         panel.keyHandler = { [weak model] in model?.handle($0) ?? false }
         panel.isGrid = { [weak model] in model?.goesFourWays ?? false }
         panel.hasActions = { [weak model] in model?.menu != nil }
+        panel.isOnSwitch = { [weak model] in model?.batch.map { !$0.focus.isText } ?? false }
+        model.releaseField = { [weak self] in _ = self?.panel.makeFirstResponder(nil) }
         panel.text = { [weak model] in model?.fieldText ?? "" }
         model.close = { [weak self] in self?.close() }
         model.reopen = { [weak self] in self?.show() }

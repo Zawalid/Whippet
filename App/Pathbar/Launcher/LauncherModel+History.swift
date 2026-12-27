@@ -170,9 +170,9 @@ extension LauncherModel {
             dropHistory()
             refresh()
             return nil
-        case .selectAll, .paste, .undo, .other: return false
+        case .selectAll, .paste, .undo, .backTab, .other: return false
         case .move, .text, .settings, .keepOpen, .preview, .stepIn, .stepOut, .scroll, .page: return nil
-        case .enter, .mark, .markSide, .side, .reorder, .resize, .rename, .copyItem, .quickLook, .previousFind: break
+        case .enter, .third, .mark, .markSide, .side, .reorder, .resize, .rename, .copyItem, .quickLook, .previousFind: break
         }
         return true
     }

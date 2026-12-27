@@ -93,6 +93,14 @@ final class Check {
                 guard isOurs(path) else { return .failure(.notAllowed) }
                 do throws(FileWork.Problem) { return .success(try FileWork.rename(path, to: name)) } catch { return .failure(error) }
             },
+            renameAll: { [isOurs] wanted, isStopped in
+                print("  RENAME ALL \(wanted.map { ($0.path as NSString).lastPathComponent + " > " + $0.name }.prefix(12).joined(separator: ", ")) of \(wanted.count)")
+                return wanted.allSatisfy { isOurs($0.path) } ? FileWork.renameAll(wanted, isStopped: isStopped) : FileWork.Renamed()
+            },
+            undoRenames: { [isOurs] done in
+                print("  UNDO RENAMES \(done.count)")
+                return done.allSatisfy { isOurs($0.to) } ? FileWork.undoRenames(done) : (FileWork.Renamed(), [])
+            },
             transfer: { [isOurs, trashed] paths, folder, isCopy, progress, isStopped in
                 print("  \(isCopy ? "COPY TO" : "MOVE TO") \(folder) \(paths.map { ($0 as NSString).lastPathComponent })")
                 guard (paths + [folder + "/"]).allSatisfy(isOurs) else { return FileWork.Result() }
@@ -161,6 +169,21 @@ final class Check {
             isHeld = true
             key(value, launcher)
             isHeld = false
+        // As with a Shift-click on the last row.
+        case "mark-all": launcher.model.markClicked(launcher.model.rows.count - 1, through: true)
+        case "batch":
+            guard let batch = launcher.model.batch else { print("BATCH none"); break }
+            print("BATCH \(batch.mode.title) focus \(batch.focus) highlight \(batch.highlighted)\(batch.isBusy ? " busy" : "") | \(launcher.model.batchBar.map { $0.foot.strong + " | " + $0.foot.rest } ?? "")")
+            for change in batch.changes.prefix(12) {
+                let marked = change.new.map { $0.isChanged ? "[\($0.text)]" : $0.text }.joined()
+                let struck = change.old.map { $0.isChanged ? "[\($0.text)]" : $0.text }.joined()
+                print("  NEW \(marked)\(change.isRenamed ? " was \(struck)" : " kept")\(change.problem.map { " ! " + $0.words } ?? "")")
+            }
+        // Makes this many files in a folder: `many:Desktop|3000`.
+        case "many":
+            let parts = value.split(separator: "|").map(String.init)
+            let folder = home + "/" + parts[0]
+            if isOurs(folder + "/") { for number in 1...(Int(parts[1]) ?? 0) { FileManager.default.createFile(atPath: "\(folder)/item \(number).txt", contents: nil) } }
         case "vanish": if isOurs(home + "/" + value) { try? FileManager.default.removeItem(atPath: home + "/" + value) }
         // Runs in the real Warp: `real-warp:<command line>` in the folder shown.
         case "real-warp":
@@ -218,6 +241,8 @@ final class Check {
         // A folder nobody may look into, and back.
         case "lock", "unlock":
             if isOurs(home + "/" + value) { try? FileManager.default.setAttributes([.posixPermissions: parts[0] == "lock" ? 0 : 0o755], ofItemAtPath: home + "/" + value) }
+        // A folder whose names cannot be changed, though it can be read. `unlock` takes that back.
+        case "freeze": if isOurs(home + "/" + value) { try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: home + "/" + value) }
         case "copied": copied = value.split(separator: "|").map { home + "/" + $0 }
         case "template":
             let folder = store.appending(path: "Templates")
@@ -487,7 +512,7 @@ final class Check {
             "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
-            "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),
+            "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-3": ("3", 20, .command), "shift-tab": ("\u{19}", 48, .shift), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),
             "shift-left": ("\u{F702}", 123, [.shift, .numericPad, .function]), "shift-right": ("\u{F703}", 124, [.shift, .numericPad, .function]), "alt-down": ("\u{F701}", 125, [.option, .numericPad, .function]), "alt-up": ("\u{F700}", 126, [.option, .numericPad, .function]), "alt-left": ("\u{F702}", 123, [.option, .numericPad, .function]),
             "page-up": ("\u{F72C}", 116, .function), "left": ("\u{F702}", 123, [.numericPad, .function]), "cmd-a": ("a", 0, .command), "page": ("\u{F72D}", 121, .function),
         ]

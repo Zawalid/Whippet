@@ -105,6 +105,7 @@ public enum ItemAction: Equatable, Sendable {
     public func title(count: Int) -> String {
         switch self {
         case .open where count > 1: "Open \(count) items"
+        case .rename where count > 1: "Rename \(count) items"
         case .copyPath where count > 1: "Copy paths"
         case .copyItem where count > 1: "Copy files"
         default: title
@@ -153,7 +154,7 @@ public enum ItemAction: Equatable, Sendable {
     /// Only what makes sense for all of them at once. Warp and command lines take one folder.
     public static func available(forSeveral rows: [LauncherRow], commands: [Command], canChange: Bool) -> [ItemAction] {
         let apps = commands.filter { if case .app = $0.target { true } else { false } }
-        return [.open, .showInFinder] + apps.map(ItemAction.run) + Make.actions(for: rows, canZip: true) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.moveTo, .copyTo, .trash] : [.copyTo])
+        return [.open, .showInFinder] + apps.map(ItemAction.run) + Make.actions(for: rows, canZip: true) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo])
     }
 
     /// Keeps the order; every typed word must be in the title.

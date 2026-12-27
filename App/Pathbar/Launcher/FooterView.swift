@@ -7,7 +7,8 @@ struct FooterView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            WherePill(model: model)
+            // Its menu is for the list, which is not there while several are renamed.
+            WherePill(model: model).allowsHitTesting(model.batch == nil)
             if let notice = model.notice {
                 if notice.detail != nil || notice.undoes {
                     MadeView(notice: notice, hasKey: model.canUndoByKey, help: model.undoHelp) { model.undoByButton() }
@@ -16,7 +17,7 @@ struct FooterView: View {
                 }
             } else if let work = model.work, work.isShown {
                 WorkView(work: work) { model.stopWork?() }
-            } else if let bar = model.spaceBar ?? model.asideBar {
+            } else if let bar = model.batchBar ?? model.spaceBar ?? model.asideBar {
                 SpaceBarView(bar: bar) { model.press($0) }
             } else if let about = model.about {
                 AboutView(name: about.name, facts: about.facts)
@@ -53,6 +54,11 @@ struct FooterView: View {
     /// The first one is what Return does.
     private var hints: [Hint] {
         if model.renaming != nil { return [hint("Rename", ["↩"], .run), hint("Cancel", ["esc"], .close)] }
+        if let batch = model.batch {
+            // Only those that get another name.
+            let count = batch.changes.count(where: \.isRenamed)
+            return batch.isBusy ? [] : [hint(count == 0 ? "Rename" : "Rename \(count.formatted())", ["↩"], .run), hint("Back", ["esc"], .close)]
+        }
         if model.preview.isFocused {
             return [
                 hint("Back to list", ["←"], .stepOut),
@@ -79,7 +85,7 @@ struct FooterView: View {
             let here = hint(choosing.history != nil ? "Save here" : choosing.isCopy ? "Copy here" : "Move here", ["↩"], .run)
             return model.isOnFolder ? [here, hint("Cancel", ["esc"], .close)] : [here, hint("Look inside", ["⇥"], .enter)]
         }
-        if model.marks.count > 1 { return [hint("Open \(model.marks.count)", ["↩"], .run), actions] }
+        if model.marks.count > 1 { return [hint("Open \(model.marks.count)", ["↩"], .run), hint("Rename \(model.marks.count)", ["⌘", "R"], .rename), actions] }
         guard let row = model.selected else { return [] }
         let title = switch row.kind {
         case .thisFolder: "Open in Finder"

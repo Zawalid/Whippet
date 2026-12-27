@@ -73,6 +73,11 @@ public struct Navigator: Equatable, Sendable {
         (place, text, isPath, isWhole, self.reveal) = (.folder(path), "", false, false, reveal)
     }
 
+    /// The folder shown, or one above it, has another name now.
+    public mutating func follow(_ now: (String) -> String) {
+        if case .folder(let path) = place { place = .folder(now(path)) }
+    }
+
     /// The folder arrives after the panel is already open, so what was typed meanwhile stays.
     public mutating func arrive(in path: String, reveal: String?) {
         guard case .start = place else { return }

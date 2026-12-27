@@ -42,7 +42,7 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Command-D | Newest first in this folder. Downloads starts that way |
 | Shift-Down, Shift-Up, Command-click, Shift-click | Mark several. Return, Command-C, Command-K and dragging are then for all of them |
 | Option-Up, Option-Down, while joining PDFs | Change their order |
-| Command-R | Rename |
+| Command-R | Rename. With several marked, rename all of them |
 | Command-M | Move to another folder. Copy to is in the actions |
 | Command-Z, with nothing typed | Undo the last rename, move or Move to Trash, or put what was just made in the Trash, until the panel closes |
 | Command-P | Keep the panel open |
@@ -101,6 +101,10 @@ before, everywhere. Words that look like a key or a password are not remembered.
 Command-S lists a folder by the room things really take: copies that share their room count once, and what is only in the cloud
 takes none. The preview shows what something is made of, how much deleting it would give back, and for build folders what makes
 them again. Pathbar never empties the Trash and never deletes anything by itself.
+
+With several marked, Command-R, the button at the bottom or Command-K renames them all. The list shows every new name over the
+old one as you type: replace words, number them, or add each one's date. Endings are never touched. Return renames all of them
+or, when a name is taken or not allowed, none, and one Command-Z gives all of them their old names back.
 
 Renaming, moving and copying never overwrite anything. A move to another disk is copied and checked first, and only then does
 the original go to the Trash. Nothing kept only in the cloud is downloaded unless you press Download in the preview.

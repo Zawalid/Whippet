@@ -47,6 +47,9 @@ public enum FileWork {
         var trashed: String?
         /// What the copy on the other disk was like then.
         var stamp: Int?
+
+        /// The same, now that a folder above it has another name.
+        public func at(_ path: String) -> Done { Done(from: from, to: path, identity: identity, trashed: trashed, stamp: stamp) }
     }
 
     public struct Result: Sendable {
@@ -82,6 +85,115 @@ public enum FileWork {
         if target != path { try place(path, target) }
         guard let identity = identity(target) else { throw .gone }
         return Done(from: path, to: target, identity: identity)
+    }
+
+    // MARK: Renaming many
+
+    /// What came of renaming several.
+    public struct Renamed: Sendable {
+        /// Those that do not have their old names now: from where each was to where it is. All of them when it went through,
+        /// and after a failure only those that could not be given their old names back.
+        public var done: [Done] = []
+        /// What stopped it, or nil.
+        public var refused: (path: String, problem: Problem)?
+        public init() {}
+    }
+
+    /// Gives each its new name, or none of them. Names may pass between them, and one may be inside another. Should one fail,
+    /// those renamed before it get their old names back.
+    public static func renameAll(
+        _ wanted: [(path: String, name: String)], isStopped: () -> Bool = { false }, place other: ((String, String) throws(Problem) -> Void)? = nil
+    ) -> Renamed {
+        withDownloads(allowed: false) {
+            func move(_ from: String, _ to: String) throws(Problem) {
+                if let other { try other(from, to) } else { try place(from, to) }
+            }
+            var result = Renamed()
+            let items = wanted.map { (path: $0.path, folder: PathForms.parent($0.path) ?? "/", old: ($0.path as NSString).lastPathComponent, new: $0.name) }
+                .filter { !$0.old.unicodeScalars.elementsEqual($0.new.unicodeScalars) }
+            // Looked at before anything changes.
+            for item in items {
+                if ["", ".", ".."].contains(item.new) || item.new.contains("/") || item.new.contains("\0") { result.refused = (item.path, .badName) }
+                else if item.new.utf8.count > BatchRename.longest { result.refused = (item.path, .nameTooLong) }
+                else if identity(item.path) == nil { result.refused = (item.path, .gone) }
+                if result.refused != nil { return result }
+            }
+            let (folders, taken) = BatchRename.look(at: items.map(\.path))
+            let collisions = BatchRename.collisions(items.indices.map { (folders[$0], items[$0].old, items[$0].new) }, taken: taken)
+            if let index = collisions.firstIndex(where: { $0 != nil }) {
+                result.refused = (join(items[index].folder, items[index].new), .taken)
+                return result
+            }
+
+            // The deepest first, so the folders above are still called what the paths say.
+            let depths = items.map { $0.path.split(separator: "/").count }
+            var current = items.map(\.old)
+            var steps: [(item: Int, from: String, to: String)] = []
+            func renamed() -> [String: String] {
+                Dictionary(items.indices.compactMap { current[$0] == items[$0].old ? nil : (items[$0].path, current[$0]) }) { first, _ in first }
+            }
+            func step(_ index: Int, _ name: String) -> Bool {
+                let folder = items[index].folder
+                do throws(Problem) {
+                    if isStopped() { throw .stopped }
+                    try move(join(folder, current[index]), join(folder, name))
+                } catch {
+                    result.refused = (join(folder, current[index]), error)
+                    return false
+                }
+                steps.append((index, current[index], name))
+                current[index] = name
+                return true
+            }
+            levels: for depth in Set(depths).sorted(by: >) {
+                let level = items.indices.filter { depths[$0] == depth }
+                var wantedHere: [String: Set<String>] = [:]
+                for index in level { wantedHere[folders[index], default: []].insert(BatchRename.folded(items[index].new)) }
+                // One whose name another is to have steps aside first.
+                for index in level {
+                    let key = BatchRename.folded(items[index].old)
+                    if key != BatchRename.folded(items[index].new), wantedHere[folders[index]]?.contains(key) == true,
+                        !step(index, ".pathbar-renaming-" + UUID().uuidString) { break levels }
+                }
+                for index in level where !step(index, items[index].new) { break levels }
+            }
+
+            if result.refused != nil {
+                // Back the way they came. A folder above may have kept its new name, so where each is now is asked for.
+                for done in steps.reversed() where current[done.item].unicodeScalars.elementsEqual(done.to.unicodeScalars) {
+                    let folder = BatchRename.moved(items[done.item].folder, renamed())
+                    if (try? move(join(folder, done.to), join(folder, done.from))) != nil { current[done.item] = done.from }
+                }
+                // A name that was only a step on the way must not stay.
+                for index in items.indices where current[index].hasPrefix(".pathbar-renaming-") {
+                    let folder = BatchRename.moved(items[index].folder, renamed()), (stem, ending) = split(items[index].old)
+                    for number in 2...99 {
+                        let name = "\(stem) \(number)\(ending)"
+                        if (try? move(join(folder, current[index]), join(folder, name))) != nil {
+                            current[index] = name
+                            break
+                        }
+                    }
+                }
+            }
+
+            let names = renamed()
+            for (index, item) in items.enumerated() where !current[index].unicodeScalars.elementsEqual(item.old.unicodeScalars) {
+                let now = BatchRename.moved(item.path, names)
+                if let identity = identity(now) { result.done.append(Done(from: item.path, to: now, identity: identity)) }
+            }
+            return result
+        }
+    }
+
+    /// Gives what was renamed together its old names back, in one go or not at all. What is gone, or is another file now, is
+    /// left out and named in `left`.
+    public static func undoRenames(_ done: [Done], isStopped: () -> Bool = { false }) -> (renamed: Renamed, left: [String]) {
+        var wanted: [(path: String, name: String)] = [], left: [String] = []
+        for item in done {
+            if identity(item.to) == item.identity { wanted.append((item.to, (item.from as NSString).lastPathComponent)) } else { left.append(item.to) }
+        }
+        return (renameAll(wanted, isStopped: isStopped), left)
     }
 
     // MARK: Moving and copying

@@ -154,6 +154,12 @@ final class LauncherModel {
     var renaming: Renaming?
     @ObservationIgnored var newName = ""
     var choosing: Choosing?
+    /// Several are being renamed, which takes the place of the list: see LauncherModel+Batch.
+    var batch: Batch?
+    /// Takes the keyboard out of whatever field has it.
+    @ObservationIgnored var releaseField: () -> Void = {}
+    /// Gives it back to the field of the batch that is to have it.
+    @ObservationIgnored var grabBatchField: () -> Void = {}
     var work: Work?
     @ObservationIgnored var stopWork: (() -> Void)?
     /// Which one is under way.
@@ -349,7 +355,7 @@ final class LauncherModel {
             (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight)
             rows = []
         }
-        (marks, renaming, choosing, undoable, asksToOpen) = ([], nil, nil, nil, false)
+        (marks, renaming, batch, choosing, undoable, asksToOpen) = ([], nil, nil, nil, nil, false)
     }
 
     func toggleKept() { isKept.toggle() }
@@ -868,6 +874,7 @@ final class LauncherModel {
             return true
         }
         if dropMenu != nil, handleInDropMenu(key) { return true }
+        if batch != nil { return handleBatch(key) }
         if choosing != nil, let isUsed = handleChoosing(key) { return isUsed }
         if asking != nil { return handleAsking(key) }
         if scripts != nil, let isUsed = handleScripts(key) { return isUsed }
@@ -897,7 +904,8 @@ final class LauncherModel {
             }
         case .mark(let step, let isHeld): whenSettled { $0.goesFourWays ? $0.markRun(down: step > 0) : $0.mark(step, isHeld: isHeld) }
         case .side(let step): whenSettled { $0.goSideways(step) }
-        case .reorder: break
+        case .reorder, .third: break
+        case .backTab: return false
         case .markSide(let step): whenSettled { $0.markRun(to: $0.highlighted + step) }
         case .showAs(let isGrid): show(asPictures: isGrid)
         case .resize(let larger): resizePictures(larger: larger)
@@ -987,7 +995,7 @@ final class LauncherModel {
             menu?.type(text)
             weigh()
         case .preview: togglePreview()
-        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .markSide, .showAs, .resize, .other: break
+        case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .markSide, .showAs, .resize, .backTab, .third, .other: break
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()

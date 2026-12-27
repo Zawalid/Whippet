@@ -20,10 +20,10 @@ struct LauncherView: View {
                                 .overlay(alignment: .leading) { ListDivider(layout: layout) }
                         }
                     }
-                    .opacity(model.empty == nil ? 1 : 0)
-                    .allowsHitTesting(model.empty == nil)
-                    .accessibilityHidden(model.empty != nil)
-                    if let screen = model.empty { EmptyScreenView(model: model, screen: screen) }
+                    .opacity(model.empty == nil && model.batch == nil ? 1 : 0)
+                    .allowsHitTesting(model.empty == nil && model.batch == nil)
+                    .accessibilityHidden(model.empty != nil || model.batch != nil)
+                    if let batch = model.batch { BatchView(model: model, batch: batch) } else if let screen = model.empty { EmptyScreenView(model: model, screen: screen) }
                 }
             }
             FooterView(model: model)
@@ -138,6 +138,19 @@ private struct HeaderView: View {
         .padding(.leading, 12)
         .padding(.trailing, 14)
         .frame(height: LauncherPanel.stripHeight)
+        // The field and its text stay, unseen, for the way back.
+        .opacity(model.batch == nil ? 1 : 0)
+        .allowsHitTesting(model.batch == nil)
+        .accessibilityHidden(model.batch != nil)
+        .overlay(alignment: .leading) { if let batch = model.batch { batchTitle(batch.items.count) } }
+    }
+
+    private func batchTitle(_ count: Int) -> some View {
+        HStack(spacing: 0) {
+            BackButton(help: "Back to the files (esc)") { _ = model.handle(.close) }.padding(.trailing, 6)
+            Text("Rename \(count.formatted()) items").font(.system(size: 19)).foregroundStyle(Theme.accentText).lineLimit(1)
+        }
+        .padding(.leading, 12)
     }
 }
 

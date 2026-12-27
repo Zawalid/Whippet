@@ -138,6 +138,21 @@ public struct LauncherList: Equatable, Sendable {
         }
     }
 
+    /// The same for many at once: `now` says where each item is. What is inside a renamed folder moves along.
+    public mutating func rename(_ now: (String) -> String) {
+        for section in sections.indices {
+            for row in sections[section].rows.indices where sections[section].rows[row].isItem {
+                let new = now(sections[section].rows[row].path)
+                guard new != sections[section].rows[row].path else { continue }
+                (sections[section].rows[row].path, sections[section].rows[row].name) = (new, (new as NSString).lastPathComponent)
+                if var hit = sections[section].rows[row].hit {
+                    hit.path = new
+                    sections[section].rows[row].kind = .inside(hit)
+                }
+            }
+        }
+    }
+
     public mutating func remove(_ paths: Set<String>) {
         sections = sections.map { $0.without(paths, limit: ListBuilder.limit) }.filter { !$0.rows.isEmpty }
     }

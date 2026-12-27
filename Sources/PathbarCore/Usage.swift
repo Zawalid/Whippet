@@ -91,12 +91,16 @@ public struct Usage: Codable, Equatable, Sendable {
 
     /// Something that has another path now, with everything in it.
     public mutating func moved(from old: String, to new: String) {
-        func path(_ path: String) -> String { path == old || path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path }
+        moved({ $0 == old || $0.hasPrefix(old + "/") ? new + $0.dropFirst(old.count) : $0 })
+    }
+
+    /// Many things at once, whose names may have passed between them: `path` says where something is now.
+    public mutating func moved(_ path: (String) -> String) {
         // What was remembered for something else at the new path is over.
         items = Dictionary(items.map { (path($0.key), $0.value) }) { $0.date > $1.date ? $0 : $1 }
         picks = picks.mapValues { Dictionary($0.map { (path($0.key), $0.value) }) { max($0, $1) } }
         pinned = pinned.map { Place(path: path($0.path), isFolder: $0.isFolder) }
-        ran?.moved(from: old, to: new)
+        ran?.moved(path)
     }
 
     public func signal(for typed: String, now: Date = .now) -> UsageSignal {

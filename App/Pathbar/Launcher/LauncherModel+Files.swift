@@ -47,6 +47,8 @@ extension LauncherModel {
 
     enum Undo {
         case rename(FileWork.Done)
+        /// Several at once, whose names may have passed between them.
+        case renames([FileWork.Done])
         case move([FileWork.Done])
         case make([FileWork.Made])
         /// With what was known about them.
@@ -91,7 +93,8 @@ extension LauncherModel {
         run = nil
         if through {
             let from = anchor.flatMap { id in rows.firstIndex { $0.id == id } } ?? index
-            for row in rows[min(index, from)...max(index, from)] where row.isItem && !isMarked(row) { marks.append(row) }
+            // At once: thousands added one by one would take seconds.
+            marks += rows[min(index, from)...max(index, from)].filter { $0.isItem && !isMarked($0) }
         } else {
             toggleMark(rows[index])
             anchor = rows[index].id
@@ -188,8 +191,9 @@ extension LauncherModel {
     // MARK: Renaming
 
     func startRenaming(_ rows: [LauncherRow]) {
+        if rows.count > 1 { return startBatch(rows) }
         guard rows.count == 1, let row = rows.first, row.path == selected?.path, row.isItem else {
-            return setNotice(Notice(text: rows.count > 1 ? "Rename works on one file at a time." : "Highlight the file to rename it."))
+            return setNotice(Notice(text: "Highlight the file to rename it."))
         }
         guard !ProtectedPlaces.mustStay(row.path, home: home) else { return setNotice(Notice(text: "macOS needs \(row.name) to keep its name.")) }
         act(on: row) { model in
@@ -386,11 +390,15 @@ extension LauncherModel {
             undoMaking()
             return true
         }
+        if case .renames(let all) = last {
+            undoBatch(all)
+            return true
+        }
         undoable = nil
         let done: [FileWork.Done] = switch last {
         case .rename(let one): [one]
         case .move(let all): all
-        case .make, .trash: []
+        case .renames, .make, .trash: []
         }
         let (asked, undo) = (session, outside.undo)
         quickly({ undo(done) }) { [weak self] result in
@@ -409,11 +417,23 @@ extension LauncherModel {
     }
 
     /// Whether Command-Z does what the button at the bottom does. While something is typed, that key is for the text.
-    var canUndoByKey: Bool { if case .trash? = undoable { nav.text.isEmpty && menu == nil && renaming == nil } else { undoesMaking } }
-    var undoHelp: String { if case .trash? = undoable { "Put it back" } else { "Move it to the Trash" } }
+    var canUndoByKey: Bool {
+        switch undoable {
+        case .trash?, .renames?: nav.text.isEmpty && menu == nil && renaming == nil && batch == nil
+        default: undoesMaking
+        }
+    }
+    var undoHelp: String {
+        switch undoable {
+        case .trash?: "Put it back"
+        case .renames?: "Give them their old names back"
+        default: "Move it to the Trash"
+        }
+    }
 
     /// Whatever has been typed or opened since.
     func undoByButton() {
+        if case .renames(let all)? = undoable { return undoBatch(all) }
         guard case .trash(let done, let memories)? = undoable else { return undoMaking() }
         if renaming != nil { cancelRenaming() }
         closeMenus()

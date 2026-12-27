@@ -217,9 +217,9 @@ extension LauncherModel {
             dropScripts()
             refresh()
             return nil
-        case .selectAll, .paste, .text, .undo, .other: return false
+        case .selectAll, .paste, .text, .undo, .backTab, .other: return false
         case .settings, .keepOpen, .preview: return nil
-        case .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page, .history: break
+        case .third, .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page, .history: break
         }
         return true
     }

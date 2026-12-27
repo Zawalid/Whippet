@@ -17,16 +17,35 @@ struct SpaceSwitch: View {
     let choose: (SpaceView) -> Void
 
     var body: some View {
+        Segments(choices: SpaceView.allCases, title: \.title, chosen: chosen, choose: choose)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+            .help("The next one with ⌘S")
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("What takes up space")
+    }
+}
+
+/// A few choices side by side in a well, one of them chosen.
+struct Segments<Choice: Hashable>: View {
+    let choices: [Choice]
+    let title: (Choice) -> String
+    let chosen: Choice
+    /// The arrows change it.
+    var isFocused = false
+    let choose: (Choice) -> Void
+
+    var body: some View {
         EvenRoom(spacing: 2) {
-            ForEach(SpaceView.allCases, id: \.self) { view in
-                let isOn = view == chosen, shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-                Button { choose(view) } label: {
-                    Text(view.title).font(.system(size: 12.5, weight: isOn ? .medium : .regular)).lineLimit(1).fixedSize()
+            ForEach(choices, id: \.self) { choice in
+                let isOn = choice == chosen, shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Button { choose(choice) } label: {
+                    Text(title(choice)).font(.system(size: 12.5, weight: isOn ? .medium : .regular)).lineLimit(1).fixedSize()
                         .foregroundStyle(isOn ? Theme.text : Theme.text2)
                         .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(isOn ? Theme.highlight : .clear, in: shape)
-                        .overlay { if isOn { shape.strokeBorder(Theme.keyEdge, lineWidth: 0.5) } }
+                        .overlay { if isOn { shape.strokeBorder(isFocused ? Theme.accentText : Theme.keyEdge, lineWidth: isFocused ? 1.5 : 0.5) } }
                         .contentShape(shape)
                 }
                 .buttonStyle(.plain)
@@ -36,11 +55,7 @@ struct SpaceSwitch: View {
         .padding(2)
         .frame(height: 32)
         .background(Theme.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .help("The next one with ⌘S")
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("What takes up space")
     }
 }
 

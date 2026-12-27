@@ -64,6 +64,10 @@ struct Outside {
     var rename: @Sendable (_ path: String, _ name: String) -> Result<FileWork.Done, FileWork.Problem> = { path, name in
         do throws(FileWork.Problem) { return .success(try FileWork.rename(path, to: name)) } catch { return .failure(error) }
     }
+    var renameAll: @Sendable (_ wanted: [(path: String, name: String)], _ isStopped: @escaping @Sendable () -> Bool) -> FileWork.Renamed = { wanted, isStopped in
+        FileWork.renameAll(wanted, isStopped: isStopped)
+    }
+    var undoRenames: @Sendable (_ done: [FileWork.Done]) -> (renamed: FileWork.Renamed, left: [String]) = { FileWork.undoRenames($0) }
     var transfer: @Sendable (
         _ paths: [String], _ folder: String, _ isCopy: Bool, _ progress: @escaping @Sendable (Int64, Int64) -> Void, _ isStopped: @escaping @Sendable () -> Bool
     ) -> FileWork.Result = { paths, folder, isCopy, progress, isStopped in

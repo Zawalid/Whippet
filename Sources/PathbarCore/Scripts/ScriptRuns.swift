@@ -57,10 +57,16 @@ public struct ScriptRuns: Codable, Equatable, Sendable {
     }
 
     mutating func moved(from old: String, to new: String) {
-        func path(_ path: String) -> String { path == old || path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path }
+        moved({ $0 == old || $0.hasPrefix(old + "/") ? new + $0.dropFirst(old.count) : $0 })
+    }
+
+    mutating func moved(_ path: (String) -> String) {
         for index in all.indices {
             // A script file goes by its own name.
-            if all[index].key.kind == .file, all[index].key.file == old { all[index].key.name = (new as NSString).lastPathComponent }
+            let file = all[index].key.file, new = path(file)
+            if all[index].key.kind == .file, new != file, (new as NSString).lastPathComponent != (file as NSString).lastPathComponent {
+                all[index].key.name = (new as NSString).lastPathComponent
+            }
             (all[index].key.file, all[index].project) = (path(all[index].key.file), path(all[index].project))
         }
     }

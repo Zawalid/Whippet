@@ -18,7 +18,7 @@ extension LauncherModel {
     var isGrid: Bool { layout.isGrid }
 
     /// Arrows go to the left and right too, unless they are for a name that is being written or there are only lines to read.
-    var goesFourWays: Bool { isGrid && hasTiles && renaming == nil && menu == nil && dropMenu == nil && !rows.isEmpty }
+    var goesFourWays: Bool { isGrid && hasTiles && batch == nil && renaming == nil && menu == nil && dropMenu == nil && !rows.isEmpty }
 
     func show(asPictures isOn: Bool) {
         guard let viewed, isOn != isGrid else { return }

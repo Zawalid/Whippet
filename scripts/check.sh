@@ -320,6 +320,43 @@ run() {
   check copy-to "" "$contract;key:cmd-k;type:copy to;key:return;wait:100;type:emb;key:return;wait:300;state;read:Personal/Projects/Embers/Contract.pdf;read:Documents/Contract.pdf" 'Copied Contract.pdf to Embers.' 'READ kept' 'no:READ nothing'
   check undo-text "" "open;type:contr;key:cmd-z;state" 'no:Named' 'no:Put back'
 
+  # Renaming several at once. In Documents, Studies comes before the two files.
+  local both="$docs;key:down;key:shift-down;key:shift-down" renaming
+  renaming="$both;key:cmd-r;wait:200"
+  check renames-key "" "$renaming;batch;key:esc;wait:200;state" 'BATCH Replace focus find' 'NEW Contract.pdf kept' 'marked ["Contract.pdf", "Invoice.pdf"]' 'no:renaming' 'no:RENAME'
+  check renames-menu "" "$both;key:cmd-k;state;type:rename;key:return;wait:200;batch" '"Rename 2 items"' 'BATCH Replace'
+  check renames-replace "" "$renaming;type:o;key:tab;type:0;wait:100;batch;key:return;wait:400;state;list:Documents;key:cmd-z;wait:400;state;list:Documents" 'NEW C[0]ntract.pdf was C[o]ntract.pdf' 'NEW Inv[0]ice.pdf was Inv[o]ice.pdf' '2 of 2 change' 'RENAME ALL Contract.pdf > C0ntract.pdf, Invoice.pdf > Inv0ice.pdf of 2' 'notice Renamed 2 items. | Undo' 'marked ["C0ntract.pdf", "Inv0ice.pdf"]' 'FILE C0ntract.pdf' 'UNDO RENAMES 2' 'notice Put back 2 names.' 'marked ["Contract.pdf", "Invoice.pdf"]' 'FILE Contract.pdf'
+  check renames-escape "" "$renaming;type:o;key:esc;wait:200;state;key:cmd-r;wait:200;batch;key:esc;key:esc;state" 'marked ["Contract.pdf", "Invoice.pdf"]' 'at ~/Documents text ""' 'BATCH Replace focus find' 'NEW Contract.pdf kept' 'no:RENAME' 'no:marked ["C"]'
+  check renames-number "" "$renaming;key:cmd-2;wait:100;batch;key:right;wait:100;batch;key:right;key:tab;type:Scan;wait:100;batch;key:return;wait:400;state" 'BATCH Number focus place' 'NEW Contract[ 1].pdf' 'NEW [1 ]Contract.pdf' 'BATCH Number focus name' 'NEW [Scan 1].pdf was [Contract].pdf' 'marked ["Scan 1.pdf", "Scan 2.pdf"]'
+  check renames-date "" "$renaming;key:cmd-3;wait:600;batch;key:right;wait:100;batch;key:left;key:return;wait:400;state" 'BATCH Date focus place' 'NEW [20' 'NEW Contract[ 20' 'RENAME ALL' 'notice Renamed 2 items.'
+  check renames-keyboard "" "$renaming;key:tab;batch;key:tab;batch;key:right;wait:100;batch;key:right;batch;key:left;key:left;batch" 'focus replacement' 'focus mode' 'BATCH Number focus mode' 'BATCH Date focus mode' 'BATCH Replace focus mode'
+  check renames-arrows "" "$renaming;key:down;batch;key:down;key:down;key:up;batch" 'highlight 1' 'highlight 0'
+  # Contract to Invoice, which has that name and keeps it.
+  check renames-taken "" "$renaming;type:Contract;key:tab;type:Invoice;wait:100;batch;key:return;wait:400;state;list:Documents" 'NEW [Invoice].pdf was [Contract].pdf ! Another file here has this name' 'Another file here has this name. Nothing was renamed.' 'no:RENAME' 'FILE Contract.pdf' 'FILE Invoice.pdf'
+  check renames-taken-meanwhile "" "$renaming;type:o;key:tab;type:0;put:Documents/C0NTRACT.PDF;key:return;wait:400;state;list:Documents" 'Another file here has this name. Nothing was renamed.' 'no:RENAME' 'FILE Contract.pdf' 'FILE Invoice.pdf' 'FILE C0NTRACT.PDF'
+  check renames-empty "" "$renaming;type:Contract;key:return;wait:400;state" 'The name would be empty. Nothing was renamed.' 'no:RENAME'
+  check renames-bad "" "$renaming;type:o;key:tab;type:/;key:return;wait:400;state" 'A name cannot have a slash or a colon (2 items).' 'no:RENAME'
+  check renames-case "" "$renaming;type:Con;key:tab;type:CON;key:return;wait:400;state;list:Documents" 'FILE CONtract.pdf' 'notice Renamed 1 item. | 1 kept its name | Undo'
+  # Marked the other way round, so each gets the other's name.
+  local pair="put:Desktop/x 1.txt;say:Desktop/x 1.txt|one;say:Desktop/x 2.txt|two;open;paste:~/Desktop;key:return;wait:200;key:down;key:down;key:up;key:down"
+  check renames-swap "" "say:Desktop/x 1.txt|one;say:Desktop/x 2.txt|two;open;paste:~/Desktop;key:return;wait:200;key:down;key:down;key:shift-down;key:up;key:shift-down;state;key:cmd-r;wait:200;key:cmd-2;wait:100;key:right;key:right;key:tab;type:x;key:return;wait:500;read:Desktop/x 1.txt;read:Desktop/x 2.txt;key:cmd-z;wait:500;read:Desktop/x 1.txt;list:Desktop" 'marked ["x 2.txt", "x 1.txt"]' 'RENAME ALL x 2.txt > x 1.txt, x 1.txt > x 2.txt of 2' 'READ two' 'READ one' 'no:.pathbar'
+  # A folder and what is in it, and the panel stands inside that folder.
+  local nested="put:Documents/Studies/essay.txt;$docs;key:shift-down;key:up;key:tab;wait:100;key:shift-down;state"
+  check renames-nested "" "$nested;key:cmd-r;wait:200;type:s;key:tab;type:5;key:return;wait:500;state;list:Documents;key:cmd-z;wait:500;state;list:Documents" 'marked ["Studies", "essay.txt"]' 'FILE 5tudie5/e55ay.txt' 'at ~/Documents/5tudie5 ' 'marked ["5tudie5", "e55ay.txt"]' 'FILE Studies/essay.txt' 'at ~/Documents/Studies '
+  # One folder cannot be changed: what was renamed in the other is put back.
+  local two_folders="put:Documents/Studies/essay.txt;$docs;key:down;key:shift-down;key:up;key:up;key:tab;wait:100;key:shift-down;state"
+  check renames-halfway "" "$two_folders;key:cmd-r;wait:200;type:a;key:tab;type:7;freeze:Documents;key:return;wait:500;state;unlock:Documents;list:Documents" 'locked, or macOS does not allow it. Nothing was renamed.' 'FILE Contract.pdf' 'FILE Studies/essay.txt' 'no:FILE Studies/ess7y' 'no:.pathbar'
+  check renames-gone "" "$renaming;type:o;key:tab;type:0;vanish:Documents/Invoice.pdf;key:return;wait:400;state;list:Documents" 'It is no longer there. Nothing was renamed.' 'FILE Contract.pdf' 'no:RENAME'
+  check renames-undo-taken "" "$renaming;type:o;key:tab;type:0;key:return;wait:400;say:Documents/Contract.pdf|kept;key:cmd-z;wait:400;state;read:Documents/Contract.pdf;list:Documents" 'Contract.pdf is already there. Nothing was undone.' 'READ kept' 'FILE C0ntract.pdf' 'FILE Inv0ice.pdf'
+  check renames-undo-button "" "$renaming;type:o;key:tab;type:0;key:return;wait:400;state" 'notice Renamed 2 items. | Undo'
+  # With the pointer: the button at the bottom, the way to do it, the button that renames, and Undo.
+  check renames-clicked "" "$both;click:654,528;wait:300;batch;click:440,82;wait:200;batch;click:150,82;wait:200;type:o;key:tab;type:0;click:709,528;wait:500;state;click:283,528;wait:500;state;list:Documents" 'BATCH Replace focus find' 'BATCH Number focus place' 'RENAME ALL' 'notice Renamed 2 items. | Undo' 'UNDO RENAMES 2' 'notice Put back 2 names.' 'FILE Contract.pdf'
+  check renames-pinned "" "open;type:documents;key:return;key:down;key:cmd-k;type:pin;key:return;wait:200;key:shift-down;key:shift-down;key:cmd-r;wait:200;type:o;key:tab;type:0;key:return;wait:400;key:esc;key:cmd-up;key:cmd-up;wait:300;sections;state" 'SECTION Pinned 5 items' '"C0ntract.pdf"' 'no:"Contract.pdf"'
+  check renames-searched "" "open;type:contr;key:shift-down;key:back;key:back;key:back;key:back;key:back;type:invoi;wait:200;key:shift-down;state;key:cmd-r;wait:200;type:o;key:tab;type:0;key:return;wait:400;state" 'marked ["Contract.pdf", "Invoice.pdf"]' 'text "invoi"' 'marked ["C0ntract.pdf", "Inv0ice.pdf"]'
+  check renames-closed "" "$renaming;key:esc;key:esc;key:esc;open;wait:200;state;batch" 'BATCH none' 'no:marked'
+  check renames-must-stay "" "open;paste:~;key:return;key:shift-down;key:shift-down;key:cmd-r;wait:200;state;batch" 'to keep its name.' 'BATCH none'
+  check renames-thousands "" "many:Desktop|3000;open;paste:~/Desktop;key:return;wait:1500;mark-all;wait:200;key:cmd-r;wait:800;type:item;key:tab;type:note;wait:600;batch;key:return;wait:3000;state;key:cmd-z;wait:3000;state" ' change | ' 'of 3000' 'notice Renamed 3' 'UNDO RENAMES 3000' 'notice Put back 3' 'rows ["item 1.txt"'
+
   # The folder shown, and the small menus.
   check folder-itself "" "$docs;key:up;wait:400;state;preview;key:return;wait:200" 'on the folder itself' 'folder ["Studies"' 'FINDER ' 'no:OPEN'
   check folder-itself-around "" "$docs;key:down;key:down;key:down;state;key:down;state" 'on the folder itself' 'highlight "Studies"'

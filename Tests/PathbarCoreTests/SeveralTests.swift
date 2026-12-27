@@ -12,9 +12,9 @@ private let warp = Command(word: "warp", title: "Open in Warp", target: .warp)
 @Suite struct ActionsForSeveral {
     @Test func onlyWhatWorksForAll() {
         let titles = ItemAction.available(forSeveral: [file, folder], commands: [warp, editor], canChange: true).map { $0.title(count: 2) }
-        #expect(titles == ["Open 2 items", "Show in Finder", "Open in Zed", "Zip", "Copy paths", "Copy files", "Move to", "Copy to", "Move to Trash"])
+        #expect(titles == ["Open 2 items", "Show in Finder", "Open in Zed", "Zip", "Copy paths", "Copy files", "Rename 2 items", "Move to", "Copy to", "Move to Trash"])
         let kept = ItemAction.available(forSeveral: [file, folder], commands: [], canChange: false)
-        #expect(!kept.contains(.moveTo) && !kept.contains(.trash) && kept.contains(.copyTo))
+        #expect(!kept.contains(.rename) && !kept.contains(.moveTo) && !kept.contains(.trash) && kept.contains(.copyTo))
     }
 
     @Test func newFilesFromWhatSuitsThem() {
