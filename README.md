@@ -83,7 +83,8 @@ When there is nothing to list, the panel says why and offers what to do about it
 folder Command-V copies in the files you copied in Finder. A name typed with the wrong keyboard is found all the same: it is
 tried as the same keys on the other keyboards turned on in System Settings.
 
-Command-E explains each script with its own comment and shows the exact line before it runs. Nothing runs without Return, and
+The Scripts button in the top bar does the same as Command-E. It is there wherever there is something to run, and so is Run a
+script in the actions of any file or folder of the project. Command-E explains each script with its own comment and shows the exact line before it runs. Nothing runs without Return, and
 always in a new Warp tab. What may send something out, or lose something, asks once more. Outside a project it lists what you ran
 before, everywhere. Words that look like a key or a password are not remembered.
 

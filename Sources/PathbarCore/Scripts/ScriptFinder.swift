@@ -26,7 +26,7 @@ public struct ScriptFinder: Sendable {
     /// In the order make looks for them.
     private static let makefiles = ["GNUmakefile", "makefile", "Makefile"]
 
-    let home: String
+    public let home: String
     let rules: IndexRules
     let git: GitReader?
     let hasAccess: Bool
@@ -57,6 +57,25 @@ public struct ScriptFinder: Sendable {
     public func hasScripts(_ folder: String) -> Bool {
         guard folder != home, folder != "/", hasAccess || !ProtectedPlaces.asksPermission(folder, home: home) else { return false }
         return withDownloads(allowed: false) { Self.entries(of: folder).contains { !$0.isFolder && self.file($0.name, in: folder, project: folder, isListing: true) != nil } }
+    }
+
+    /// Whether there is something to run from this folder. Git is not asked, so it may be only what the project leaves out.
+    public func canRun(in folder: String, isStopped: () -> Bool = { false }) -> Bool {
+        guard let project = project(of: folder) else { return hasScripts(folder) }
+        let quick = ScriptFinder(home: home, rules: rules, git: nil, hasAccess: hasAccess)
+        return [false, true].contains { !quick.find(in: project, here: folder, isWhole: $0, isStopped: isStopped).scripts.isEmpty }
+    }
+
+    /// The same as a guess for any file or folder, from nothing but which files are there.
+    public func isLikely(_ path: String) -> Bool {
+        guard let project = project(of: path) else { return false }
+        if path == project { return true }
+        var folder = path
+        while folder != project, let above = PathForms.parent(folder), above.count >= project.count {
+            folder = above
+            if (["package.json", "composer.json"] + Self.makefiles).contains(where: { access(folder + "/" + $0, F_OK) == 0 }) { return true }
+        }
+        return false
     }
 
     // MARK: Finding

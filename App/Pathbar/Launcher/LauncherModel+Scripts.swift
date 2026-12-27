@@ -65,11 +65,38 @@ extension LauncherModel {
     }
 
     /// From the action list.
-    func showScripts(of row: LauncherRow) { look(chosen: row.path, isSure: true, onlyItself: false) }
+    func showScripts(of row: LauncherRow) { look(chosen: row.isFolder ? row.path : PathForms.parent(row.path), file: row.isFolder ? nil : row.path, isSure: true, onlyItself: false) }
+
+    /// The button is there wherever there is something to run.
+    var offersScripts: Bool {
+        guard scripts == nil, choosing == nil, !nav.isPath, var folder = nav.listed else { return false }
+        // Until it is known for this folder it is as in the one around it, so that the button stays where it is.
+        while runnable[folder] == nil, let above = PathForms.parent(folder) { folder = above }
+        return runnable[folder] ?? false
+    }
+
+    /// Once for each folder one goes to.
+    func askWhatRuns(in folder: String) {
+        guard runnableAsked?.folder != folder else { return }
+        runnableAsked?.stopped.withLock { $0 = true }
+        let (finder, stopped) = (finder, Flag())
+        runnableAsked = (folder, stopped)
+        quickly(wait: .seconds(0), { finder.canRun(in: folder) { stopped.withLock { $0 } } }) { [weak self] canRun in
+            guard let self, !stopped.withLock({ $0 }), self.runnable[folder] != canRun else { return }
+            self.runnable[folder] = canRun
+        }
+    }
+
+    /// Whether the action list of this offers them.
+    func mayRun(_ row: LauncherRow) -> @Sendable () -> Bool {
+        let (finder, path, isFolder) = (finder, row.path, row.isFolder)
+        let known = PathForms.parent(path).flatMap { runnable[$0] }
+        return { isFolder && ScriptFinder.isProject(path, home: finder.home) || (known ?? finder.isLikely(path)) }
+    }
 
     private var finder: ScriptFinder { ScriptFinder(home: home, rules: search.rules, git: git.reader, hasAccess: hasFullDiskAccess) }
 
-    private func look(chosen: String?, isSure: Bool, onlyItself: Bool) {
+    private func look(chosen: String?, file: String? = nil, isSure: Bool, onlyItself: Bool) {
         if preview.isFocused {
             preview.isFocused = false
             focusField()
@@ -83,11 +110,11 @@ extension LauncherModel {
         quickly(wait: .milliseconds(120), { job.run() }) { [weak self] answer in
             guard let self, asked == self.session, number == self.scriptsAsked else { return }
             self.haveScripts()
-            self.show(answer, stopped)
+            self.show(answer, of: file, stopped)
         }
     }
 
-    private func show(_ answer: ScriptsJob.Answer, _ stopped: Flag) {
+    private func show(_ answer: ScriptsJob.Answer, of file: String?, _ stopped: Flag) {
         var view = ScriptsView(back: .init(nav: nav, highlight: selected?.id, kind: kind, isInside: isInside, space: space, marks: marks), stopped: stopped)
         (kind, isInside, space) = (nil, false, nil)
         marks = []
@@ -103,7 +130,9 @@ extension LauncherModel {
         contents = nil
         focusToken += 1
         selection = nil
-        listed(anew: true)
+        setNotice(nil)
+        left = file.flatMap { file in scriptList.rows.first { $0.script?.script.key.file == file }?.id }
+        refresh()
         if let found = view.found, !found.isWhole { readAll(of: found.project, stopped) }
     }
 

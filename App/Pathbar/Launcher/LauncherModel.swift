@@ -114,6 +114,9 @@ final class LauncherModel {
     @ObservationIgnored private(set) var scriptsAsked: Int?
     /// Set to true when nobody waits for them any more.
     @ObservationIgnored private var scriptsStop: Flag?
+    /// For each folder one was in, whether there is something to run.
+    var runnable: [String: Bool] = [:]
+    @ObservationIgnored var runnableAsked: (folder: String, stopped: Flag)?
     /// Where the highlight was before them, for the next time the panel opens.
     @ObservationIgnored private var leftBefore: String?
     /// The person began to use the list, so it stays still until all is weighed.
@@ -325,6 +328,9 @@ final class LauncherModel {
             rows = []
         }
         callOffScripts()
+        // The next time it is asked again.
+        runnableAsked?.stopped.withLock { $0 = true }
+        runnableAsked = nil
         if let back = dropScripts() {
             (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight)
             rows = []
@@ -396,6 +402,7 @@ final class LauncherModel {
         }
         let folder = nav.listed
         if contents?.folder != folder { contents = nil }
+        if let folder, choosing == nil { askWhatRuns(in: folder) }
         outdated = Flag()
         var isReady: Bool { if case .ready = search.status { true } else { false } }
         if listsProjects, isReady { git.survey(search.index) }
@@ -948,7 +955,7 @@ final class LauncherModel {
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
         case .largest: if rows.count == 1, rows[0].isFolder { perform(.space, rows) }
-        case .scripts: if rows.count == 1, rows[0].isFolder { perform(.scripts, rows) }
+        case .scripts: if menu?.offers(.scripts) == true { perform(.scripts, rows) }
         case .finder: perform(.showInFinder, rows)
         case .quickLook: if rows.count == 1, rows[0].isItem, !rows[0].isFolder { perform(.quickLook, rows) }
         case .copyPath(let isOther): perform(.copyPath(form(isOther: isOther)), rows)
@@ -1314,8 +1321,8 @@ final class LauncherModel {
             return
         }
         let (row, home, asked, number) = (rows[0], home, session, generation)
-        guard row.isFolder, hasFullDiskAccess || !ProtectedPlaces.asksPermission(row.path, home: home) else { return openMenu(for: row, isProject: false) }
-        quickly({ ScriptFinder.isProject(row.path, home: home) }) { [weak self] isProject in
+        guard row.exists, !row.isCommand, hasFullDiskAccess || !ProtectedPlaces.asksPermission(row.path, home: home) else { return openMenu(for: row, isProject: false) }
+        quickly(mayRun(row)) { [weak self] isProject in
             // Something else was typed or chosen while a slow disk was asked.
             guard let self, asked == self.session, number == self.generation, self.menu == nil, self.dropMenu == nil, self.targets == rows else { return }
             self.openMenu(for: row, isProject: isProject)

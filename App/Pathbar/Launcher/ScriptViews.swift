@@ -36,8 +36,10 @@ struct TerminalPicture: View {
     }
 }
 
-/// Lit while what can be run is listed. Goes back to the files.
+/// Lists what the project can run. Lit while that is shown, and then goes back to the files.
 struct ScriptsButton: View {
+    let isOn: Bool
+    let showsTitle: Bool
     let action: () -> Void
     @State private var isHovered = false
 
@@ -45,9 +47,9 @@ struct ScriptsButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 PromptSign()
-                Text("Scripts").font(.system(size: 14)).lineLimit(1).fixedSize()
+                if showsTitle { Text("Scripts").font(.system(size: 14)).lineLimit(1).fixedSize() }
             }
-            .foregroundStyle(Theme.accentText)
+            .foregroundStyle(isOn ? Theme.accentText : Theme.text2)
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(isHovered ? Theme.highlight : .clear, in: Capsule())
@@ -55,8 +57,9 @@ struct ScriptsButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("Back to the files (⌘E)")
-        .accessibilityAddTraits(.isSelected)
+        .help(isOn ? "Back to the files (⌘E)" : "What this project can run (⌘E)")
+        .accessibilityLabel("Scripts")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

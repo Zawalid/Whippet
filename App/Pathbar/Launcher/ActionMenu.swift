@@ -61,6 +61,8 @@ struct ActionMenu {
 
     init(rows: [LauncherRow], actions: [ItemAction]) { (self.rows, self.actions, parts) = (rows, actions, rows) }
 
+    func offers(_ action: ItemAction) -> Bool { actions.contains(action) }
+
     // MARK: Words
 
     private var isPictures: Bool { rows.allSatisfy { PreviewKind.of($0.name) == .picture } }

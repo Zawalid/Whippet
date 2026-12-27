@@ -530,6 +530,18 @@ private final class Projects {
     @Test(arguments: ["-p 3000", "-u root", "-p", "src/pages/index.astro --watch", "set-version 1.2.3", "https://x.com/?page=2", "docs/2026/12/27/notes.md"])
     func stillKept(_ words: String) { #expect(!ScriptRuns.looksSecret(words)) }
 
+    /// Only then is the button there.
+    @Test func whereSomethingCanBeRun() {
+        let place = Projects([
+            "web/.git/HEAD": "", "web/package.json": #"{"scripts": {"dev": "x"}}"#, "web/src/a.ts": "", "bare/.git/HEAD": "", "bare/a.txt": "", "deep/.git/HEAD": "", "deep/1/2/3/4/Makefile": "go:\n\ttrue\n",
+            "loose/go.sh": "#!/bin/bash\n", "plain/a.txt": "",
+        ])
+        let finder = place.finder()
+        #expect(["web", "web/src", "bare", "deep", "loose", "plain"].map { finder.canRun(in: place.home + "/" + $0) } == [true, true, false, true, true, false])
+        #expect(!finder.canRun(in: place.home))
+        #expect(["web", "web/package.json", "web/src/a.ts", "bare/a.txt", "plain/a.txt"].map { finder.isLikely(place.home + "/" + $0) } == [true, true, true, false, false])
+    }
+
     /// The list must not change under the highlight once all of the project was read.
     @Test func whereThePersonIs() {
         let hello = "#!/bin/bash\n# Says hello.\n"

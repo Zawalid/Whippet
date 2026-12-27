@@ -106,7 +106,9 @@ private struct HeaderView: View {
                             .padding(.leading, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-            if model.scripts != nil { ScriptsButton { _ = model.handle(.scripts) }.padding(.leading, 8) }
+            if model.scripts != nil || model.offersScripts {
+                ScriptsButton(isOn: model.scripts != nil, showsTitle: model.scripts != nil || model.layout.size.width >= 860) { _ = model.handle(.scripts) }.padding(.leading, 8)
+            }
             if model.canFilter {
                 InsideButton(isOn: model.isInside, showsTitle: model.nav.folder == nil || model.layout.size.width >= 860) { model.toggleInside() }.padding(.leading, 8)
                 HeaderMenuButton(symbol: "list.bullet", title: model.kind?.title ?? "All types", help: "Show only one kind", isOn: model.kind != nil) { model.toggle(.kinds) }
