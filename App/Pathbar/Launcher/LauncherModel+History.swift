@@ -40,6 +40,16 @@ extension LauncherModel {
         return preview.versions(of: row.path).map { !$0.versions.isEmpty } ?? (state.hasCommits && state.mark(for: row.path, isFolder: false) != .file(.new))
     }
 
+    enum Offer { case none, dimmed, ready }
+
+    /// The button is there everywhere in a project with commits, so that it is seen before it is needed. On what has no
+    /// history of its own it is dimmed. In a search it comes with the files that have one.
+    var historyOffer: Offer {
+        guard !isAside, choosing == nil else { return .none }
+        if marks.count < 2, let row = selected, row.exists, !row.isFolder, !row.isCommand, hasHistory(row, git.state(for: row.path)) || preview.row?.path == row.path && preview.fileHistory != nil { return .ready }
+        return !nav.isPath && nav.listed != nil && git.here?.hasCommits == true ? .dimmed : .none
+    }
+
     /// `hash` is the version to begin with, and else it is the newest.
     func showHistory(of row: LauncherRow, at hash: String? = nil) {
         guard var reader = git.reader else { return setNotice(Notice(text: "Git is not on this Mac.")) }

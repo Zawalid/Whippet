@@ -110,13 +110,18 @@ private struct HeaderView: View {
                             .padding(.leading, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-            if model.history != nil { HistoryButton { _ = model.handle(.history) }.padding(.leading, 8) }
+            let offer = model.historyOffer
+            // What is typed needs the room more than these need their names.
+            let isTight = model.nav.folder != nil && model.layout.size.width < (offer == .none ? 860 : 980)
+            if model.history != nil || offer != .none {
+                HistoryButton(isOn: model.history != nil, isDimmed: offer == .dimmed) { _ = model.handle(.history) }.padding(.leading, 8)
+            }
             if model.scripts != nil || model.offersScripts {
                 ScriptsButton(isOn: model.scripts != nil, showsTitle: model.scripts != nil || model.layout.size.width >= 860) { _ = model.handle(.scripts) }.padding(.leading, 8)
             }
             if model.canFilter {
-                InsideButton(isOn: model.isInside, showsTitle: model.nav.folder == nil || model.layout.size.width >= 860) { model.toggleInside() }.padding(.leading, 8)
-                HeaderMenuButton(symbol: "list.bullet", title: model.kind?.title ?? "All types", help: "Show only one kind", isOn: model.kind != nil) { model.toggle(.kinds) }
+                InsideButton(isOn: model.isInside, showsTitle: !isTight) { model.toggleInside() }.padding(.leading, 8)
+                HeaderMenuButton(symbol: "list.bullet", title: model.kind?.title ?? (isTight && offer != .none ? nil : "All types"), help: model.kind == nil ? "All types. Show only one kind" : "Show only one kind", isOn: model.kind != nil) { model.toggle(.kinds) }
             }
             if model.viewed != nil {
                 HeaderMenuButton(symbol: model.isGrid ? "square.grid.2x2" : "rectangle.grid.1x2", title: nil, help: "Shown \(model.isGrid ? "as pictures" : "as a list") (⌘1, ⌘2)", isOn: false) { model.toggle(.view) }

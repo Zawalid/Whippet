@@ -79,8 +79,9 @@ project with work left to commit or push. For projects on GitHub, Command-K open
 name. Pathbar only reads: it never changes a project, and never runs a program that a project's own settings name. "Not
 pushed" is what this Mac last heard, since nothing is fetched. It needs the Git of Xcode or Homebrew.
 
-The preview of a file in such a project shows its last versions under History. A click on one, or on All versions, lists every
-version with what it changed, what is different since then and the whole file as it was, also from before it had another name.
+The History button in the top bar of such a project lists every version of the highlighted file. It is dimmed on folders, which
+have none of their own. The preview of a file shows its last versions under History too. A click on one, or on All versions, opens
+the same list, with what each changed, what is different since then and the whole file as it was, also from before it had another name.
 Command-T and History in the actions do the same. Typing finds words of the messages, months and people. Return opens a copy of
 that version that cannot be written to, kept outside the project, and Command-M saves one where you choose. The file you have
 is never replaced. Pictures are shown side by side, then and now.

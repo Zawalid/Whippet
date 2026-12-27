@@ -63,9 +63,12 @@ private struct HistoryLine<Content: View>: View {
     }
 }
 
-/// In the top bar while a history is shown. It goes back to the files.
+/// In the top bar of a project. Lit while a history is shown, and then goes back to the files.
 struct HistoryButton: View {
     static let symbol = "clock.arrow.circlepath"
+    let isOn: Bool
+    /// What is highlighted has none. Pressing it says so.
+    var isDimmed = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -75,7 +78,7 @@ struct HistoryButton: View {
                 Image(systemName: Self.symbol).font(.system(size: 14, weight: .medium))
                 Text("History").font(.system(size: 14)).lineLimit(1).fixedSize()
             }
-            .foregroundStyle(Theme.accentText)
+            .foregroundStyle(isOn ? Theme.accentText : isDimmed ? Theme.text3 : Theme.text2)
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(isHovered ? Theme.highlight : .clear, in: Capsule())
@@ -83,9 +86,9 @@ struct HistoryButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("Back to the files (⌘T)")
+        .help(isOn ? "Back to the files (⌘T)" : isDimmed ? "Highlight a file to see its versions (⌘T)" : "All versions of this file (⌘T)")
         .accessibilityLabel("History")
-        .accessibilityAddTraits(.isSelected)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

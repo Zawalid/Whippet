@@ -414,6 +414,7 @@ final class Check {
         if let kind = model.kind { print("  only \(kind.title)") }
         if model.isInside { print("  only inside files") }
         if model.offersScripts { print("  offers scripts") }
+        if model.historyOffer != .none { print("  offers versions\(model.historyOffer == .dimmed ? ", dimmed" : "")") }
         if let scripts = model.scripts {
             print("  scripts of \(scripts.found?.project ?? "all")\(scripts.words.map { " words for " + $0.row.script.name } ?? "")\(model.asideBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")\(model.laidOut.note.map { " | note " + $0 } ?? "")")
             for row in model.rows.prefix(20) {
