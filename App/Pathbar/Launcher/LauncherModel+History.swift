@@ -6,11 +6,13 @@ import PathbarCore
 /// of the history is always a copy.
 extension LauncherModel {
     struct HistoryView {
-        /// The one it is about.
+        /// The one it is about, a file or a folder.
         let file: LauncherRow
         let state: GitState
         let history: GitHistory
         let uncommitted: Uncommitted?
+        /// For a folder, in place of versions.
+        var commits: Commits?
         /// What is looked for.
         var text = ""
         var look = VersionLook.changes
@@ -19,44 +21,42 @@ extension LauncherModel {
         /// Calls off looking for it.
         var pageStop: Flag?
         let back: Back
+
+        func callOff() {
+            pageStop?.withLock { $0 = true }
+            commits?.stopped.withLock { $0 = true }
+        }
     }
 
     // MARK: Showing it
 
     func toggleHistory() {
         if history != nil { return leaveHistory() }
-        whenSettled { model in
-            guard !model.isAside, model.choosing == nil else { return }
-            guard model.targets.count == 1, let row = model.targets.first, !row.isFolder, !row.isCommand else {
-                return model.setNotice(Notice(text: model.marks.count > 1 ? "Only one file at a time has a history to show." : "Highlight a file to see its history."))
-            }
-            model.showHistory(of: row)
-        }
+        whenSettled { model in if !model.isAside, model.choosing == nil { model.showHistoryOfTarget() } }
     }
 
     /// Whether the action list of this offers it.
     func hasHistory(_ row: LauncherRow, _ state: GitState?) -> Bool {
-        guard !row.isFolder, let state else { return false }
-        return preview.versions(of: row.path).map { !$0.versions.isEmpty } ?? (state.hasCommits && state.mark(for: row.path, isFolder: false) != .file(.new))
+        guard let state else { return false }
+        return preview.hasHistory(row) ?? (state.hasCommits && state.mark(for: row.path, isFolder: row.isFolder) != .file(.new))
     }
 
     enum Offer { case none, dimmed, ready }
 
-    /// The button is there everywhere in a project with commits, so that it is seen before it is needed. On what has no
-    /// history of its own it is dimmed. In a search it comes with the files that have one.
+    /// The button is there everywhere in a project with commits, for the folder the person is in or the file that is
+    /// highlighted. It is dimmed on what was never committed. Anywhere else it comes with what has a history.
     var historyOffer: Offer {
         guard !isAside, choosing == nil else { return .none }
-        if marks.count < 2, let row = selected, row.exists, !row.isFolder, !row.isCommand, hasHistory(row, git.state(for: row.path)) || preview.row?.path == row.path && preview.fileHistory != nil { return .ready }
-        return !nav.isPath && nav.listed != nil && git.here?.hasCommits == true ? .dimmed : .none
+        let isInProject = !nav.isPath && nav.listed != nil && git.here?.hasCommits == true
+        if let row = historyTarget, hasHistory(row, git.state(for: row.path)) || preview.hasHistory(row) == true { return .ready }
+        return isInProject ? .dimmed : .none
     }
 
     /// `hash` is the version to begin with, and else it is the newest.
     func showHistory(of row: LauncherRow, at hash: String? = nil) {
+        if row.isFolder { return showCommits(in: row, at: hash) }
         guard var reader = git.reader else { return setNotice(Notice(text: "Git is not on this Mac.")) }
-        if preview.isFocused {
-            preview.isFocused = false
-            focusField()
-        }
+        leavePreview()
         large = nil
         setNotice(nil)
         let stopped = Flag()
@@ -79,22 +79,23 @@ extension LauncherModel {
     }
 
     /// The files are listed as before, with the reason.
-    private func stay(_ reason: String) {
+    func stay(_ reason: String) {
         // What was pressed since was for the history.
         waiting = []
         keepList()
         setNotice(Notice(text: reason))
     }
 
-    private func show(_ view: HistoryView, at hash: String?) {
+    func show(_ view: HistoryView, at hash: String?) {
         (kind, isInside, space) = (nil, false, nil)
         marks = []
-        nav = Navigator(home: home, place: .folder(PathForms.parent(view.file.path) ?? "/"))
+        nav = Navigator(home: home, place: .folder(view.commits != nil ? view.file.path : PathForms.parent(view.file.path) ?? "/"))
+        history?.callOff()
         history = view
         contents = nil
         focusToken += 1
         selection = nil
-        left = hash.map { "version:" + $0 }
+        left = hash.map { (view.commits != nil ? "commit:" : "version:") + $0 }
         refresh()
     }
 
@@ -109,11 +110,8 @@ extension LauncherModel {
     @discardableResult
     func dropHistory() -> Back? {
         guard let old = history else { return nil }
-        old.pageStop?.withLock { $0 = true }
-        if preview.isFocused {
-            preview.isFocused = false
-            focusField()
-        }
+        old.callOff()
+        leavePreview()
         (history, contents) = (nil, nil)
         marks = old.back.marks
         return old.back
@@ -121,13 +119,28 @@ extension LauncherModel {
 
     var versionList: LauncherList {
         guard let history else { return LauncherList() }
+        if let commits = history.commits { return list(commits, history) }
         return builder.history(history.history, of: history.file.name, uncommitted: history.uncommitted, named: history.text.trimmingCharacters(in: .whitespaces))
     }
 
     /// The right side.
     var versionQuestion: VersionQuestion? {
         guard let history, let reader = git.reader, let selected, let row = selected.version else { return nil }
-        return VersionQuestion(reader: reader, state: history.state, file: history.file.path, history: history.history, row: row, title: selected.name, look: row.version == nil ? .changes : history.look)
+        // In a commit nothing is said about the other versions of a file.
+        let versions = history.commits.map { GitHistory(files: [], hasSeveralPeople: $0.log.hasSeveralPeople) } ?? history.history
+        return VersionQuestion(reader: reader, state: history.state, file: row.file ?? history.file.path, history: versions, row: row, title: selected.name, look: row.version == nil ? .changes : history.look)
+    }
+
+    /// The same for a commit.
+    var commitSheet: CommitSheet? {
+        guard let history, let commits = history.commits, let selected, let row = selected.commit else { return nil }
+        return CommitSheet(row, title: selected.name, in: commits.log, pending: commits.pending, root: history.state.root)
+    }
+
+    /// The highlighted file as it is now, or what all of this is about.
+    private var present: LauncherRow? {
+        guard let selected, let path = selected.version?.file else { return history?.file }
+        return LauncherRow(path: path, name: selected.name, isFolder: selected.isFolder)
     }
 
     func look(_ look: VersionLook) {
@@ -141,16 +154,17 @@ extension LauncherModel {
     /// Nil when the key does what it always does.
     func handleHistory(_ key: LauncherKey) -> Bool? {
         switch key {
-        case .close, .up, .history: leaveHistory()
+        case .history: leaveHistory()
+        case .close, .up: stepBack()
         case .erase(let isHeld):
             if !fieldText.isEmpty { return false }
-            if !isHeld { leaveHistory() }
-        case .run: whenSettled { model in if model.choice != nil { model.choose(at: model.choiceIndex) } else if let row = model.selected { model.open(version: row) } }
+            if !isHeld { stepBack() }
+        case .run: whenSettled { model in if model.choice != nil { model.choose(at: model.choiceIndex) } else if let row = model.selected { model.run(inHistory: row) } }
         case .changes: whenSettled { model in if model.versionQuestion?.hasLooks == true, let look = model.history?.look { model.look(look.next) } }
-        case .copyPath: whenSettled { model in if let row = model.selected { model.copyText(ofVersion: row) } }
-        case .moveTo: whenSettled { model in if let row = model.selected { model.save(version: row) } }
-        case .finder: whenSettled { model in if let file = model.history?.file { model.showInFinder([file]) } }
-        case .actions: whenSettled { model in if let row = model.selected { model.openVersionMenu(for: row) } }
+        case .copyPath: whenSettled { model in if let row = model.selected { row.commit != nil ? model.copyMessage(of: row) : model.copyText(ofVersion: row) } }
+        case .moveTo: whenSettled { model in if let row = model.selected, row.version != nil { model.save(version: row) } }
+        case .finder: whenSettled { model in if let file = model.present { model.showInFinder([file]) } }
+        case .actions: whenSettled { model in if let row = model.selected { row.commit != nil ? model.openCommitMenu(for: row) : model.openVersionMenu(for: row) } }
         // These are for the files.
         case .editPath, .newest, .largest, .inside, .showAs, .scripts:
             dropHistory()
@@ -166,14 +180,17 @@ extension LauncherModel {
     /// False when the key does what it does in every action list.
     func handleInHistoryMenu(_ key: LauncherKey, _ rows: [LauncherRow]) -> Bool {
         switch key {
-        case .copyPath: perform(rows.first?.version == nil ? .copyPath(.plain) : .copyVersion, rows)
+        case .copyPath: perform(rows.first?.commit != nil ? .copyMessage : rows.first?.version == nil ? .copyPath(.plain) : .copyVersion, rows)
         case .moveTo where rows.first?.version != nil: perform(.saveVersion, rows)
-        case .finder: if let file = history?.file { perform(.showInFinder, [file]) }
+        case .finder: if let file = present { perform(.showInFinder, [file]) }
         case .copyItem, .rename, .moveTo, .newest, .largest, .quickLook, .scripts, .history: break
         default: return false
         }
         return true
     }
+
+    /// What Return and a click do.
+    func run(inHistory row: LauncherRow) { row.commit != nil ? goInto(row) : open(version: row) }
 
     /// Returns what the field should hold.
     func editedHistory(_ new: String) -> String {
@@ -185,23 +202,29 @@ extension LauncherModel {
     // MARK: Actions
 
     private func openVersionMenu(for row: LauncherRow) {
-        guard let history, let shown = row.version, var reader = git.reader else { return }
+        guard let history, let shown = row.version, let file = present else { return }
         guard let version = shown.version else {
-            return open(ActionMenu(rows: [history.file], actions: [.open, .showInFinder, .copyPath(.plain)]))
+            return open(ActionMenu(rows: [file], actions: shown.change == .deleted ? [.copyPath(.plain)] : file.isFolder ? [.openInFinder, .copyPath(.plain)] : [.open, .showInFinder, .copyPath(.plain)]))
         }
-        let (state, asked, stopped) = (history.state, session, Flag())
+        let project = shown.file == nil ? widerProject : nil
+        func menu(_ isPushed: Bool) -> [ItemAction] { ItemAction.available(for: version, isText: isText(version), isPushed: isPushed, in: project) }
+        open(ActionMenu(rows: [row], actions: menu(false), title: "\(file.name), \(DateGroups.day(version.date))"))
+        findPage(of: version.hash, history.state, for: row) { menu(true) }
+    }
+
+    /// Offers its page on GitHub once that is found. Nearly always it is within a moment, and until then only that is left out.
+    func findPage(of hash: String, _ state: GitState, for row: LauncherRow, _ actions: @escaping @MainActor () -> [ItemAction]) {
+        guard var reader = git.reader else { return }
+        let (asked, stopped) = (session, Flag())
         reader.isStopped = { stopped.withLock { $0 } }
-        let title = "\(history.file.name), \(DateGroups.day(version.date))"
-        func menu(_ page: URL?) -> [ItemAction] { ItemAction.available(for: version, isText: isText(version), isPushed: page != nil) }
-        open(ActionMenu(rows: [row], actions: menu(nil), title: title))
-        history.pageStop?.withLock { $0 = true }
-        self.history?.page = nil
-        self.history?.pageStop = stopped
-        // Nearly always within a moment. Until then only that is left out.
-        quickly({ [reader] in reader.page(state, version) }) { [weak self] page in
-            guard let self, asked == self.session, let page, self.menu?.rows == [row] else { return }
+        history?.pageStop?.withLock { $0 = true }
+        history?.page = nil
+        history?.pageStop = stopped
+        quickly({ [reader] in reader.page(state, commit: hash) }) { [weak self] page in
+            // Its lines may have been counted since, which is still the same row.
+            guard let self, asked == self.session, self.history?.pageStop === stopped, let page, self.menu?.rows.map(\.id) == [row.id] else { return }
             self.history?.page = page
-            self.changeMenu { $0.offer(menu(page)) }
+            self.changeMenu { $0.offer(actions()) }
         }
     }
 
@@ -210,6 +233,7 @@ extension LauncherModel {
     /// Hands over what was in a version once it is read, or says why not.
     private func read(_ version: GitVersion, limit: Int, _ then: @escaping @MainActor (LauncherModel, Data) -> Void) {
         guard let state = history?.state, let reader = git.reader else { return }
+        if version.isProject { return setNotice(Notice(text: "\(version.name) is a project of its own.")) }
         guard version.content != nil else { return setNotice(Notice(text: "The file was deleted in this version.")) }
         let asked = session
         quickly(wait: .milliseconds(120), { reader.content(state, version, limit: limit) }) { [weak self] found in
@@ -234,10 +258,14 @@ extension LauncherModel {
     }
 
     func open(version row: LauncherRow) {
-        guard let file = history?.file, let shown = row.version else { return }
-        guard let version = shown.version else { return perform(.open, [file]) }
+        guard let file = present, let shown = row.version else { return }
+        guard let version = shown.version else {
+            if shown.change == .deleted { return sayDeleted(row) }
+            return perform(file.isFolder ? .openInFinder : .open, [file])
+        }
         copy(version) { model, path in
-            model.record(file, opened: true)
+            // What a commit changed may be gone by now.
+            if shown.file == nil { model.record(file, opened: true) }
             // Some of them belong to a terminal, which would run it.
             let isScript = version.isProgram || VersionCopy.scripts.contains((version.name as NSString).pathExtension.lowercased())
             let editor = isScript ? model.outside.editor(path)?.url : nil
@@ -248,8 +276,11 @@ extension LauncherModel {
         }
     }
 
+    private func sayDeleted(_ row: LauncherRow) { setNotice(Notice(text: "\(row.name) was deleted since the last commit.")) }
+
     func copyText(ofVersion row: LauncherRow) {
         guard let shown = row.version else { return }
+        if shown.change == .deleted { return sayDeleted(row) }
         guard let version = shown.version else { return setNotice(Notice(text: "This is the file as it is now. Open it to copy its text.")) }
         guard isText(version) else { return setNotice(Notice(text: "There is no text in it to copy.")) }
         read(version, limit: 16 << 20) { model, data in
@@ -260,6 +291,7 @@ extension LauncherModel {
     }
 
     func save(version row: LauncherRow) {
+        if row.version?.change == .deleted { return sayDeleted(row) }
         guard let version = row.version?.version else { return setNotice(Notice(text: "This is the file as it is now. Only older versions are saved as copies.")) }
         copy(version) { model, path in
             model.startChoosing([LauncherRow(path: path, name: (path as NSString).lastPathComponent, isFolder: false)], isCopy: true)
@@ -293,9 +325,9 @@ extension LauncherModel {
     }
 
     func copyCommit(of row: LauncherRow) {
-        guard let version = row.version?.version else { return }
-        outside.copy(.text(version.hash))
-        setNotice(Notice(text: "Copied the number of the commit, \(version.short)."))
+        guard let hash = row.version?.version?.hash ?? row.commit?.step?.hash else { return }
+        outside.copy(.text(hash))
+        setNotice(Notice(text: "Copied the number of the commit, \(hash.prefix(7))."))
     }
 }
 

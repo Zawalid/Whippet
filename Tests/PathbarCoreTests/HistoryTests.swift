@@ -203,7 +203,7 @@ extension GitReaderTests {
     }
 
     /// The names, sizes and dates of everything in a project, and in Git's own folder.
-    private func snapshot(_ root: String) -> [String] {
+    fileprivate func snapshot(_ root: String) -> [String] {
         (FileManager.default.enumerator(atPath: root)?.allObjects as? [String] ?? []).sorted().map { name in
             var info = stat()
             lstat(root + "/" + name, &info)
@@ -272,7 +272,7 @@ extension GitReaderTests {
         place.git("Lopper", "commit", "-qam", "two")
         func pages() throws -> [String?] {
             let state = try #require(place.reader.state(of: root))
-            return try #require(place.reader.history(state, path: root + "/a.txt")).versions.map { place.reader.page(state, $0)?.absoluteString }
+            return try #require(place.reader.history(state, path: root + "/a.txt")).versions.map { place.reader.page(state, commit: $0.hash)?.absoluteString }
         }
         // Not on GitHub at all.
         #expect(try pages() == [nil, nil])
@@ -332,5 +332,192 @@ extension GitReaderTests {
         let state = try #require(place.reader.state(of: root)), history = try #require(place.reader.history(state, path: root + "/a.txt"))
         #expect(history.versions.map(\.subject) == ["two", "feat: one"] && history.versions.allSatisfy { $0.added == nil })
         #expect(place.reader.content(state, history.versions[1], limit: 100) == nil && place.reader.changes(state, history.versions[0]) == nil && place.reader.since(state, history.versions[1], path: root + "/a.txt") == nil)
+    }
+}
+
+/// The commits of folders and whole projects.
+extension GitReaderTests {
+    @Test func everyCommit() throws {
+        let place = Place(), lines = (1...20).map { "\($0)\n" }.joined()
+        let root = place.project("Bloom", ["src/a é.txt": lines, "src/deep/b.txt": "b\n", "top.txt": "t\n"])
+        func commit(_ words: String, _ date: String, by author: String = "Ada") {
+            (place.date, place.author) = (date + "T10:00:00Z", author)
+            place.git("Bloom", "add", "-A")
+            place.git("Bloom", "commit", "-qm", words)
+        }
+        place.put("Bloom/top.txt", "t\nu\n")
+        commit("fix: top\n\nThe first line of it\nwent on here.\n\n- one\n- two\n\nCo-Authored-By: Someone <a@b>", "2026-12-02")
+        place.git("Bloom", "mv", "src/a é.txt", "src/new name.txt")
+        place.put("Bloom/src/deep/b.txt", "b\nc\n")
+        place.put("Bloom/-p.png", "\u{0}\u{1}")
+        commit("feat: more", "2026-12-03", by: "Sara")
+        let before = snapshot(root), state = try #require(place.reader.state(of: root))
+        let quick = try #require(place.reader.log(state, folder: root, countsLines: false)), all = try #require(place.reader.log(state, folder: root, countsLines: true))
+        #expect(all.steps.map(\.subject) == ["feat: more", "fix: top", "feat: one"] && quick.steps.map(\.subject) == all.steps.map(\.subject) && all.hasSeveralPeople && all.count == "3 commits" && !all.isCut)
+        #expect(all.steps[1].words == ["The first line of it went on here.", "- one", "- two"] && all.steps[1].message == "fix: top\n\nThe first line of it went on here.\n\n- one\n\n- two")
+        #expect(quick.steps[0].files.count == 4 && quick.steps[0].added == nil && all.steps[0].files.map(\.path) == ["-p.png", "src/deep/b.txt", "src/new name.txt"])
+        #expect(all.steps[0].files.map(\.kind) == [.made, .changed, .renamed(from: "src/a é.txt")] && all.steps[0].files.map(\.added) == [nil, 1, 0] && all.steps[0].added == 1 && all.steps[2].added == 22)
+        #expect(place.reader.content(state, all.steps[0].files[1], limit: 99)?.data == Data("b\nc\n".utf8) && place.reader.changes(state, all.steps[0].files[1])?.addedLines == [2])
+        // Only what is in a folder.
+        let src = try #require(place.reader.log(state, folder: root + "/src", countsLines: true))
+        #expect(src.steps.map(\.subject) == ["feat: more", "feat: one"] && src.steps[0].files.count == 2 && src.steps[1].files.count == 2)
+        #expect(place.reader.log(state, folder: root + "/nowhere", countsLines: false) == GitLog([]) && place.reader.log(state, folder: "/elsewhere", countsLines: false) == nil)
+        #expect(place.reader.log(state, folder: root, countsLines: false, most: 2)?.isCut == true && place.reader.log(state, folder: root, countsLines: false, most: 3)?.isCut == false)
+        // Not committed.
+        #expect(place.reader.pending(state, folder: root, countsLines: true).isEmpty && snapshot(root) == before)
+        place.put("Bloom/src/deep/b.txt", "b\n")
+        place.put("Bloom/src/x.txt", "x")
+        place.git("Bloom", "mv", "top.txt", "up.txt")
+        try FileManager.default.removeItem(atPath: root + "/src/new name.txt")
+        let now = try #require(place.reader.state(of: root)), pending = place.reader.pending(now, folder: root, countsLines: true)
+        #expect(Set(pending.map { "\($0.change.path) \($0.added ?? -1) \($0.removed ?? -1)" }) == ["src/deep/b.txt 0 1", "src/x.txt -1 -1", "up.txt 0 0", "src/new name.txt 0 20"])
+        #expect(place.reader.pending(now, folder: root + "/src/deep", countsLines: false) == [GitPending(GitChange("src/deep/b.txt", .changed))])
+    }
+
+    /// Merges, projects inside projects, and nothing at all.
+    @Test func commitsThatAreOther() throws {
+        let place = Place(), root = place.project("Knot", ["a.txt": "1\n"]), inner = place.project("Inner", ["i.txt": "i"])
+        place.git("Knot", "checkout", "-qb", "side")
+        place.put("Knot/b.txt", "b")
+        place.git("Knot", "add", "-A")
+        place.git("Knot", "commit", "-qm", "side")
+        place.git("Knot", "checkout", "-q", "main")
+        place.put("Knot/a.txt", "2\n")
+        place.git("Knot", "commit", "-qam", "main")
+        place.git("Knot", "merge", "-q", "--no-edit", "side")
+        place.git("Knot", "commit", "-q", "--allow-empty", "-m", "nothing")
+        place.git("", "clone", "-q", inner, "Knot/inner")
+        place.git("Knot", "add", "inner")
+        place.git("Knot", "commit", "-qm", "with inner")
+        let state = try #require(place.reader.state(of: root)), log = try #require(place.reader.log(state, folder: root, countsLines: true))
+        #expect(log.steps.map(\.subject).first == "with inner" && Set(log.steps.map(\.subject)) == ["with inner", "main", "side", "feat: one"])
+        let one = try #require(log.steps[0].files.first)
+        #expect(one.isProject && one.content == nil && one.kind == .made && one.added == nil && log.steps[0].added == nil)
+        let empty = place.folder + "/Empty"
+        try FileManager.default.createDirectory(atPath: empty, withIntermediateDirectories: true)
+        place.git("Empty", "init", "-q")
+        #expect(place.reader.state(of: empty).flatMap { place.reader.log($0, folder: empty, countsLines: true) } == GitLog([]))
+    }
+}
+
+struct CommitListTests {
+    private let builder = ListBuilder(home: "/Users/me", rules: IndexRules(home: "/Users/me")), now = time("2026-12-27T12:00:00Z")
+
+    private func step(_ words: String, _ date: String, _ files: [(String, GitVersion.Kind, Int?, Int?)], by author: String = "Ada") -> GitStep {
+        var step = GitStep(hash: String(repeating: String(words.count % 10), count: 40), date: time(date + ":00Z"), author: author, subject: words)
+        step.files = files.map { path, kind, added, removed in
+            var file = GitVersion(hash: step.hash, date: step.date, author: author, subject: words, path: path)
+            (file.kind, file.added, file.removed) = (kind, added, removed)
+            return file
+        }
+        return step
+    }
+
+    @Test func listsCommitsAndTheirFiles() throws {
+        let log = GitLog([
+            step("fix: a", "2026-12-20T10:00", [("src/app/Page.tsx", .changed, 3, 1), ("logo.png", .made, nil, nil)]),
+            step("feat: bb", "2026-11-02T10:00", [("src/app/Page.tsx", .made, 10, 0), ("src/lib/été.ts", .renamed(from: "src/old.ts"), 0, 0), ("src/lib/z.ts", .deleted, 0, 4)], by: "Sara"),
+            step("start", "2025-11-02T10:00", [("README.md", .made, 1, 0)]),
+        ], calendar: utc)
+        let pending = PendingFiles([GitPending(GitChange("src/x.ts", .changed), added: 2, removed: 1), GitPending(GitChange("new/", .new))])
+        let list = builder.commits(log, of: "Bloom", pending: pending, changed: now, now: now, calendar: utc)
+        #expect(list.sections.map(\.title) == ["Now", "December", "November", "November 2025"] && list.foot == .init("3 commits", "since 2 November 2025"))
+        #expect(list.sections.flatMap(\.rows).compactMap(\.commit?.said) == ["Today at 12:00, 2 files", "20 December, 2 files, Ada", "2 November, 3 files, Sara", "2 November 2025, 1 file, Ada"])
+        #expect(list.sections.flatMap(\.rows).map(\.id).prefix(1) == ["commit:"] && list.sections[1].rows[0].commit?.added == 3 && list.sections[0].rows[0].commit?.removed == 1)
+        func said(_ query: String) -> [String] { builder.commits(log, of: "Bloom", pending: pending, named: query, now: now, calendar: utc).sections.flatMap(\.rows).map { $0.name + " | " + ($0.commit?.said ?? "") } }
+        #expect(said("page") == ["fix: a | 20 December, Page.tsx, Ada", "feat: bb | 2 November, Page.tsx, Sara"] && said("ETE.ts") == ["feat: bb | 2 November, été.ts, Sara"])
+        #expect(said("src/lib") == ["feat: bb | 2 November, été.ts and 1 more, Sara"] && said("sara november") == ["feat: bb | 2 November, 3 files, Sara"] && said("x.ts") == ["Not committed yet | 2 files"])
+        #expect(builder.commits(log, of: "Bloom", named: "zz", now: now, calendar: utc).empty?.title == "No commit with \u{201C}zz\u{201D}" && builder.commits(GitLog([]), of: "a\nb").empty?.text == "Nothing in a b was ever committed.")
+        // One of them.
+        let files = builder.files(of: log.steps[1].hash, in: log, root: "/p/Bloom", now: now, calendar: utc)
+        #expect(files.sections.flatMap(\.rows).map { $0.name + " | " + ($0.version?.said ?? "") } == ["Page.tsx | src/app, new", "été.ts | src/lib, renamed from old.ts", "z.ts | src/lib, deleted"])
+        #expect(files.foot == .init("3 files", "2 November at 10:00") && Set(files.sections[0].rows.map(\.id)).count == 3 && files.sections[0].rows[0].path == "/p/Bloom/src/app/Page.tsx")
+        #expect(builder.files(of: log.steps[1].hash, in: log, root: "/p", named: "lib z").sections.flatMap(\.rows).map(\.name) == ["z.ts"] && builder.files(of: log.steps[1].hash, in: log, root: "/p", named: "q").empty?.choices.map(\.title) == ["Show all"])
+        let open = builder.files(pending: pending, root: "/p/Bloom").sections[0].rows
+        #expect(open.map(\.name) == ["x.ts", "new"] && open.map(\.isFolder) == [false, true] && open.compactMap(\.version?.said) == ["src", "Bloom, new folder"] && builder.files(pending: PendingFiles(), root: "/p").empty?.choices.map(\.action) == [.goUp])
+    }
+
+    @Test func whatACommitSays() throws {
+        var one = step("fix(app): a", "2026-12-20T10:00", (1...12).map { ("f\($0).txt", .changed, 1, 0) })
+        one.words = GitStep.paragraphs("Long line\nbroken.\n\n  1. one\n    code\nSigned-off-by: A <a@b>\r\n\r\n\u{202E}x")
+        #expect(one.words == ["Long line broken.", "1. one", "code", "x"])
+        let log = GitLog([one, step("start", "2025-11-02T10:00", [("a", .made, 1, 0)])], calendar: utc), row = CommitRow(step: one, said: "", added: 12, removed: 0)
+        let sheet = CommitSheet(row, title: one.subject, in: log, pending: PendingFiles(), root: "/p", now: now, calendar: utc)
+        #expect(sheet.said == "20 December at 10:00" && sheet.files.count == 7 && sheet.count == "12 files" && sheet.hasMore && sheet.start == nil && sheet.facts.map(\.value) == [one.short])
+        let present = CommitSheet(CommitRow(said: ""), title: "Not committed yet", in: log, pending: PendingFiles([GitPending(GitChange("a", .deleted))]), root: "/p", now: now, calendar: utc)
+        #expect(present.hash == nil && present.files.map(\.name) == ["a"] && present.facts == [.init(label: "Last commit", value: "20 December at 10:00")])
+        #expect(ItemAction.available(forCommit: true, in: "Bloom").map(\.title) == ["Show its files", "History of all of Bloom", "Copy what it says", "Open the commit on GitHub", "Copy the commit's number"] && ItemAction.available(forCommit: false) == [.showFiles, .copyMessage, .copyCommit])
+    }
+
+    /// Every key press goes through all of it.
+    @Test func veryManyFiles() throws {
+        var large = step("first of all", "2025-01-02T10:00", (0..<50_000).map { ("src/part \($0 / 100)/Number-\($0).ts", .made, 1, 0) })
+        large.words = ["Everything"]
+        let log = GitLog([step("later", "2025-02-02T10:00", [("a.ts", .made, 1, 0)]), large], calendar: utc)
+        func rows(_ query: String) -> [LauncherRow] { builder.commits(log, of: "p", named: query, now: now, calendar: utc).sections.flatMap(\.rows) }
+        #expect(rows("number-49999").compactMap(\.commit?.said) == ["2 January 2025 at 10:00, Number-49999.ts"] && rows("january number-4999").first?.commit?.said == "2 January 2025 at 10:00, Number-4999.ts and 10 more")
+        #expect(rows("first").first?.commit?.said == "2 January 2025 at 10:00, 50,000 files".replacingOccurrences(of: "50,000", with: 50_000.formatted()) && log.found("number-49999", in: large.hash)?.name == "Number-49999.ts")
+        let all = builder.files(of: large.hash, in: log, root: "/p", first: "/p/src/part 499/Number-49999.ts", now: now, calendar: utc)
+        #expect(all.sections[0].rows.count == 2001 && all.sections[0].rows[0].name == "Number-49999.ts" && all.note?.hasSuffix("Type to find the others.") == true)
+        let found = builder.files(of: large.hash, in: log, root: "/p", named: "499 number-49998")
+        #expect(found.sections[0].rows.map(\.name) == ["Number-49998.ts"] && found.foot?.strong == "1 found" && found.note == nil)
+        let clock = ContinuousClock(), took = clock.measure { _ = (rows("zzz"), rows("n"), builder.files(of: large.hash, in: log, root: "/p", named: "number 7")) }
+        #expect(took < .milliseconds(1500), "\(took)")
+    }
+
+    @Test func longWords() {
+        var one = step("a", "2026-12-20T10:00", [("a", .made, 1, 0)])
+        one.words = (1...30).map { "- point \($0)" }
+        let log = GitLog([one], calendar: utc), sheet = CommitSheet(CommitRow(step: one, said: ""), title: "a", in: log, pending: PendingFiles(), root: "/p", now: now, calendar: utc)
+        #expect(sheet.start?.count == 9 && sheet.words.count == 30 && sheet.count == "1 file" && !sheet.hasMore)
+    }
+
+    @Test func looksThroughNames() {
+        let names = Names(["Été/x.txt", "a\nb", "", "ab ab", "xb a"])
+        #expect(names.places(of: Names.words("a B"), most: 2) == (3, [1, 3]) && names.places(of: Names.words("ete x"), most: 9) == (1, [0]) && names.places(of: [], most: 9) == (0, []))
+        #expect(!names.holds(Array("zz".utf8)) && names.holds(Array("a b".utf8)) && Names([String]()).places(of: Names.words("a"), most: 1) == (0, []))
+    }
+}
+
+/// What the review of folder history found.
+extension GitReaderTests {
+    @Test func foldersThatAreOther() throws {
+        let place = Place(), root = place.project("Case", ["sub/a[1].txt": "1\n", "sub/b.txt": "b\n", "other/c.txt": "c\n"])
+        #expect(rename(root + "/sub", root + "/Sub") == 0)
+        place.put("Case/Sub/b.txt", "b\nc\n")
+        let state = try #require(place.reader.state(of: root))
+        #expect(place.reader.log(state, folder: root + "/Sub", countsLines: true)?.steps.map(\.files.count) == [2] && place.reader.pending(state, folder: root + "/Sub", countsLines: true).map(\.added) == [1])
+        #expect(place.reader.history(state, path: root + "/Sub/a[1].txt")?.versions.count == 1 && place.reader.log(state, folder: root + "/nothing", countsLines: true)?.steps.isEmpty == true)
+        // Moved to another folder.
+        let moved = Place(), all = moved.project("Move", ["a/x.txt": "1\n2\n3\n", "b/y.txt": "y\n"])
+        moved.git("Move", "mv", "a/x.txt", "b/x.txt")
+        let after = try #require(moved.reader.state(of: all))
+        #expect(moved.reader.pending(after, folder: all + "/a", countsLines: true).map(\.change) == [GitChange("a/x.txt", .deleted)] && moved.reader.pending(after, folder: all + "/b", countsLines: true).map(\.change.path) == ["b/x.txt"])
+    }
+
+    @Test func mergesByHand() throws {
+        let place = Place(), root = place.project("Hand", ["a.txt": "1\n"])
+        place.git("Hand", "checkout", "-qb", "side")
+        place.put("Hand/a.txt", "side\n")
+        place.git("Hand", "commit", "-qam", "side")
+        place.git("Hand", "checkout", "-q", "main")
+        place.put("Hand/a.txt", "main\n")
+        place.git("Hand", "commit", "-qam", "main")
+        place.git("Hand", "merge", "-q", "-s", "ours", "--no-commit", "side")
+        place.put("Hand/a.txt", "both\n")
+        place.git("Hand", "commit", "-qam", "by hand")
+        let state = try #require(place.reader.state(of: root)), log = try #require(place.reader.log(state, folder: root, countsLines: true))
+        #expect(log.steps.first?.subject == "by hand" && log.steps.first?.files.map(\.added) == [1] && log.steps.first?.removed == 1)
+    }
+
+    /// Git had more to say than is read.
+    @Test func logThatIsCut() {
+        let hash = String(repeating: "a", count: 40), zero = String(repeating: "0", count: 40)
+        func file(_ name: String) -> String { ":000000 100644 \(zero) \(hash) A\0\(name)\0" }
+        let data = Data("\u{1}\(hash)\01\0A\0a@b\0one\0\0\n\(file("a"))\(file("b"))1\t0\ta\01\t0\tb\0".utf8), whole = GitLog.read(data)
+        #expect(whole.steps[0].files.map(\.added) == [1, 1] && !whole.steps[0].isCut)
+        let cut = GitLog.read(data.dropLast(3), isCut: true).steps
+        #expect(cut[0].isCut && cut[0].files.map(\.path) == ["a"] && cut[0].added == nil)
+        #expect(GitLog(whole.steps).filled(GitLog(cut)).steps[0].files.count == 2)
     }
 }

@@ -69,7 +69,9 @@ struct FooterView: View {
             return row.wantsWords ? [hint("Add words", ["↩"], .run), actions] : [run, hint("Add words", ["⇥"], .enter), actions]
         }
         if model.history != nil {
+            if model.selected?.commit != nil { return [hint("Show its files", ["↩"], .run), actions] }
             guard let row = model.selected?.version else { return [] }
+            if row.change == .deleted { return [actions] }
             return (row.version == nil ? [hint("Open", ["↩"], .run)] : row.version?.content == nil ? [] : [hint("Open this version", ["↩"], .run)]) + [actions]
         }
         if let choosing = model.choosing {
@@ -89,6 +91,7 @@ struct FooterView: View {
         case .allInside: "Show all"
         case .script, .words: "Run in Warp"
         case .version: "Open this version"
+        case .commit: "Show its files"
         }
         return [hint(title, ["↩"], .run)] + (row.exists ? [actions] : [])
     }

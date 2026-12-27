@@ -31,7 +31,11 @@ struct PreviewView: View {
                     }
                     if let history = model.fileHistory, let row = model.row {
                         PreviewHeading(text: "History")
-                        HistoryPart(history: history) { model.openHistory(row, $0) }
+                        HistoryPart(history, hasKey: model.isOnKey(row)) { model.openHistory(row, $0) }
+                    }
+                    if let log = model.folderLog, let row = model.row {
+                        PreviewHeading(text: "History")
+                        HistoryPart(log, hasKey: model.isOnKey(row)) { model.openHistory(row, $0) }
                     }
                     if !model.details.isEmpty {
                         PreviewHeading(text: model.heading)
@@ -93,6 +97,7 @@ struct PreviewView: View {
             }
         case .script(let sheet): ScriptPreview(sheet: sheet)
         case .version(let shown): version(shown)
+        case .commit(let sheet): CommitView(sheet: sheet) { model.openFile($0) }
         case .several(let rows, let icons): hero(StackPreview(rows: rows, icons: icons), heroHeight)
         }
     }
@@ -135,7 +140,7 @@ struct PreviewView: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
 }
 
-private struct PreviewHeading: View {
+struct PreviewHeading: View {
     let text: String
 
     var body: some View {

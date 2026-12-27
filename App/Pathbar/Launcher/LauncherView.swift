@@ -81,7 +81,7 @@ private struct HeaderView: View {
                 if model.nav.listed == nil {
                     Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 32, height: 32).accessibilityHidden(true)
                 } else {
-                    BackButton(help: model.scripts?.words != nil ? "Back to the scripts (esc)" : model.isAside ? "Back to the files (esc)" : "Up one folder (⌘↑)") { _ = model.handle(.up) }
+                    BackButton(help: model.scripts?.words != nil ? "Back to the scripts (esc)" : model.history?.commits?.opened != nil ? "Back to the commits (esc)" : model.isAside ? "Back to the files (esc)" : "Up one folder (⌘↑)") { _ = model.handle(.up) }
                 }
             }
             .padding(.trailing, 6)
@@ -93,8 +93,8 @@ private struct HeaderView: View {
                 ScriptOpening(script: words.row.script)
             } else if !model.nav.isPath, let folder = model.nav.folder {
                 PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: { model.editPath() })
-                if let file = model.history?.file {
-                    Text(file.name).foregroundStyle(Theme.accentText).lineLimit(1).truncationMode(.middle)
+                if let history = model.history, let name = history.commits == nil ? history.file.name : history.commits?.opened?.title {
+                    Text(name).foregroundStyle(Theme.accentText).lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: 300, alignment: .leading).fixedSize(horizontal: true, vertical: false).padding(.trailing, 6)
                 }
             }
@@ -114,7 +114,8 @@ private struct HeaderView: View {
             // What is typed needs the room more than these need their names.
             let isTight = model.nav.folder != nil && model.layout.size.width < (offer == .none ? 860 : 980)
             if model.history != nil || offer != .none {
-                HistoryButton(isOn: model.history != nil, isDimmed: offer == .dimmed) { _ = model.handle(.history) }.padding(.leading, 8)
+                if let project = model.widerProject { WholeHistoryButton(project: project) { model.widenHistory() }.padding(.leading, 8) }
+                HistoryButton(isOn: model.history != nil, isDimmed: offer == .dimmed, name: model.historyTarget?.name) { _ = model.handle(.history) }.padding(.leading, 8)
             }
             if model.scripts != nil || model.offersScripts {
                 ScriptsButton(isOn: model.scripts != nil, showsTitle: model.scripts != nil || model.layout.size.width >= 860) { _ = model.handle(.scripts) }.padding(.leading, 8)
@@ -429,7 +430,7 @@ private struct ListView: View {
                 row: row, query: model.words, mark: model.marks.isEmpty || !row.isItem ? nil : model.isMarked(row), isRenaming: model.renaming?.row.id == row.id,
                 git: mark, isHighlighted: (row.space != nil || row.script != nil) && index == model.highlighted)
                 .accessibilityElement()
-                .accessibilityLabel(row.kind == .allInside ? row.name : row.version != nil ? Self.words(row) : row.script != nil || row.words != nil ? [row.name, row.detail, row.script?.place ?? "", row.script?.when ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.space.map { [$0.size, $0.place].compactMap(\.self).joined(separator: ", in ") } ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
+                .accessibilityLabel(row.kind == .allInside ? row.name : row.version != nil || row.commit != nil ? Self.words(row) : row.script != nil || row.words != nil ? [row.name, row.detail, row.script?.place ?? "", row.script?.when ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.space.map { [$0.size, $0.place].compactMap(\.self).joined(separator: ", in ") } ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.click(index) }
         }
@@ -437,8 +438,8 @@ private struct ListView: View {
 
     /// A version, for who hears the list.
     private static func words(_ row: LauncherRow) -> String {
-        let version = row.version
-        return [row.name, version?.said ?? "", version?.added.map { "\($0) added" } ?? "", version?.removed.map { "\($0) removed" } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+        let (said, added, removed) = row.commit.map { ($0.said, $0.added, $0.removed) } ?? (row.version?.said ?? "", row.version?.added, row.version?.removed)
+        return [row.name, said, added.map { "\($0) added" } ?? "", removed.map { "\($0) removed" } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     /// Moves as little as needed, and all the way up when the first rows are reached so their header shows.

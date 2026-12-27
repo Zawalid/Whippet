@@ -367,10 +367,12 @@ final class Check {
         case .space(let sheet, _): "space \(sheet.size) \"\(sheet.line)\"\(sheet.isCaution ? " caution" : "") \(sheet.parts.map { $0.name + " " + $0.size })"
         case .script(let sheet): "script \"\(sheet.about)\"\(sheet.warning.map { " warns \"\($0)\"" } ?? "") [\(sheet.folder)] [\(sheet.command)]\(sheet.stands.map { " [" + $0 + "]" } ?? "") ways \(sheet.ways.map { $0.line + " = " + $0.note })"
         case .version(let shown): "version \"\(shown.sheet.title)\" \(shown.sheet.said) \(shown.hasLooks ? "\(shown.look)" : "alone") \(words(shown.body))"
+        case .commit(let sheet): "commit \"\(sheet.title)\" \(sheet.said) says \(sheet.start ?? sheet.words)\(sheet.start == nil ? "" : " and more") files \(sheet.files.map { $0.name + " in " + ($0.version?.said ?? "") + ($0.version?.added.map { " +\($0)" } ?? "") + ($0.version?.removed.map { " -\($0)" } ?? "") }) of \(sheet.count)"
         case .several(let rows, _): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
         print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.shownDetails.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.finds.map { " found \(model.place + 1) of \($0.count)" } ?? "")\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
+        if let log = model.folderLog { print("  PART \(log.count) \(log.steps.prefix(2).map { $0.subject + ", " + DateGroups.day($0.date) })\(model.row.map(model.isOnKey) == true ? " with its key" : "")") }
         if let history = model.fileHistory { print("  PART \(history.count) \(history.versions.prefix(2).map { $0.subject + ", " + DateGroups.day($0.date) })") }
     }
 
@@ -423,9 +425,11 @@ final class Check {
             }
         }
         if let history = model.history {
-            print("  history of \(history.file.name)\(model.asideBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")")
+            print("  history of \(history.file.name)\(history.commits?.opened.map { " in \"" + $0.title + "\"" } ?? "")\(model.asideBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")")
+            if let project = model.widerProject { print("  also all of \(project)") }
             for line in model.lines.prefix(30) {
                 if case .header(let title, _) = line.content { print("  SECTION \(title)") }
+                if case .row(let row, _) = line.content, let commit = row.commit { print("  COMMIT \(row.name) | \(commit.said) | \(commit.added.map { "+\($0)" } ?? "") \(commit.removed.map { "-\($0)" } ?? "")") }
                 if case .row(let row, _) = line.content, let version = row.version { print("  VERSION \(row.name) | \(version.said) | \(version.added.map { "+\($0)" } ?? "") \(version.removed.map { "-\($0)" } ?? "")") }
             }
         }

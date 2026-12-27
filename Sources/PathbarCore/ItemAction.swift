@@ -17,8 +17,12 @@ public enum ItemAction: Equatable, Sendable {
     case space
     /// Lists what a project can run.
     case scripts
-    /// Lists all versions of a file.
+    /// Lists all versions of a file, or all commits of a folder.
     case history
+    /// The same for the project it is in, by its name.
+    case wholeHistory(String)
+    /// For a commit.
+    case showFiles, copyMessage
     /// For one of those.
     case openVersion, copyVersion, saveVersion, openCommit, copyCommit
     /// For a script: running it, with words behind it, and where it comes from.
@@ -53,6 +57,9 @@ public enum ItemAction: Equatable, Sendable {
         case .space: "What takes up space"
         case .scripts: "Run a script"
         case .history: "History"
+        case .wholeHistory(let name): "History of all of \(name)"
+        case .showFiles: "Show its files"
+        case .copyMessage: "Copy what it says"
         case .openVersion: "Open this version"
         case .copyVersion: "Copy its text"
         case .saveVersion: "Save a copy to\u{2026}"
@@ -88,9 +95,9 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
+        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
         case .smaller, .convert, .join, .make: 1
-        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyCommit: 2
+        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyMessage, .copyCommit: 2
         case .trash, .forgetRun: 3
         }
     }
@@ -132,10 +139,15 @@ public enum ItemAction: Equatable, Sendable {
         [.runScript, .addWords, .copyCommand] + (editor.map { [.editScript(app: $0)] } ?? []) + [.showScript, .scriptFolder] + (wasRun ? [.forgetRun] : [])
     }
 
+    /// For a commit. `project` is the name of the whole project, where only a part of it is listed.
+    public static func available(forCommit isPushed: Bool, in project: String? = nil) -> [ItemAction] {
+        [.showFiles] + (project.map { [.wholeHistory($0)] } ?? []) + [.copyMessage] + (isPushed ? [.openCommit] : []) + [.copyCommit]
+    }
+
     /// For an old version of a file.
-    public static func available(for version: GitVersion, isText: Bool, isPushed: Bool) -> [ItemAction] {
+    public static func available(for version: GitVersion, isText: Bool, isPushed: Bool, in project: String? = nil) -> [ItemAction] {
         let copy: [ItemAction] = version.content == nil ? [] : [.openVersion] + (isText ? [.copyVersion] : []) + [.saveVersion]
-        return copy + (isPushed ? [.openCommit] : []) + [.copyCommit]
+        return copy + (project.map { [.wholeHistory($0)] } ?? []) + (isPushed ? [.openCommit] : []) + [.copyCommit]
     }
 
     /// Only what makes sense for all of them at once. Warp and command lines take one folder.

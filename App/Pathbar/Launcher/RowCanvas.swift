@@ -76,7 +76,17 @@ final class RowDrawing: NSView {
         let side = Theme.iconSize
         if row.kind == .allInside { return drawAll(row, from: x, to: end) }
         if let words = row.words { return draw(words, from: 12, to: end) }
-        if let version = row.version { return draw(version, row, from: 12, to: end) }
+        if let commit = row.commit { return draw((commit.said, commit.added, commit.removed), row, from: 12, to: end) }
+        if let version = row.version {
+            // In a commit, files look as they do everywhere.
+            if version.file != nil, let image = image(row) {
+                image.draw(
+                    in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                    hints: [.interpolation: NSImageInterpolation.high.rawValue])
+                x += side + 12
+            }
+            return draw((version.said, version.added, version.removed), row, from: version.file == nil ? 12 : x, to: end)
+        }
         if let mark {
             draw(mark, at: x)
             x += Self.markSize + 8
@@ -151,7 +161,7 @@ final class RowDrawing: NSView {
     private static let danger = NSColor(Theme.dangerText)
 
     /// What it says it did, and under it when, and how many lines came and went.
-    private func draw(_ version: VersionRow, _ row: LauncherRow, from x: CGFloat, to end: CGFloat) {
+    private func draw(_ version: (said: String, added: Int?, removed: Int?), _ row: LauncherRow, from x: CGFloat, to end: CGFloat) {
         put(title(row), at: x, room: end - x, middle: Self.nameLine, cut: .end)
         var edge = end
         for (count, sign, color) in [(version.removed, "\u{2212}", Self.danger), (version.added, "+", Self.accent)] {
@@ -247,7 +257,8 @@ final class RowDrawing: NSView {
         case .command(let command): Icons.app(command.bundleID) ?? Self.terminal
         // By the file's name, since the row says something else.
         case .newKind, .create, .script: Icons.byType(name: (row.path as NSString).lastPathComponent, isFolder: false)
-        case .allInside, .words, .version: nil
+        case .version(let version): version.file == nil ? nil : Icons.byType(name: row.name, isFolder: row.isFolder)
+        case .allInside, .words, .commit: nil
         case .item, .inside, .thisFolder: Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder)
         }
     }
@@ -257,8 +268,8 @@ final class RowDrawing: NSView {
         // A line break in a file name must not push the name out of its row.
         let name = row.name.contains(where: \.isNewline) ? String(row.name.map { $0.isNewline ? " " : $0 }) : row.name
         let text = NSMutableAttributedString(string: name, attributes: [.font: Self.nameFont, .foregroundColor: Self.text, .kern: -0.07])
-        if row.version?.version != nil { text.addAttribute(.foregroundColor, value: Self.dim, range: NSRange(location: 0, length: (GitVersion.start(of: name) as NSString).length)) }
-        guard row.kind == .item || row.script != nil || row.version != nil, !query.isEmpty else { return text }
+        if row.version.map({ $0.version != nil && $0.file == nil }) ?? (row.commit?.step != nil) { text.addAttribute(.foregroundColor, value: Self.dim, range: NSRange(location: 0, length: (GitVersion.start(of: name) as NSString).length)) }
+        guard row.kind == .item || row.script != nil || row.version != nil || row.commit != nil, !query.isEmpty else { return text }
         for word in [query] + query.split(separator: " ").map(String.init) {
             let found = (name as NSString).range(of: word, options: [.caseInsensitive, .diacriticInsensitive])
             guard found.location != NSNotFound else { continue }

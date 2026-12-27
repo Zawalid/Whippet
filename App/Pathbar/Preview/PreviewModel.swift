@@ -33,6 +33,8 @@ final class PreviewModel {
         case script(ScriptSheet)
         /// One version of a file.
         case version(VersionShown)
+        /// What a commit did.
+        case commit(CommitSheet)
     }
 
     struct Detail: Equatable, Identifiable {
@@ -81,8 +83,6 @@ final class PreviewModel {
     @ObservationIgnored private var question: SpaceQuestion?
 
     @ObservationIgnored let git: GitService
-    /// The last commit of the project shown.
-    private var commit: GitCommit?
     /// A changed file shows what changed, until the whole file was asked for.
     private(set) var showsWholeFiles = false
     /// The file shown has lines that changed.
@@ -95,7 +95,14 @@ final class PreviewModel {
     private(set) var history: (path: String, value: GitHistory)?
     /// Read since the panel opened, so that going back to a file shows its part at once.
     @ObservationIgnored private(set) var known: [String: GitHistory] = [:]
+    /// The same for a folder or project: its commits.
+    private(set) var log: (path: String, value: GitLog)?
+    @ObservationIgnored private(set) var knownLogs: [String: GitLog] = [:]
     @ObservationIgnored var historyStop: Flag?
+    /// Lists the files of the commit shown, beginning with one of them.
+    @ObservationIgnored var openFile: (String?) -> Void = { _ in }
+    /// The key for the history shows that of this one.
+    @ObservationIgnored var isOnKey: (LauncherRow) -> Bool = { _ in true }
     /// Shows all versions of a file, beginning with one of them.
     @ObservationIgnored var openHistory: (LauncherRow, String?) -> Void = { _, _ in }
     /// Looks at the version shown in another way.
@@ -111,7 +118,7 @@ final class PreviewModel {
     /// The table for a project. Its lines are there at once and filled when Git answers, so that nothing moves.
     var gitDetails: [Detail] {
         guard case .project = content, let row else { return [] }
-        let labels = ["Branch", "Not committed", "Not pushed", "Last commit", "When"]
+        let labels = ["Branch", "Not committed", "Not pushed"]
         guard let state = git.states[row.path] else { return labels.map { Detail($0, "") } }
         guard let state else { return [Detail("Status", "Git cannot read it")] }
         func many(_ count: Int, _ unit: String) -> String { count == 0 ? "Nothing" : count == 1 ? "1 \(unit)" : "\(count.formatted()) \(unit)s" }
@@ -119,7 +126,7 @@ final class PreviewModel {
             Detail(labels[0], state.branch ?? "None, an older commit"),
             Detail(labels[1], many(state.changes.count, "file"), state.changes.isEmpty ? .none : .changed),
             state.settings.remotes.isEmpty ? Detail(labels[2], "Only on this Mac") : Detail(labels[2], many(state.ahead, "commit"), state.ahead == 0 ? .none : .new),
-        ] + (state.hasCommits ? [Detail(labels[3], commit?.subject ?? ""), Detail(labels[4], commit?.when() ?? "")] : [Detail(labels[3], "None yet")])
+        ] + (state.hasCommits ? [] : [Detail("Last commit", "None yet")])
     }
 
     /// The line of the place shown.
@@ -170,7 +177,7 @@ final class PreviewModel {
         together = []
         // The list is often made again with the same item highlighted.
         let isOther = switch content {
-        case .script, .version: true
+        case .script, .version, .commit: true
         default: false
         }
         guard isOther || new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding else { return }
@@ -224,6 +231,27 @@ final class PreviewModel {
         (row, problem, page, hasChanges, isDownloading) = (nil, nil, nil, false, false)
         (content, title, details) = (sheet.map(Content.script) ?? .nothing, sheet?.title ?? "", sheet?.facts.map { Detail($0.label, $0.value) } ?? [])
         dropFocus()
+    }
+
+    /// Known already, as a script is.
+    func show(_ sheet: CommitSheet) {
+        if case .commit(let old) = content, old == sheet { return }
+        // Its lines were counted since.
+        let isSame = if case .commit(let old) = content { old.hash == sheet.hash && old.title == sheet.title } else { false }
+        waiting?.cancel()
+        historyStop?.withLock { $0 = true }
+        leaveVersion()
+        generation += 1
+        (waiting, wanted, together, finding, question, mark, historyStop) = (nil, nil, [], nil, nil, nil, nil)
+        use(nil)
+        (row, problem, page, hasChanges, isDownloading) = (nil, nil, nil, false, false)
+        (content, title, details) = (.commit(sheet), sheet.title, Self.details(sheet.facts, sheet.added, sheet.removed))
+        if !isSame { dropFocus() }
+    }
+
+    func learn(_ found: GitLog?, of path: String) {
+        knownLogs[path] = found
+        log = found.map { (path, $0) }
     }
 
     func learn(_ found: GitHistory?, of path: String) {
@@ -284,7 +312,7 @@ final class PreviewModel {
                     guard let self, asked == self.generation else { return }
                     take(body.body)
                 }
-                guard !isWhole, let version = mine.row.version, let others = mine.reader.others(mine.state, version) else { return }
+                guard !isWhole, let version = mine.row.version, mine.row.file == nil, let others = mine.reader.others(mine.state, version) else { return }
                 DispatchQueue.main.async {
                     guard let self, asked == self.generation else { return }
                     self.details = Self.details(VersionSheet(mine.row, title: mine.title, in: mine.history, others: others))
@@ -297,9 +325,11 @@ final class PreviewModel {
     /// Made on the reading thread and handed over once.
     private struct Read: @unchecked Sendable { let body: VersionShown.Body }
 
-    private static func details(_ sheet: VersionSheet) -> [Detail] {
-        var all = sheet.facts.map { Detail($0.label, $0.value) }
-        let counts = [(sheet.added, "added"), (sheet.removed, "removed")].compactMap { count, word in count.flatMap { $0 > 0 ? "\($0.formatted()) \(word)" : nil } }
+    private static func details(_ sheet: VersionSheet) -> [Detail] { details(sheet.facts, sheet.added, sheet.removed) }
+
+    private static func details(_ facts: [VersionSheet.Fact], _ added: Int?, _ removed: Int?) -> [Detail] {
+        var all = facts.map { Detail($0.label, $0.value) }
+        let counts = [(added, "added"), (removed, "removed")].compactMap { count, word in count.flatMap { $0 > 0 ? "\($0.formatted()) \(word)" : nil } }
         if !counts.isEmpty, all.first?.label == "Version" { all.insert(Detail("Lines", counts.joined(separator: ", "), .counts), at: 1) }
         return all
     }
@@ -309,6 +339,7 @@ final class PreviewModel {
         switch content {
         case .script(let sheet): sheet.folder + sheet.command
         case .version(let shown): "version " + shown.sheet.title + shown.sheet.said
+        case .commit(let sheet): "commit " + (sheet.hash ?? "")
         default: row?.path ?? title
         }
     }
@@ -335,13 +366,14 @@ final class PreviewModel {
     func clear() {
         waiting?.cancel()
         (waiting, wanted, together, title, page) = (nil, nil, [], "", nil)
-        (showsWholeFiles, hasChanges, mark, commit, finding, question) = (false, false, nil, nil, nil, nil)
+        (showsWholeFiles, hasChanges, mark, finding, question) = (false, false, nil, nil, nil)
         use(nil)
         generation += 1
         (row, content, details, problem, isDownloading) = (nil, .nothing, [], nil, false)
         historyStop?.withLock { $0 = true }
         versionStop?.withLock { $0 = true }
         (history, known, historyStop, version, versionStop, versionShown) = (nil, [:], nil, nil, nil, nil)
+        (log, knownLogs) = (nil, [:])
         dropFocus()
     }
 
@@ -374,7 +406,6 @@ final class PreviewModel {
             guard !Task.isCancelled, let self, asked == self.generation else { return }
             (self.row, self.content, self.details, self.problem, self.title, self.page, self.hasChanges) = (new, .icon(nil), [], nil, new.name, nil, false)
             self.use(nil)
-            self.commit = nil
             self.dropFocus()
         }
         PreviewReader.queue.async { [weak self] in
@@ -384,12 +415,12 @@ final class PreviewModel {
                 guard let self, asked == self.generation else { return }
                 if self.row?.path != new.path {
                     self.dropFocus()
-                    self.commit = nil
-                }
+                        }
                 (self.row, self.content, self.details, self.problem, self.title, self.page) = (new, answer.content, answer.details, answer.problem, new.name, nil)
                 self.hasChanges = answer.hasChanges
                 self.use(answer.finds)
                 self.history = self.known[new.path].map { (new.path, $0) }
+                self.log = self.knownLogs[new.path].map { (new.path, $0) }
                 self.askHistory(of: new)
                 // Git may have said more while this was read.
                 self.marksChanged()
@@ -405,7 +436,6 @@ final class PreviewModel {
             guard answer.wantsCommit, let commit = reader.lastCommit() else { return }
             DispatchQueue.main.async {
                 guard let self, asked == self.generation else { return }
-                self.commit = commit
                 for index in self.details.indices {
                     if self.details[index].label == "Last commit" { self.details[index].value = commit.subject }
                     if self.details[index].label == "When" { self.details[index].value = commit.when() }
@@ -515,9 +545,7 @@ struct PreviewReader: Sendable {
             guard let contents = try? FolderContents.read(row.path, downloads: false) else { return icon() }
             let items = contents.items.filter { !$0.isHidden }
             if git != nil, GitReader.isProject(row.path, home: home) {
-                var project = answer(.project(icon: Self.icon(row.path)), [holds(items.count)])
-                project.wantsCommit = true
-                return project
+                return answer(.project(icon: Self.icon(row.path)), [holds(items.count)])
             }
             return answer(
                 .folder(Array(items.prefix(Self.shownItems)), count: items.count, icon: Self.icon(row.path)),
@@ -576,11 +604,10 @@ struct PreviewReader: Sendable {
 
     private func holds(_ count: Int) -> PreviewModel.Detail { .init("Holds", count == 0 ? "Nothing" : count == 1 ? "1 item" : "\(count.formatted()) items") }
 
+    /// The last one of a file that has changed since.
     func lastCommit() -> GitCommit? {
-        if let git, let state { return git.commit(state, path: row.path) }
-        guard let git, hasAccess || !GitReader.asksPermission(row.path, home: home) else { return nil }
-        // Only who "you" are is needed of its settings, and asking for all of its files would take longer.
-        return git.lastCommit(of: row.path)
+        guard let git, let state else { return nil }
+        return git.commit(state, path: row.path)
     }
 
     /// The lines of a comparison under where they are, and what became of each.

@@ -9,6 +9,10 @@ public struct VersionRow: Equatable, Sendable {
     public var said: String
     public var added: Int?
     public var removed: Int?
+    /// Where it is now, in a list of several files.
+    public var file: String?
+    /// What became of it since the last commit.
+    public var change: GitChange.Kind?
 }
 
 /// What a file has that is not in its last version.
@@ -51,10 +55,10 @@ extension ListBuilder {
             let text = folded(parts.joined(separator: "\n"))
             return words.allSatisfy(text.contains)
         }
-        var rows = history.versions.filter { fits($0.subject, $0.author, DateGroups.date($0.date, showsYear: true, calendar: calendar)) }.map { version in
+        let rows = history.versions.filter { fits($0.subject, $0.author, DateGroups.date($0.date, showsYear: true, calendar: calendar)) }.map { version in
             let when = history.hasSeveralPeople ? "\(DateGroups.day(version.date, now: now, calendar: calendar)), \(version.author)" : DateGroups.moment(version.date, now: now, calendar: calendar)
             let row = VersionRow(version: version, said: ([when] + [version.kind.word].compactMap(\.self)).joined(separator: ", "), added: version.added, removed: version.removed)
-            return (month: calendar.dateComponents([.year, .month], from: version.date), row: LauncherRow(kind: .version(row), path: version.hash, name: version.subject, isFolder: false))
+            return (date: version.date, row: LauncherRow(kind: .version(row), path: version.hash, name: version.subject, isFolder: false))
         }
         var present: [LauncherRow] = []
         if let uncommitted, fits(Self.uncommittedTitle) {
@@ -70,17 +74,7 @@ extension ListBuilder {
             list.sections = [LauncherList.Section("", present + rows.map(\.row))]
             list.foot = .init("\(count.formatted()) found", "")
         } else {
-            // A commit can be older than the one before it, when work was put in another order later. It still belongs to its own month.
-            rows = rows.enumerated().sorted { one, other in
-                let (first, second) = (one.element.month, other.element.month)
-                return (second.year ?? 0, second.month ?? 0, one.offset) < (first.year ?? 0, first.month ?? 0, other.offset)
-            }.map(\.element)
-            var months: [LauncherList.Section] = []
-            for row in rows {
-                let title = row.row.version?.version.map { DateGroups.month($0.date, now: now, calendar: calendar) } ?? ""
-                if months.last?.title == title { months[months.count - 1].rows.append(row.row) } else { months.append(LauncherList.Section(title, [row.row], counted: false)) }
-            }
-            list.sections = (present.isEmpty ? [] : [LauncherList.Section("Now", present, counted: false)]) + months
+            list.sections = (present.isEmpty ? [] : [LauncherList.Section("Now", present, counted: false)]) + Self.months(rows, now: now, calendar: calendar)
             list.foot = .init(history.count, history.isCut ? "" : "since \(DateGroups.day(oldest.date, now: now, calendar: calendar))")
         }
         return list
@@ -110,19 +104,22 @@ public struct VersionSheet: Equatable, Sendable {
     public var title: String
     /// How much of the title only says which kind of change it is.
     public var start: String
+    /// Listed among the other files of a commit, and so called by its name.
+    public var isOneOfMany: Bool
     public var said: String
     public var added: Int?
     public var removed: Int?
     public var facts: [Fact]
 
     public init(_ row: VersionRow, title: String, in history: GitHistory, others: Int? = nil, now: Date = .now, calendar: Calendar = .current) {
-        (self.title, added, removed, facts) = (title, row.added, row.removed, [])
+        (self.title, added, removed, facts, isOneOfMany) = (title, row.added, row.removed, [], row.file != nil)
         guard let version = row.version else {
-            (start, said) = ("", "Changed " + row.said.prefix(1).lowercased() + row.said.dropFirst())
+            (start, said) = ("", row.file == nil ? "Changed " + row.said.prefix(1).lowercased() + row.said.dropFirst() : row.said)
             if let last = history.versions.first { facts = [Fact(label: "Compared with", value: DateGroups.moment(last.date, now: now, calendar: calendar))] }
             return
         }
-        start = GitVersion.start(of: title)
+        // The name of a file says nothing of the kind.
+        start = row.file == nil ? GitVersion.start(of: title) : ""
         var parts = [DateGroups.moment(version.date, now: now, calendar: calendar)]
         if history.hasSeveralPeople { parts.append(version.author) }
         facts = [Fact(label: "Version", value: version.short)]
@@ -134,7 +131,8 @@ public struct VersionSheet: Equatable, Sendable {
             parts.append("copied from " + Shown.text((old as NSString).lastPathComponent))
             facts.append(Fact(label: "Copied from", value: Shown.text(old)))
         case .deleted: parts.append("deleted")
-        case .made, .changed: break
+        case .made: if row.file != nil { parts.append("new") }
+        case .changed: break
         }
         said = parts.joined(separator: ", ")
         if let others, others > 0 { facts.append(Fact(label: "Changed with it", value: others == 1 ? "1 other file" : "\(others.formatted()) other files")) }

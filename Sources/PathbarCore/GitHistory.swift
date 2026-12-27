@@ -28,6 +28,8 @@ public struct GitVersion: Equatable, Sendable {
     public var former: String?
     /// It could be run.
     public var isProgram = false
+    /// It is a project of its own, of which only the commit is kept.
+    public var isProject = false
 
     public init(hash: String, date: Date, author: String, subject: String, path: String) {
         (self.hash, self.date, self.author, self.subject, self.path) = (hash, date, author, subject, path)
@@ -74,17 +76,20 @@ public struct GitHistory: Equatable, Sendable {
 
     public init(_ versions: [GitVersion], isCut: Bool = false) {
         (self.versions, self.isCut) = (versions, isCut)
-        hasSeveralPeople = Self.people(versions) > 1
+        hasSeveralPeople = Self.people(versions.map { ($0.author, $0.email) }) > 1
     }
+
+    /// The files of one commit.
+    public init(files: [GitVersion], hasSeveralPeople: Bool) { (versions, self.hasSeveralPeople) = (files, hasSeveralPeople) }
 
     /// "55 versions"
     public var count: String { versions.count == 1 ? "1 version" : "\(versions.count.formatted())\(isCut ? "+" : "") versions" }
 
     /// Many have several addresses, or write their name in several ways.
-    private static func people(_ versions: [GitVersion]) -> Int {
+    static func people(_ names: [(author: String, email: String)]) -> Int {
         var people: [Set<String>] = []
-        for version in versions {
-            let known: Set<String> = Set([version.author.lowercased(), version.email.lowercased()].filter { !$0.isEmpty })
+        for name in names {
+            let known: Set<String> = Set([name.author.lowercased(), name.email.lowercased()].filter { !$0.isEmpty })
             if people.contains(where: { known.isSubset(of: $0) }) { continue }
             let same = people.filter { !$0.isDisjoint(with: known) }
             people.removeAll { !$0.isDisjoint(with: known) }
@@ -101,15 +106,17 @@ public struct GitHistory: Equatable, Sendable {
             + lines + ["--format=%x01%H%x00%at%x00%an%x00%ae%x00%s", "HEAD", "--", path]
     }
 
+    /// Where the next commit begins.
+    static func isStart(_ field: Data) -> Bool {
+        guard field.first == 1, field.count == 41 || field.count == 65 else { return false }
+        return field.dropFirst().allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
+    }
+
     /// Reads what Git says to those.
     static func read(_ data: Data) -> [GitVersion] {
         var fields = data.split(separator: 0, omittingEmptySubsequences: false)[...]
         var versions: [GitVersion] = []
         func text(_ field: Data) -> String { String(decoding: field, as: UTF8.self) }
-        func isStart(_ field: Data) -> Bool {
-            guard field.first == 1, field.count == 41 || field.count == 65 else { return false }
-            return field.dropFirst().allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
-        }
         while let first = fields.popFirst() {
             guard isStart(first), fields.count >= 4 else { continue }
             let hash = text(first.dropFirst()), head = fields.prefix(4).map(text)
@@ -143,7 +150,7 @@ public struct GitHistory: Equatable, Sendable {
 
 extension GitVersion {
     /// `:100644 100644 <before> <after> M`, or with one more of each for every other side of a merge.
-    fileprivate mutating func take(_ line: String, _ first: String, _ fields: inout ArraySlice<Data>) -> Bool {
+    mutating func take(_ line: String, _ first: String, _ fields: inout ArraySlice<Data>) -> Bool {
         let sides = line.prefix { $0 == ":" }.count
         let parts = line.dropFirst(sides).split(separator: " ")
         guard parts.count == 2 * (sides + 1) + 1, let letter = parts.last?.first else { return false }
@@ -153,8 +160,10 @@ extension GitVersion {
         }
         (path, former, content) = (first, blob(0), blob(sides))
         isProgram = parts[sides] == "100755"
+        let isGone = content == nil
+        if parts[sides] == "160000" || isGone && parts[0].hasSuffix("160000") { (isProject, former, content) = (true, nil, nil) }
         guard sides == 1 else {
-            kind = content == nil ? .deleted : .changed
+            kind = isGone ? .deleted : .changed
             return true
         }
         switch letter {
@@ -175,17 +184,20 @@ extension GitReader {
     public func history(_ state: GitState, path: String, most: Int = GitHistory.most) -> GitHistory? {
         guard state.hasCommits else { return GitHistory([]) }
         guard state.inside(path)?.isEmpty == false else { return nil }
-        var isAnswered = false
-        for name in state.spellings(of: path) {
+        func look(_ name: String) -> GitHistory? {
             for countsLines in [true, false] {
                 guard let answer = run(GitHistory.words(for: name, most: most + 1, countsLines: countsLines), in: state.root, state.settings), answer.code == 0 || answer.isCut else { continue }
-                isAnswered = true
                 let versions = GitHistory.read(answer.data)
-                if !versions.isEmpty { return GitHistory(Array(versions.prefix(most)), isCut: versions.count > most || answer.isCut) }
-                break
+                return GitHistory(Array(versions.prefix(most)), isCut: versions.count > most || answer.isCut)
             }
+            return nil
         }
-        return isAnswered ? GitHistory([]) : nil
+        var found: GitHistory?
+        for name in state.spellings(of: path) {
+            found = look(name) ?? found
+            if found?.versions.isEmpty == false { return found }
+        }
+        return found == nil ? nil : state.inside(path).flatMap { spelling(of: $0, state) }.flatMap(look) ?? found
     }
 
     /// What was in it, as far as `limit`.
@@ -238,10 +250,10 @@ extension GitReader {
     }
 
     /// Its commit on GitHub. Nil when that does not have it, as this Mac last heard.
-    public func page(_ state: GitState, _ version: GitVersion) -> URL? {
+    public func page(_ state: GitState, commit hash: String) -> URL? {
         guard let (remote, github) = state.settings.remote(onGitHubFor: state.branch),
-            let answer = run(["for-each-ref", "--count=1", "--format=%(refname)", "--contains=" + version.hash, "refs/remotes/\(remote)/"], in: state.root, state.settings),
+            let answer = run(["for-each-ref", "--count=1", "--format=%(refname)", "--contains=" + hash, "refs/remotes/\(remote)/"], in: state.root, state.settings),
             answer.code == 0, !answer.data.isEmpty else { return nil }
-        return github.page(commit: version.hash)
+        return github.page(commit: hash)
     }
 }

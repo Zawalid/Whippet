@@ -79,12 +79,15 @@ project with work left to commit or push. For projects on GitHub, Command-K open
 name. Pathbar only reads: it never changes a project, and never runs a program that a project's own settings name. "Not
 pushed" is what this Mac last heard, since nothing is fetched. It needs the Git of Xcode or Homebrew.
 
-The History button in the top bar of such a project lists every version of the highlighted file. It is dimmed on folders, which
-have none of their own. The preview of a file shows its last versions under History too. A click on one, or on All versions, opens
-the same list, with what each changed, what is different since then and the whole file as it was, also from before it had another name.
-Command-T and History in the actions do the same. Typing finds words of the messages, months and people. Return opens a copy of
-that version that cannot be written to, kept outside the project, and Command-M saves one where you choose. The file you have
-is never replaced. Pictures are shown side by side, then and now.
+The History button in the top bar of such a project, or Command-T, shows its past. On a file it lists every version, with what
+each changed, what is different since then and the whole file as it was, also from before it had another name. Anywhere else it
+lists the commits of the folder you are in, with the files each one changed: Return goes into a commit, Escape comes back, and
+"All of" the project in the top bar widens it. In a list of projects it is about the highlighted one. The preview of files,
+folders and projects ends with the last two and the way to all of them, and History is among the actions. Typing finds words of
+the messages, months, people and names of files.
+
+Return opens a copy of an old version that cannot be written to, kept outside the project, and Command-M saves one where you
+choose. The file you have is never replaced. Pictures are shown side by side, then and now.
 
 When there is nothing to list, the panel says why and offers what to do about it: arrows choose, Return does it. In an empty
 folder Command-V copies in the files you copied in Finder. A name typed with the wrong keyboard is found all the same: it is

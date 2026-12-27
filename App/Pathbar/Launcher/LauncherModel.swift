@@ -247,6 +247,10 @@ final class LauncherModel {
             self?.whenSettled { model in if !model.isAside, model.choosing == nil { model.showHistory(of: row, at: hash) } }
         }
         preview.chooseLook = { [weak self] in self?.look($0) }
+        preview.openFile = { [weak self] file in
+            self?.whenSettled { model in if model.menu == nil, let row = model.selected, row.commit != nil { model.goInto(row, at: file) } }
+        }
+        preview.isOnKey = { [weak self] row in self?.historyTarget?.path == row.path }
         git.changed = { [weak self] in self?.preview.marksChanged() }
         git.surveyed = { [weak self] in
             guard let self, self.isOpen, self.listsProjects else { return }
@@ -332,6 +336,7 @@ final class LauncherModel {
     private func forgetFiles() {
         if let was = choosing {
             (nav, contents) = (was.back, nil)
+            was.history?.callOff()
             if let back = was.history?.back { (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight) }
             // The highlight is looked for again when it opens.
             rows = []
@@ -835,7 +840,7 @@ final class LauncherModel {
 
     private func goUp() {
         if scripts != nil { return leaveScripts() }
-        if history != nil { return leaveHistory() }
+        if history != nil { return stepBack() }
         if isAskingFinder { return whenSettled { $0.goUp() } }
         guard nav.goUp() else { return }
         (waiting, left, isReopening, isSpaceUsed) = ([], nil, false, false)
@@ -1015,6 +1020,7 @@ final class LauncherModel {
         case .allInside: toggleInside()
         case .script: run(script: row)
         case .version: open(version: row)
+        case .commit: goInto(row)
         case .words: break
         }
     }
@@ -1025,7 +1031,12 @@ final class LauncherModel {
         if renaming != nil { return cancelRenaming() }
         guard isSettled, rows.indices.contains(index) else { return }
         if scripts != nil { return clickScript(index) }
-        if history != nil { return highlight(index) }
+        if history != nil {
+            highlight(index)
+            // Going into a commit changes nothing, so a click does it. Opening an old version takes a second thought.
+            if rows[index].commit != nil { goInto(rows[index]) }
+            return
+        }
         (asksToOpen, isSpaceUsed) = (false, true)
         if choosing == nil, flags.contains(.command) || flags.contains(.shift) { return markClicked(index, through: flags.contains(.shift)) }
         (highlighted, anchor, column) = (index, rows[index].id, nil)
@@ -1325,7 +1336,7 @@ final class LauncherModel {
             return
         }
         if history != nil {
-            if layout.isPreviewShown { preview.show(empty == nil ? versionQuestion : nil) }
+            if layout.isPreviewShown { if empty == nil, let sheet = commitSheet { preview.show(sheet) } else { preview.show(empty == nil ? versionQuestion : nil) } }
             return
         }
         if let selected { lookForEditor(of: selected) }
@@ -1342,7 +1353,7 @@ final class LauncherModel {
     /// A folder is gone into; anything that can be read takes the keyboard.
     private func stepIn() {
         if history != nil {
-            if layout.isPreviewShown, preview.canStepIn { focusPreview() }
+            if let selected, selected.commit != nil { goInto(selected) } else if layout.isPreviewShown, preview.canStepIn { focusPreview() }
             return
         }
         if let row = selected, row.kind == .item, row.isFolder { return enter(row) }
@@ -1496,6 +1507,9 @@ final class LauncherModel {
         case .space: showSpace(in: row)
         case .scripts: showScripts(of: row)
         case .history: showHistory(of: row)
+        case .wholeHistory: widenHistory()
+        case .showFiles: goInto(row)
+        case .copyMessage: copyMessage(of: row)
         case .openVersion: open(version: row)
         case .copyVersion: copyText(ofVersion: row)
         case .saveVersion: save(version: row)

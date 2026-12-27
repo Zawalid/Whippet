@@ -119,9 +119,6 @@ public struct GitReader: Sendable {
         return GitCommit(subject: parts[0], date: Date(timeIntervalSince1970: time), author: parts[2], isYours: state.settings.emails.contains(parts[3].lowercased()))
     }
 
-    /// The last commit of a whole project, without looking at its files.
-    public func lastCommit(of root: String) -> GitCommit? { quickState(of: root).flatMap { commit($0) } }
-
     /// Enough to ask about commits, without looking at any file.
     public func quickState(of root: String) -> GitState? {
         guard let settings = settings(of: root) else { return nil }
@@ -164,10 +161,10 @@ public struct GitReader: Sendable {
         var isCut = false
     }
 
-    func run(_ words: [String], in root: String, _ settings: GitSettings = GitSettings(), limit: Int = 32 << 20) -> Answer? {
+    func run(_ words: [String], in root: String, _ settings: GitSettings = GitSettings(), limit: Int = 32 << 20, isLiteral: Bool = true) -> Answer? {
         let process = Process()
         process.executableURL = URL(filePath: program)
-        process.arguments = ["--no-pager", "--literal-pathspecs", "-C", root, "--work-tree=" + root] + words
+        process.arguments = ["--no-pager"] + (isLiteral ? ["--literal-pathspecs"] : []) + ["-C", root, "--work-tree=" + root] + words
         process.environment = environment(root, settings)
         // Its own folder may be gone, and none of it is needed.
         process.currentDirectoryURL = URL(filePath: "/")

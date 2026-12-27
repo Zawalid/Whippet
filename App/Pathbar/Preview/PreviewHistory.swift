@@ -63,24 +63,45 @@ extension PreviewModel {
         return found.value
     }
 
-    func versions(of path: String) -> GitHistory? { known[path] }
+    /// The last commits of the folder or project shown.
+    var folderLog: GitLog? {
+        guard let row, row.isFolder, let found = log, found.path == row.path, !found.value.steps.isEmpty else { return nil }
+        if case .space = content { return nil }
+        return found.value
+    }
+
+    /// Nil until it was looked for.
+    func hasHistory(_ row: LauncherRow) -> Bool? {
+        // Seen as a change, so that the button follows.
+        _ = (history?.path, log?.path)
+        return row.isFolder ? knownLogs[row.path].map { !$0.steps.isEmpty } : known[row.path].map { !$0.versions.isEmpty }
+    }
 
     /// Looked for once the file itself is shown. Only the last one asked for is read.
     func askHistory(of row: LauncherRow) {
         historyStop?.withLock { $0 = true }
         historyStop = nil
-        guard !row.isFolder, var reader = git.reader else { return }
+        guard var reader = git.reader else { return }
         let stopped = Flag()
         historyStop = stopped
         reader.isStopped = { stopped.withLock { $0 } }
-        let (job, state) = (HistoryJob(reader: reader, path: row.path, home: home, hasAccess: hasAccess), git.state(for: row.path))
+        let state = git.state(for: row.path)
+        if row.isFolder {
+            let job = CommitJob(reader: reader, path: row.path, home: home, hasAccess: hasAccess)
+            return look(stopped, { job.log(state) }) { $0.learn($1, of: row.path) }
+        }
+        let job = HistoryJob(reader: reader, path: row.path, home: home, hasAccess: hasAccess)
+        look(stopped, { job.versions(state) }) { $0.learn($1, of: row.path) }
+    }
+
+    private func look<T: Sendable>(_ stopped: Flag, _ find: @escaping @Sendable () -> T, _ take: @escaping @MainActor (PreviewModel, T) -> Void) {
         Self.histories.async { [weak self] in
             if stopped.withLock({ $0 }) { return }
-            let found = job.versions(state)
+            let found = find()
             DispatchQueue.main.async {
                 guard let self, self.historyStop === stopped else { return }
                 self.historyStop = nil
-                self.learn(found, of: row.path)
+                take(self, found)
             }
         }
     }
@@ -102,9 +123,12 @@ struct VersionReader: @unchecked Sendable {
         let name = question.row.version?.name ?? (question.file as NSString).lastPathComponent
         let kind = PreviewKind.of(name), hasLines = question.row.added != nil
         guard let version = question.row.version else {
-            if kind == .picture, !hasLines { return pictures(question.history.versions.first) }
-            return reader.diff(state, path: question.file).map { lines($0, name) } ?? .none
+            if question.row.change == .new { return new(name, kind) }
+            // In a list of several files, nobody looked for its versions before.
+            if kind == .picture, !hasLines { return pictures(question.row.file == nil ? question.history.versions.first : reader.history(state, path: question.file, most: 1)?.versions.first) }
+            return reader.diff(state, path: question.file).map { lines($0, name) } ?? (question.row.change == .deleted ? .words("It is no longer here") : .none)
         }
+        if version.isProject { return .words("A project of its own, with its own history") }
         // Large files can be kept elsewhere, with a few lines in their place that say nothing to anyone.
         if hasLines, let start = reader.content(state, version, limit: 1024), GitVersion.isElsewhere(start.data) { return .words("Kept with Git LFS, not on this Mac") }
         if !hasLines, kind == .picture { return pictures(version) }
@@ -121,7 +145,8 @@ struct VersionReader: @unchecked Sendable {
             let isThere = hasLines || version.content == nil || reader.content(state, version, limit: 1) != nil
             return .words(isThere ? "No lines to show" : unreadable)
         case .since:
-            if ItemFacts.read(question.file)?.isCloudOnly == true { return .words("The file is only in the cloud") }
+            guard let facts = ItemFacts.read(question.file) else { return .words("There is no file with this name any more") }
+            if facts.isCloudOnly { return .words("The file is only in the cloud") }
             return switch reader.since(state, version, path: question.file) {
             case .nothing: .words("Nothing has changed since then")
             case .lines(let diff): lines(diff, name)
@@ -137,6 +162,21 @@ struct VersionReader: @unchecked Sendable {
             let diff = version.kind == .made ? nil : reader.changes(state, version)
             return .whole(text, lineStarts: starts, added: diff?.addedLines.map { $0 - 1 } ?? [], first: diff?.firstChange.map { $0 - 1 }, wraps: wraps)
         }
+    }
+
+    /// It was never committed, so all of it is new.
+    private func new(_ name: String, _ kind: PreviewKind) -> VersionShown.Body {
+        guard let facts = ItemFacts.read(question.file) else { return .words("It is no longer there") }
+        if facts.isFolder { return .words("A new folder, with nothing committed yet") }
+        if facts.isCloudOnly { return .words("The file is only in the cloud") }
+        if kind == .picture { return pictures(nil) }
+        let most = 2 << 20
+        guard (try? FileManager.default.destinationOfSymbolicLink(atPath: question.file)) == nil, let handle = FileHandle(forReadingAtPath: question.file) else { return .none }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: most) ?? Data() else { return .none }
+        if data.isEmpty { return .words("The file is empty") }
+        guard let file = TextFile(data, isCut: facts.size > most) else { return .none }
+        return lines(GitDiff(all: file, .added), name)
     }
 
     private var unreadable: String { "Git cannot read this version" }

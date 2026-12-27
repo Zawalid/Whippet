@@ -31,7 +31,7 @@ public struct GitDiff: Equatable, Sendable {
     public var parts: [Part] = []
 
     /// All of a file, as when it was made.
-    init(all file: TextFile, _ kind: Line.Kind) {
+    public init(all file: TextFile, _ kind: Line.Kind) {
         // By bytes: Swift takes the two that end a line in Windows for one letter.
         let lines = file.text.utf8.split(separator: 0x0A, maxSplits: Self.mostLines, omittingEmptySubsequences: false).prefix(min(file.lines, Self.mostLines))
         isCut = file.isCut || file.lines > lines.count
