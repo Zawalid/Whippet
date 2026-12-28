@@ -172,7 +172,7 @@ extension LauncherModel {
             return nil
         case .selectAll, .paste, .pasteAsFile, .undo, .backTab, .other: return false
         case .move, .text, .settings, .keepOpen, .preview, .stepIn, .stepOut, .scroll, .page: return nil
-        case .enter, .third, .mark, .markSide, .side, .reorder, .resize, .rename, .copyItem, .quickLook, .previousFind, .front: break
+        case .enter, .third, .mark, .markSide, .side, .reorder, .resize, .rename, .copyItem, .quickLook, .previousFind, .front, .share: break
         }
         return true
     }

@@ -280,7 +280,7 @@ private func contents(_ path: String, _ folders: [String], _ files: [String] = [
 
     @Test func forEachKindOfRow() {
         let folder = titles(LauncherRow(path: "/a", name: "a", isFolder: true))
-        #expect(folder.prefix(4) == ["Go in", "Open in Finder", "Open with", "Open in Warp"] && folder.last == "Move to Trash")
+        #expect(folder.prefix(6) == ["Go in", "Open in Finder", "Open with", "AirDrop", "Share", "Open in Warp"] && folder.last == "Move to Trash")
         #expect(titles(LauncherRow(path: "/a.txt", name: "a.txt", isFolder: false)).prefix(2) == ["Open", "Show in Finder"])
         #expect(titles(LauncherRow(kind: .thisFolder, path: "/a", name: "a", isFolder: true), pinned: true, trash: false).first == "Open in Finder")
         #expect(folder.contains("Folder size") && !folder.contains("Quick Look"))

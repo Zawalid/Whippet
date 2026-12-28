@@ -89,7 +89,10 @@ struct FooterView: View {
             let here = hint(choosing.history != nil ? "Save here" : choosing.isCopy ? "Copy here" : "Move here", ["↩"], .run)
             return model.isOnFolder ? [here, hint("Cancel", ["esc"], .close)] : [here, hint("Look inside", ["⇥"], .enter)]
         }
-        if model.marks.count > 1 { return [hint("Open \(model.marks.count)", ["↩"], .run), hint("Rename \(model.marks.count)", ["⌘", "R"], .rename), actions] }
+        // In a panel made narrow there is only room for the words.
+        let isNarrow = model.layout.size.width < 660
+        let share = model.offersSharing ? [hint("Share", isNarrow ? [] : ["⇧", "⌘", "S"], .share)] : []
+        if model.marks.count > 1 { return [hint("Open \(model.marks.count)", ["↩"], .run)] + share + [hint("Rename \(model.marks.count)", isNarrow ? [] : ["⌘", "R"], .rename), actions] }
         guard let row = model.selected else { return [] }
         let title = switch row.kind {
         case .thisFolder: "Open in Finder"
@@ -103,7 +106,7 @@ struct FooterView: View {
         case .version: "Open this version"
         case .commit: "Show its files"
         }
-        return [hint(title, ["↩"], .run)] + (row.exists ? [actions] : [])
+        return [hint(title, ["↩"], .run)] + share + (row.exists ? [actions] : [])
     }
 }
 
@@ -114,8 +117,8 @@ private struct WherePill: View {
     @State private var isHovered = false
 
     var body: some View {
-        // In a small panel the button to paste needs some of the room of these names.
-        let room = model.pasteButton == nil ? 760 : model.layout.size.width
+        // In a small panel the buttons to paste and to share need some of the room of these names.
+        let room = model.pasteButton == nil && !model.offersSharing ? 760 : model.layout.size.width
         // An empty folder has choices of its own, which are not for the folder itself.
         let isLit = model.isOnFolder && !model.isAside && model.marks.isEmpty && (model.empty == nil || model.choosing != nil)
         Button { model.toggle(.panel) } label: {

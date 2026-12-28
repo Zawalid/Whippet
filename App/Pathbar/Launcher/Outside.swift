@@ -56,6 +56,20 @@ struct Outside {
     /// Selects them in Finder, in as many windows as they need.
     var showAll: (_ paths: [String]) -> Void = { paths in NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(filePath: $0) }) }
 
+    /// Which places take all of these.
+    var places: (_ paths: [String]) -> [Sharing.Place] = { ShareDesk.places($0) }
+    /// Opens the window of that place, where the person presses Send. False when it does not take these. `ended` comes
+    /// once, with what went wrong if anything did.
+    var share: (_ place: Sharing.Place, _ paths: [String], _ ended: @escaping @MainActor ((any Error)?) -> Void) -> Bool = { place, paths, ended in
+        ShareDesk.shared.share(place, paths, ended: ended)
+    }
+    /// The picker of macOS, over the panel. `chosen` says whether something was picked in it.
+    var pick: (_ paths: [String], _ chosen: @escaping @MainActor (Bool) -> Void, _ ended: @escaping @MainActor ((any Error)?) -> Void) -> Void = { paths, chosen, ended in
+        ShareDesk.shared.pick(paths, chosen: chosen, ended: ended)
+    }
+    /// Whether opening it would download it.
+    var isCloudOnly: @Sendable (_ path: String) -> Bool = { ItemFacts.read($0)?.isCloudOnly == true }
+
     // Never on the main thread.
     var rename: @Sendable (_ path: String, _ name: String) -> Result<FileWork.Done, FileWork.Problem> = { path, name in
         do throws(FileWork.Problem) { return .success(try FileWork.rename(path, to: name)) } catch { return .failure(error) }

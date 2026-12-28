@@ -219,7 +219,7 @@ extension LauncherModel {
             return nil
         case .selectAll, .paste, .pasteAsFile, .text, .undo, .backTab, .other: return false
         case .settings, .keepOpen, .preview: return nil
-        case .third, .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page, .history, .front: break
+        case .third, .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page, .history, .front, .share: break
         }
         return true
     }
@@ -242,7 +242,7 @@ extension LauncherModel {
         case .copyPath: perform(.copyCommand, [row])
         case .finder: perform(.showScript, [row])
         case .enter: perform(.addWords, [row])
-        case .copyItem, .rename, .moveTo, .newest, .largest, .quickLook, .scripts, .history: break
+        case .copyItem, .rename, .moveTo, .newest, .largest, .quickLook, .scripts, .history, .share: break
         default: return false
         }
         return true

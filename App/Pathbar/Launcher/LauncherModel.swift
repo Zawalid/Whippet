@@ -241,12 +241,15 @@ final class LauncherModel {
     /// Puts the text that was copied in the field.
     @ObservationIgnored var pasteText: () -> Void = {}
     @ObservationIgnored var close: () -> Void = {}
+    @ObservationIgnored var pickerDismissed: () -> Void = {}
     @ObservationIgnored var reopen: () -> Void = {}
     @ObservationIgnored var openSettings: () -> Void = {}
     /// Shows an item large, or nothing.
     @ObservationIgnored var showLarge: (String?) -> Void = { _ in }
     @ObservationIgnored var focusField: () -> Void = {}
     @ObservationIgnored var focusPreview: () -> Void = {}
+    /// The picker of macOS is up, which may take the keyboard. The panel stays for it to point at.
+    @ObservationIgnored var isPicking = false
     /// What reaches outside this app. Replaced in checks.
     @ObservationIgnored var outside = Outside()
 
@@ -343,7 +346,7 @@ final class LauncherModel {
     func closed() {
         session += 1
         waiting = []
-        isAskingFinder = false
+        (isAskingFinder, isPicking) = (false, false)
         isOpen = false
         forgetClipboard()
         forgetFiles()
@@ -897,7 +900,7 @@ final class LauncherModel {
 
     /// False when the key belongs to the text field.
     func handle(_ key: LauncherKey) -> Bool {
-        isSpaceUsed = true
+        (isSpaceUsed, isPicking) = (true, false)
         // Typing goes along to where the panel opens; any other key is for what is listed now.
         switch key {
         case .text: break
@@ -985,6 +988,7 @@ final class LauncherModel {
         case .page(let step): return scroll { $0.page(step) }
         case .copyPath(let isOther): whenSettled { $0.copy($0.form(isOther: isOther), $0.targets) }
         case .copyItem: whenSettled { $0.copyItem($0.targets) }
+        case .share: whenSettled { $0.startSharing() }
         case .paste:
             // A picture cannot go into the field, so it becomes a file.
             lookAtClipboard()
@@ -1042,6 +1046,7 @@ final class LauncherModel {
         case .text(let text):
             menu?.type(text)
             weigh()
+            learnPlaces()
         case .preview: togglePreview()
         case .pasteAsFile: if let row = rows.first, let kind = copiedOffer?.kind, menu?.offers(.paste(kind)) == true { perform(.paste(kind), [row]) }
         case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .markSide, .showAs, .resize, .backTab, .third, .other: break
@@ -1058,6 +1063,8 @@ final class LauncherModel {
         case .copyItem: perform(.copyItem(isFolder: false), rows)
         case .rename: perform(.rename, rows)
         case .moveTo: perform(.moveTo, rows)
+        // To the page of the menu that is open, so that Escape comes back.
+        case .share: if menu?.offers(.share) == true { showPlaces(rows) }
         }
     }
 
@@ -1520,6 +1527,10 @@ final class LauncherModel {
             menu = nil
             openFile(row, with: app)
         case .part: joinParts()
+        case .place(let place):
+            menu = nil
+            if let place { send(to: place, rows) } else { pickPlace(rows) }
+        case .action(.share): showPlaces(rows)
         case .action(.smaller), .action(.convert), .action(.join):
             guard let page = entry.page else { return }
             menu?.open(page)
@@ -1561,6 +1572,9 @@ final class LauncherModel {
         case .front(let path, _, _): goToFront(path)
         case .open: if rows.count > 1 { openAll(rows, isConfirmed: false) } else if row.hit != nil { openInside(row) } else { openFile(row, with: nil) }
         case .openInFinder, .showInFinder: showInFinder(rows)
+        case .airDrop: send(to: .airDrop, rows)
+        // From a key, over the list it is on.
+        case .share: openMenu(ActionMenu(rows: rows, actions: []), thenPlaces: rows)
         case .run(let command): run(command, rows)
         case .rename: startRenaming(rows)
         case .moveTo: startChoosing(rows, isCopy: false)

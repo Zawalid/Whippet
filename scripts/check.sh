@@ -180,7 +180,7 @@ check() {
   [[ "$name" == space-* ]] && weights "$home/Work"
   [[ "$name" == script-* ]] && runnables "$home/Work"
   [[ "$name" == front-* ]] && fronts "$home"
-  [[ "$name" == history-* ]] && histories "$home/Work"
+  [[ "$name" == history-* || "$name" == share-commit || "$name" == share-version ]] && histories "$home/Work"
   HOMES+=("$home")
   {
     # shellcheck disable=SC2086
@@ -751,6 +751,39 @@ run() {
   check trash-undo-taken "" "$docs;key:down;key:cmd-k;type:trash;key:return;key:return;wait:300;put:Documents/Contract.pdf;key:cmd-z;wait:400;state;read:Documents/Contract.pdf" 'Put back Contract.pdf as Contract 2.pdf.' '"Contract 2.pdf"' 'READ kept'
   check trash-undo-several "" "$docs;key:down;key:shift-down;key:shift-down;key:cmd-k;type:trash;key:return;key:return;wait:300;state;key:cmd-z;wait:400;state" 'Moved 2 items to the Trash.' 'Put back 2 items.' 'rows ["Studies", "Contract.pdf", "Invoice.pdf"]'
   check make-meanwhile "" "$two;type:heic;key:return;type:trip;wait:1200;state" 'text "trip"' 'notice Made 2 new pictures'
+
+  # Sharing. No check ever opens a sharing window: it only says what would be handed over, and to where.
+  local one="$docs;key:down" contract='Documents/Contract.pdf"]'
+  check share-file "" "$one;key:cmd-k;state;type:airdrop;key:return;wait:300;state" 'menu ["Open", "Show in Finder", "Open with", "AirDrop", "Share"' 'SHARE AirDrop ' "$contract" 'STATE closed'
+  check share-page "" "$one;key:cmd-k;type:share;key:return;wait:200;state;type:mail;key:return;wait:300" 'page "Share Contract.pdf" ["AirDrop", "Mail", "Messages", "More…"]' 'SHARE Mail ' "$contract"
+  check share-page-back "" "$one;key:cmd-k;type:share;key:return;wait:200;key:esc;state;key:esc;state" 'menu ["Open", "Show in Finder", "Open with", "AirDrop", "Share"' 'no:SHARE'
+  check share-folder "" "$docs;key:shift-cmd-s;wait:200;state;type:airdrop;key:return;wait:300" 'page "Share Studies"' 'SHARE AirDrop ' 'Documents/Studies"]'
+  check share-folder-itself "" "$docs;key:up;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300" 'SHARE AirDrop ' '/Documents"]'
+  check share-marked "" "$docs;key:down;key:shift-down;key:shift-down;state;key:shift-cmd-s;wait:200;state;type:mess;key:return;wait:300" 'offers sharing' 'page "Share 2 items"' 'SHARE Messages ' 'Documents/Contract.pdf", ' 'Documents/Invoice.pdf"]'
+  check share-search "" "open;type:contract;wait:200;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300" 'SHARE AirDrop ' "$contract"
+  check share-typed "" "$one;key:cmd-k;type:mail;wait:300;state;key:return;wait:300" 'menu ["Share with Mail"]' 'SHARE Mail ' "$contract"
+  check share-key-in-menu "" "$one;key:cmd-k;key:shift-cmd-s;wait:200;state;key:esc;state" 'page "Share Contract.pdf"'
+  check share-picture "" "open;paste:~/Downloads;key:return;type:dot;wait:200;key:shift-cmd-s;wait:200;state" 'page "Share dot.png" ["AirDrop", "Mail", "Messages", "Add to Photos", "More…"]'
+  check share-more "" "$one;key:shift-cmd-s;wait:200;type:notes;state;key:return;wait:300;state;share-picker:choose;state" 'menu ["More…"]' 'SHARE picker ' "$contract" 'STATE open' 'STATE closed'
+  check share-more-dismissed "" "$one;key:shift-cmd-s;wait:200;type:more;key:return;wait:300;share-picker:dismiss;state" 'SHARE picker ' 'STATE open' 'no:STATE closed'
+  check share-gone "" "$one;vanish:Documents/Contract.pdf;key:shift-cmd-s;wait:300;state" 'Contract.pdf is no longer there.' 'no:SHARE' 'no:page "Share'
+  check share-gone-later "" "$one;key:shift-cmd-s;wait:200;type:air;vanish:Documents/Contract.pdf;key:return;wait:300;state" 'Contract.pdf is no longer there.' 'no:SHARE' 'STATE open'
+  check share-cloud "" "put:Documents/far cloud.txt;$docs;type:far;wait:200;key:shift-cmd-s;wait:300;state" 'far cloud.txt is only in the cloud. Download it from the preview first.' 'no:SHARE' 'no:page "Share'
+  check share-many "" "many:Documents/Studies|201;open;paste:~/Documents/Studies;key:return;wait:300;mark-all;key:shift-cmd-s;wait:300;state" 'That is more than 200 items to share. Make a ZIP of them first.' 'no:SHARE'
+  check share-home "" "open;paste:~/;key:return;key:up;key:shift-cmd-s;wait:300;state" 'Home is too much to share.' 'no:SHARE'
+  check share-closed "--no-access" "open;paste:~/;key:return;wait:200;type:docu;wait:200;key:shift-cmd-s;wait:300;state" 'macOS keeps Documents closed.' 'no:SHARE'
+  check share-nothing "" "share-places:;$one;key:shift-cmd-s;wait:200;state" 'page "Share Contract.pdf" ["More…"] AirDrop, Mail and Messages cannot take this.'
+  check share-nothing-airdrop "" "share-places:mail;$one;key:cmd-k;type:airdrop;key:return;wait:300;state" 'AirDrop cannot take Contract.pdf.' 'no:SHARE' 'STATE open'
+  check share-kept "" "$one;key:cmd-p;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300;state" 'SHARE AirDrop ' 'STATE closed'
+  check share-fails "" "$one;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300;share-ends:No network;open;wait:200;state" 'notice AirDrop could not share Contract.pdf. No network.'
+  check share-fails-open "" "$one;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300;open;wait:200;share-ends:No network;state" 'notice AirDrop could not share Contract.pdf. No network.'
+  check share-cancelled "" "$one;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300;share-ends:cancel;open;wait:200;state" 'SHARE AirDrop ' 'no:could not share'
+  check share-button "" "$one;click:644,528;wait:300;state" 'page "Share Contract.pdf"'
+  check share-button-marked "" "$docs;key:down;key:shift-down;key:shift-down;click:514,528;wait:300;state" 'page "Share 2 items"'
+  check share-more-fails "" "$one;key:shift-cmd-s;wait:200;type:more;key:return;wait:300;share-picker:choose;share-ends:No network;open;wait:200;state" 'notice Could not share Contract.pdf. No network.'
+  check share-command-row "" "open;type:warp;wait:200;state;key:shift-cmd-s;wait:200;state" 'no:offers sharing' 'no:page "Share' 'no:SHARE'
+  check share-commit "" "$past;key:cmd-t;wait:900;state;key:shift-cmd-s;wait:200;key:cmd-k;state" 'history of Past' 'COMMIT ' 'no:offers sharing' 'no:AirDrop' 'no:page "Share'
+  check share-version "" "$door;state;key:shift-cmd-s;wait:200;key:cmd-k;state" 'VERSION ' 'no:offers sharing' 'no:AirDrop' 'no:page "Share'
 
   # Staying open, and the other form of the path.
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'

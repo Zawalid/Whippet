@@ -13,7 +13,7 @@ struct ActionsView: View {
         VStack(spacing: 0) {
             // Always says which item this is about.
             HStack(spacing: 6) {
-                if menu.page != .actions { Image(systemName: "chevron.left").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.text3) }
+                if menu.canGoBack { Image(systemName: "chevron.left").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.text3) }
                 Text(menu.heading)
                     .foregroundStyle(menu.filter.isEmpty ? Theme.text3 : Theme.text)
                     .lineLimit(1)
@@ -25,7 +25,7 @@ struct ActionsView: View {
             .padding(.horizontal, 10)
             .frame(height: 28)
             .contentShape(Rectangle())
-            .onTapGesture { if menu.page != .actions { _ = model.handle(.side(-1)) } }
+            .onTapGesture { if menu.canGoBack { _ = model.handle(.side(-1)) } }
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
@@ -42,7 +42,7 @@ struct ActionsView: View {
                 .frame(height: height(shown))
                 .onChange(of: menu.highlighted) { if let id = menu.selected?.id { proxy.scrollTo(id) } }
             }
-            if let foot = menu.foot, menu.filter.isEmpty {
+            if let foot = menu.foot, menu.filter.isEmpty || menu.page == .share {
                 MenuLine()
                 Text(foot).font(.system(size: 12)).foregroundStyle(Theme.text3).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
@@ -61,7 +61,7 @@ struct ActionsView: View {
         switch menu.page {
         case .smaller, .join: 330
         case .convert: 300
-        case .openWith: 278
+        case .openWith, .share: 278
         case .actions: shown.contains { menu.weight($0) != nil } ? 330 : menu.rows.first?.script != nil ? 290 : 278
         }
     }
@@ -112,7 +112,7 @@ struct ActionsView: View {
 
     /// All of it when there is room. Otherwise it ends halfway a row, which says that there is more.
     private func height(_ shown: [ActionMenu.Entry]) -> CGFloat {
-        let below: CGFloat = menu.page == .join ? 90 : menu.foot == nil || !menu.filter.isEmpty ? 0 : 52
+        let below: CGFloat = menu.page == .join ? 90 : menu.foot == nil || !menu.filter.isEmpty && menu.page != .share ? 0 : 52
         let most = room - 40 - below
         var (all, cut): (CGFloat, CGFloat) = (0, 0)
         for index in shown.indices {
@@ -147,6 +147,7 @@ struct ActionsView: View {
         case .quickLook: "⇧⌘Y"
         case .space: "⌘S"
         case .scripts: "⌘E"
+        case .share: "⇧⌘S"
         case .history: "⌘T"
         case .front(let path, _, _): path == model.frontTarget?.path ? "⌘J" : nil
         case .openVersion, .showFiles: "↩"
@@ -170,6 +171,8 @@ struct ActionsView: View {
     @ViewBuilder
     private func icon(_ entry: ActionMenu.Entry) -> some View {
         switch entry.kind {
+        case .place(let place): if let place { PlaceIcon(place: place) } else { Image(systemName: "ellipsis.circle").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2) }
+        case .action(.airDrop): PlaceIcon(place: .airDrop)
         case .app(let url): ItemIcon(path: url.path(percentEncoded: false), name: url.lastPathComponent, isFolder: false, size: 18)
         case .part(_, let index): Text("\(index + 1)").font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Theme.text3)
         case .action(.run(let command)): CommandIcon(command: command, size: 18)
@@ -185,6 +188,7 @@ struct ActionsView: View {
         case .goIn, .open: "arrow.right"
         case .front: FrontButton.symbol
         case .openWith: "square.grid.2x2"
+        case .airDrop, .share: "square.and.arrow.up"
         case .quickLook: "eye"
         case .folderSize: "scalemass"
         case .space: "chart.bar.doc.horizontal"

@@ -30,6 +30,11 @@ final class LauncherController: NSObject, NSWindowDelegate {
         model.releaseField = { [weak self] in _ = self?.panel.makeFirstResponder(nil) }
         panel.text = { [weak model] in model?.fieldText ?? "" }
         model.close = { [weak self] in self?.close() }
+        model.pickerDismissed = { [weak self] in
+            guard let self, panel.isVisible else { return }
+            // Dismissed by clicking somewhere else, or with Escape.
+            if panel.isKeyWindow || !closesOnFocusLoss || model.isKept { panel.present() } else { close() }
+        }
         model.reopen = { [weak self] in self?.show() }
         layout.changed = { [weak self] in self?.follow() }
         model.showLarge = { [weak self] path in
@@ -112,7 +117,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { model.offerAgain() }
 
     func windowDidResignKey(_ notification: Notification) {
-        if closesOnFocusLoss, !model.isKept { close() }
+        if closesOnFocusLoss, !model.isKept, !model.isPicking { close() }
     }
 
     // MARK: Place and size

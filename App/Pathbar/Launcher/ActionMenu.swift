@@ -3,12 +3,14 @@ import PathbarCore
 
 /// The Command-K list for one row, or for all that are marked.
 struct ActionMenu {
-    enum Page { case actions, openWith, smaller, convert, join }
+    enum Page { case actions, openWith, share, smaller, convert, join }
 
     struct Entry: Identifiable {
         enum Kind {
             case action(ItemAction)
             case app(URL)
+            /// Somewhere to share to, or nil for the picker of macOS.
+            case place(Sharing.Place?)
             /// One of the PDFs to join, and its place among them.
             case part(LauncherRow, Int)
         }
@@ -26,6 +28,12 @@ struct ActionMenu {
             (kind, title, id) = (.app(app), isDefault ? name + " (default)" : name, app.path)
         }
 
+        /// `isFull` where it is found among the actions.
+        init(place: Sharing.Place?, isFull: Bool = false) {
+            let words = place?.title ?? Sharing.more
+            (kind, title, id) = (.place(place), isFull && place != .photos ? "Share with \(words)" : words, "place " + words)
+        }
+
         init(_ make: Make, title: String) { (kind, self.title, id) = (.action(.make(make)), title, "\(make)") }
         init(part: LauncherRow, _ index: Int) { (kind, title, id) = (.part(part, index), part.name, part.path) }
 
@@ -36,6 +44,7 @@ struct ActionMenu {
             guard case .action(let action) = kind else { return nil }
             return switch action {
             case .openWith: .openWith
+            case .share: .share
             case .smaller: .smaller
             case .convert: .convert
             case .join: .join
@@ -52,6 +61,8 @@ struct ActionMenu {
     private(set) var isConfirming = false
     private var actions: [ItemAction]
     private var apps: [Entry] = []
+    /// Where these can be shared to. Nil until macOS is asked.
+    private(set) var places: [Sharing.Place]?
     /// What the pictures are now, and what others made of them would weigh.
     private(set) var look: Making.Look?
     private(set) var weights: [Make: Making.Weight] = [:]
@@ -84,6 +95,7 @@ struct ActionMenu {
         return switch page {
         case .actions: kindName
         case .openWith: "Open \(name) with"
+        case .share: "Share \(name)"
         case .smaller: rows.count > 1 ? "Make \(kindName) smaller" : "Make it smaller"
         case .convert: "Convert \(kindName) to"
         case .join: "Join \(kindName) in this order"
@@ -92,6 +104,7 @@ struct ActionMenu {
 
     /// Under the choices of a page.
     var foot: String? {
+        if page == .share { return places?.isEmpty == true ? Sharing.nothing : nil }
         guard page == .smaller || page == .convert else { return nil }
         let isOne = rows.count == 1
         let now = look.map { Making.size($0.bytes) + " now. " } ?? ""
@@ -129,6 +142,8 @@ struct ActionMenu {
     var shown: [Entry] {
         switch page {
         case .openWith: return apps.filter { ItemAction.matches($0.title, filter) }
+        // The picker stays in sight, since what was looked for may be in it.
+        case .share: return (places ?? []).map { Entry(place: $0) }.filter { ItemAction.matches($0.title, filter) } + [Entry(place: nil)]
         case .smaller: return choices(.smaller, isFull: false)
         case .convert: return choices(.convert, isFull: false)
         case .join: return parts.enumerated().map { Entry(part: $0.element, $0.offset) }
@@ -136,7 +151,9 @@ struct ActionMenu {
             let all = actions.map { Entry($0, count: rows.count) }
             if filter.isEmpty { return all }
             // Typing also finds what is on the pages.
-            return all.flatMap { [$0] + choices($0.page, isFull: true) }.filter { ItemAction.matches($0.title, filter) }
+            // AirDrop is an action of its own.
+            let shared = (places ?? []).filter { $0 != .airDrop && actions.contains(.share) }.map { Entry(place: $0, isFull: true) }
+            return all.flatMap { [$0] + ($0.page == .share ? shared : choices($0.page, isFull: true)) }.filter { ItemAction.matches($0.title, filter) }
         }
     }
 
@@ -161,7 +178,7 @@ struct ActionMenu {
     mutating func type(_ text: String) {
         if page == .join { return }
         // What is looked for may be on another page.
-        if page != .openWith { page = .actions }
+        if page != .openWith, page != .share { page = .actions }
         (filter, highlighted, isConfirming) = (filter + text, 0, false)
     }
 
@@ -200,6 +217,16 @@ struct ActionMenu {
 
     mutating func open(_ new: Page) { (page, filter, highlighted, isConfirming) = (new, "", 0, false) }
 
+    mutating func learn(places new: [Sharing.Place]) { places = new }
+
+    mutating func showPlaces(_ new: [Sharing.Place]) {
+        places = new
+        open(.share)
+    }
+
+    /// Whether there is a page to go back to. There is none when a button or a key opened this one.
+    var canGoBack: Bool { page != .actions && !actions.isEmpty }
+
     mutating func showApps(_ all: [URL], standard: URL?) {
         apps = all.map { Entry(app: $0, isDefault: $0 == standard) }
         open(.openWith)
@@ -207,7 +234,7 @@ struct ActionMenu {
 
     /// To all the actions, on the one that opened the page. False when they are what is shown.
     mutating func back() -> Bool {
-        guard page != .actions else { return false }
+        guard canGoBack else { return false }
         let was = page
         open(.actions)
         highlighted = shown.firstIndex { $0.page == was } ?? 0

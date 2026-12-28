@@ -45,6 +45,7 @@ Over another app it offers the project that is open there.
 | Command-D | Newest first in this folder. Downloads starts that way |
 | Shift-Down, Shift-Up, Command-click, Shift-click | Mark several. Return, Command-C, Command-K and dragging are then for all of them |
 | Option-Up, Option-Down, while joining PDFs | Change their order |
+| Shift-Command-S | Share: AirDrop, Mail, Messages and more |
 | Command-R | Rename. With several marked, rename all of them |
 | Command-M | Move to another folder. Copy to is in the actions |
 | Command-Z, with nothing typed | Undo the last rename, move or Move to Trash, or put what was just made in the Trash, until the panel closes |
@@ -78,6 +79,11 @@ Shift-Command-V makes a file of whatever is there: text as `.txt` named after it
 `.webloc`, valid JSON as `.json`. A button at the bottom and Command-K say which of these it will be. The name is ready to
 be changed, and Command-Z puts the file in the Trash. With text copied, Command-V still pastes into the search field.
 What is copied is only read when you ask, and what a password manager marks as private is never written.
+
+Share, at the bottom and in Command-K, sends the highlighted file or folder, or all marked ones, to AirDrop, Mail, Messages
+or, for pictures and films, Photos. More opens the picker of macOS with everything else, such as Notes. AirDrop has an
+action of its own. Pathbar sends nothing itself: macOS opens its window and you press Send there. What is only in the
+cloud, what cannot be read and more than 200 items are not shared, and the panel says why.
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.

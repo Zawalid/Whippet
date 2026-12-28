@@ -35,6 +35,11 @@ final class Check {
         var picture = Data()
         var text: String?
     }
+    /// Which places there are to share to, the same on every Mac. Nil is what the files decide.
+    private var places: [Sharing.Place]?
+    /// What ends the last share, and what was chosen or not in the picker.
+    private var sharing: (@MainActor ((any Error)?) -> Void)?
+    private var picking: (@MainActor (Bool) -> Void)?
     /// The part of each timing before drawing: finding and listing.
     private var deciding: [Double] = []
     private var layout: [Double] = []
@@ -170,6 +175,26 @@ final class Check {
                 }
             },
             putBack: { done in FileWork.putBack(done) })
+        // Never a real sharing window: it only says what would be handed over.
+        let offered: ([String]) -> [Sharing.Place] = { [weak self] paths in
+            if let places = self?.places { return places }
+            let areSeen = paths.allSatisfy { ["png", "jpg"].contains(($0 as NSString).pathExtension) }
+            return areSeen ? [.photos, .messages, .mail, .airDrop] : [.messages, .mail, .airDrop]
+        }
+        model.outside.places = offered
+        model.outside.share = { [weak self] place, paths, ended in
+            guard offered(paths).contains(place) else { return false }
+            print("  SHARE \(place.title) \(paths)")
+            self?.sharing = ended
+            return true
+        }
+        model.outside.pick = { [weak self] paths, chosen, ended in
+            print("  SHARE picker \(paths)")
+            self?.picking = chosen
+            self?.sharing = ended
+        }
+        // Nothing on a disk can be made to look like that.
+        model.outside.isCloudOnly = { $0.contains("cloud") }
         Task {
             while true {
                 if case .ready = search.status, launcher.model.inside.progress == .ready || !looksInside { break }
@@ -297,6 +322,18 @@ final class Check {
             if isOurs(home + "/" + value) { try? FileManager.default.setAttributes([.posixPermissions: parts[0] == "lock" ? 0 : 0o755], ofItemAtPath: home + "/" + value) }
         // A folder whose names cannot be changed, though it can be read. `unlock` takes that back.
         case "freeze": if isOurs(home + "/" + value) { try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: home + "/" + value) }
+        // `share-places:mail|airdrop`, or nothing for none.
+        case "share-places": places = value.split(separator: "|").compactMap { word in Sharing.Place.allCases.first { $0.title.lowercased() == word } }
+        // What macOS says afterwards: `share-ends:cancel`, or the reason it failed.
+        case "share-ends": sharing?(value == "cancel" ? CocoaError(.userCancelled) : NSError(domain: "check", code: 1, userInfo: [NSLocalizedDescriptionKey: value]))
+        // `share-picker:choose` or `dismiss`.
+        case "share-picker":
+            picking?(value == "choose")
+            try? await Task.sleep(for: .milliseconds(50))
+        // A panel dragged to this size: `size:520x420`, before `open`.
+        case "size":
+            let sides = value.split(separator: "x").compactMap { Double($0) }
+            launcher.model.layout.rememberSize(NSSize(width: sides[0], height: sides[1]))
         case "copied": copy(["public.file-url"], files: value.split(separator: "|").map { home + "/" + $0 })
         // `\n` in the text is a new line. `copied-secret` is as a password manager puts it, `copied-ours` as Pathbar does.
         case "copied-text", "copied-secret", "copied-link", "copied-ours":
@@ -505,6 +542,7 @@ final class Check {
         if let kind = model.kind { print("  only \(kind.title)") }
         if model.isInside { print("  only inside files") }
         if model.offersScripts { print("  offers scripts") }
+        if model.offersSharing { print("  offers sharing") }
         if let front = model.front { print("  front \(front.app) \(front.projects.map { ($0.path as NSString).lastPathComponent })\(model.frontTarget.map { " button " + ($0.path as NSString).lastPathComponent } ?? "")") }
         if model.historyOffer != .none { print("  offers versions\(model.historyOffer == .dimmed ? ", dimmed" : "")") }
         if let scripts = model.scripts {
@@ -574,7 +612,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "shift-cmd-v": ("v", 9, [.command, .shift]), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "shift-cmd-v": ("v", 9, [.command, .shift]), "shift-cmd-s": ("s", 1, [.command, .shift]), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-3": ("3", 20, .command), "shift-tab": ("\u{19}", 48, .shift), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

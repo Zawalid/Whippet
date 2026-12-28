@@ -12,6 +12,8 @@ public enum ItemAction: Equatable, Sendable {
     case front(path: String, name: String, app: String)
     case openInFinder, showInFinder
     case openWith
+    /// Straight to AirDrop's own window, and the page with all the places.
+    case airDrop, share
     case run(Command)
     case quickLook
     case folderSize
@@ -56,6 +58,8 @@ public enum ItemAction: Equatable, Sendable {
         case .openInFinder: "Open in Finder"
         case .showInFinder: "Show in Finder"
         case .openWith: "Open with"
+        case .airDrop: "AirDrop"
+        case .share: "Share"
         case .run(let command): command.title
         case .quickLook: "Quick Look"
         case .folderSize: "Folder size"
@@ -101,7 +105,7 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
+        case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .airDrop, .share, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
         case .smaller, .convert, .join, .make, .paste: 1
         case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyMessage, .copyCommit: 2
         case .trash, .forgetRun: 3
@@ -125,7 +129,7 @@ public enum ItemAction: Equatable, Sendable {
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
         if hasHistory { list.append(.history) }
         if isProject { list.append(.scripts) }
-        list.append(.openWith)
+        list += [.openWith, .airDrop, .share]
         list += commands.map(ItemAction.run)
         list += row.isFolder ? [.space, .folderSize] : [.quickLook]
         // What was made since the last commit cannot be there.
@@ -170,7 +174,7 @@ public enum ItemAction: Equatable, Sendable {
     /// Only what makes sense for all of them at once. Warp and command lines take one folder.
     public static func available(forSeveral rows: [LauncherRow], commands: [Command], canChange: Bool) -> [ItemAction] {
         let apps = commands.filter { if case .app = $0.target { true } else { false } }
-        return [.open, .showInFinder] + apps.map(ItemAction.run) + Make.actions(for: rows, canZip: true) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo])
+        return [.open, .showInFinder, .airDrop, .share] + apps.map(ItemAction.run) + Make.actions(for: rows, canZip: true) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo])
     }
 
     /// Keeps the order; every typed word must be in the title.
