@@ -85,13 +85,13 @@ extension LauncherModel {
         if make == .join { whenSettled { $0.nameIt(last) } }
     }
 
-    private func look(again paths: [String]) {
+    func look(again paths: [String]) {
         contents = nil
         if nav.query.isEmpty { refresh(background: true) }
     }
 
     /// In their folder, marked when there are several, so that the next key is for them.
-    private func show(_ rows: [LauncherRow], _ last: String, isPicture: Bool) {
+    func show(_ rows: [LauncherRow], _ last: String, isPicture: Bool) {
         if let kind, !kind.isDate, !(kind == .pictures && isPicture) { self.kind = nil }
         (isInside, showsSoFar) = (false, false)
         marks = rows.count > 1 ? rows : []
@@ -106,7 +106,7 @@ extension LauncherModel {
     }
 
     /// The name it got says nothing, so it can be written over at once.
-    private func nameIt(_ path: String) {
+    func nameIt(_ path: String) {
         guard let row = selected, row.path == path, renaming == nil, menu == nil else { return }
         (newName, renaming) = (row.name, Renaming(row: row))
     }
@@ -121,7 +121,7 @@ extension LauncherModel {
         let large: String?
     }
 
-    private var spot: Spot { Spot(place: nav.place, text: nav.text, highlight: selected?.id, marks: marks.map(\.path), kind: kind, large: large) }
+    var spot: Spot { Spot(place: nav.place, text: nav.text, highlight: selected?.id, marks: marks.map(\.path), kind: kind, large: large) }
 
     // MARK: Undoing
 

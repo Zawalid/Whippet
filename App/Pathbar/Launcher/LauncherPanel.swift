@@ -2,7 +2,7 @@ import AppKit
 import PathbarCore
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, backTab, third, up, editPath, actions, settings, copyItem, keepOpen, newest, largest, scripts, history, front, changes, previousFind, inside, rename, moveTo, undo, paste
+    case close, run, finder, enter, backTab, third, up, editPath, actions, settings, copyItem, keepOpen, newest, largest, scripts, history, front, changes, previousFind, inside, rename, moveTo, undo, paste, pasteAsFile
     /// Marks the highlighted item and moves on.
     case mark(Int, isHeld: Bool)
     /// The pane beside the list, and the large preview over the panel.
@@ -195,6 +195,9 @@ final class LauncherPanel: NSPanel {
         return .strip
     }
 
+    /// Puts the copied text in the field that has the keyboard. Replaced in checks, which leave the clipboard alone.
+    var pasteIntoField: () -> Bool = { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
+
     /// AppKit offers Command keys here before `sendEvent`. An app with no menu bar also has no Edit menu to carry
     /// the editing shortcuts.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -209,7 +212,8 @@ final class LauncherPanel: NSPanel {
         case ("z", [.command, .shift]): Selector(("redo:"))
         default: nil
         }
-        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        if action == #selector(NSText.paste(_:)), pasteIntoField() { return true }
+        if let action, action != #selector(NSText.paste(_:)), NSApp.sendAction(action, to: nil, from: self) { return true }
         return super.performKeyEquivalent(with: event)
     }
 
@@ -321,6 +325,7 @@ final class LauncherPanel: NSPanel {
         case ("r", .command): return .rename
         case ("m", .command): return .moveTo
         case ("v", .command): return .paste
+        case ("v", [.command, .shift]): return .pasteAsFile
         case ("z", .command): return .undo
         case ("c", [.command, .shift]): return .copyItem
         default: break

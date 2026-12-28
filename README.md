@@ -37,6 +37,7 @@ Over another app it offers the project that is open there.
 | Right arrow at the end of the text | Step into the preview: arrows and Space scroll, Left goes back |
 | Shift-Command-Y | Quick Look, large |
 | Command-C, Shift-Command-C | Copy the path, or the file itself |
+| Command-V, Shift-Command-V, in a folder | Make a file of the picture that was copied, or of whatever was |
 | Option-Command-C | Copy the other form of the path: whole, or from the project |
 | Command-F | Look only at what files say, and back to names. In a folder it looks there and below |
 | Command-G, Shift-Command-G, on a file found by what it says | The next place that says it, and the one before |
@@ -71,6 +72,12 @@ several PDFs joined into one, ZIP files, and what is in them. It says what pictu
 finds these too: `jpeg` goes straight to Convert to JPEG. The originals are never changed and nothing is written over. The new
 files are marked, ready to be dragged or copied. Copies of a photo keep its date but not the place where it was taken. The
 preview of a ZIP file lists what is in it without unpacking it.
+
+What was copied can become a file too. In a folder, Command-V with a picture on the clipboard makes a picture file, and
+Shift-Command-V makes a file of whatever is there: text as `.txt` named after its first words, one web link as a
+`.webloc`, valid JSON as `.json`. A button at the bottom and Command-K say which of these it will be. The name is ready to
+be changed, and Command-Z puts the file in the Trash. With text copied, Command-V still pastes into the search field.
+What is copied is only read when you ask, and what a password manager marks as private is never written.
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.

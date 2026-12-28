@@ -105,7 +105,7 @@ struct EmptyScreenView: View {
         case .type where model.isInside, .showSoFar: "doc.text"
         case .type, .showAllTypes, .toggleInside: "list.bullet"
         case .newFile: "doc.badge.plus"
-        case .paste: "doc.on.clipboard"
+        case .paste, .pasteAsFile: "doc.on.clipboard"
         case .putHere: "arrow.right.doc.on.clipboard"
         case .goUp, .goTo: "arrow.up"
         case .searchEverywhere: "house"

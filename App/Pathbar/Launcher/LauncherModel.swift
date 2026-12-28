@@ -71,6 +71,15 @@ final class LauncherModel {
     @ObservationIgnored var column: CGFloat?
     /// Marked with Shift and the arrows: from where to where, what was marked before, and what that left marked.
     @ObservationIgnored var run: (start: String, end: String, before: [LauncherRow], after: [LauncherRow])?
+    // What was copied: see LauncherModel+Pasting.
+    /// What kind of thing it is, told without reading it. Nil while the panel is closed.
+    var copiedOffer: Pasted.Offer?
+    /// How often the clipboard had changed when it was looked at.
+    var copiedSeen: Int?
+    /// What was last made into a file, and where. It is not offered there again.
+    var copiedUsed: (count: Int, folder: String)?
+    @ObservationIgnored var copiedWatch: Task<Void, Never>?
+
     /// Shown in place of the list and the preview when there are no rows.
     private(set) var empty: EmptyScreen?
     /// The highlighted one of its choices.
@@ -193,7 +202,7 @@ final class LauncherModel {
     @ObservationIgnored var isReopening = false
     @ObservationIgnored var left: String?
     /// The names alone, without what files say.
-    @ObservationIgnored private var shown = LauncherList()
+    @ObservationIgnored private(set) var shown = LauncherList()
     /// The list was to be made again while a name was being written in it.
     @ObservationIgnored private(set) var isHeldBack = false
     /// A file renamed in a search stays in sight until the next key, though its new name may not fit what was typed.
@@ -309,6 +318,7 @@ final class LauncherModel {
         selection = nav.text.isEmpty ? nil : everything
         isAskingFinder = overFinder
         if overFinder { clear() }
+        watchClipboard()
         refresh()
         findGone()
         findArrived()
@@ -335,6 +345,7 @@ final class LauncherModel {
         waiting = []
         isAskingFinder = false
         isOpen = false
+        forgetClipboard()
         forgetFiles()
         (menu, dropMenu, kind) = (nil, nil, nil)
         // What is still on its way is not for the next showing.
@@ -572,7 +583,7 @@ final class LauncherModel {
         let list = isInside ? shown : builder.with(beside.found, after: shown, keeping: keepsHighlight ? selected?.hit?.path : nil)
         (rows, this) = (list.rows, list.this)
         reading = outcome.reading
-        show(rows.isEmpty ? list.empty.map { $0.takesFiles ? $0.offering(copied: outside.copiedFiles()) : $0 } : nil)
+        show(rows.isEmpty ? list.empty.map(offeringCopied) : nil)
         lay(out: list)
         // When the highlighted item is gone, the next one takes its place.
         highlighted = place(of: old, or: old == nil ? list.initial : highlighted)
@@ -588,7 +599,7 @@ final class LauncherModel {
     }
 
     /// The highlight stays on a choice that is still offered.
-    private func show(_ new: EmptyScreen?) {
+    func show(_ new: EmptyScreen?) {
         guard new != empty else { return }
         let chosen = choice?.action
         empty = new
@@ -959,6 +970,7 @@ final class LauncherModel {
         case .settings: openSettings()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
+        case .pasteAsFile: whenSettled { $0.pasteAsFile() }
         case .largest: showLargest()
         case .scripts: toggleScripts()
         case .history: toggleHistory()
@@ -974,8 +986,14 @@ final class LauncherModel {
         case .copyPath(let isOther): whenSettled { $0.copy($0.form(isOther: isOther), $0.targets) }
         case .copyItem: whenSettled { $0.copyItem($0.targets) }
         case .paste:
+            // A picture cannot go into the field, so it becomes a file.
+            lookAtClipboard()
+            if choosing == nil, let offer = copiedOffer, offer.kind == .picture, !offer.hasWords {
+                whenSettled { $0.pasteAsFile() }
+                return true
+            }
             // Files go into an empty folder. Anything else is text for the field.
-            guard nav.text.isEmpty, choosing == nil, !isSettled || empty?.takesFiles == true, outside.copiedFiles() > 0 else { return false }
+            guard nav.text.isEmpty, choosing == nil, !isSettled || empty?.takesFiles == true, outside.clipboard.files() > 0 else { return false }
             // Finder may still have to say which folder this is.
             whenSettled { if $0.nav.text.isEmpty, $0.empty?.takesFiles == true { $0.pasteFiles() } else { $0.pasteText() } }
         case .text:
@@ -1025,6 +1043,7 @@ final class LauncherModel {
             menu?.type(text)
             weigh()
         case .preview: togglePreview()
+        case .pasteAsFile: if let row = rows.first, let kind = copiedOffer?.kind, menu?.offers(.paste(kind)) == true { perform(.paste(kind), [row]) }
         case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .markSide, .showAs, .resize, .backTab, .third, .other: break
         case .settings: openSettings()
         case .front: goToFront()
@@ -1115,6 +1134,9 @@ final class LauncherModel {
             // Others were copied since: say how many first.
             offerAgain()
             if self.empty == empty { pasteFiles() }
+        case .pasteAsFile:
+            offerAgain()
+            if self.empty == empty { pasteAsFile() }
         case .openInFinder(let folder): showInFinder([LauncherRow(kind: .thisFolder, path: folder, name: builder.title(folder), isFolder: true)])
         case .putHere: choose()
         case .goUp: goUp()
@@ -1143,16 +1165,10 @@ final class LauncherModel {
         refresh()
     }
 
-    /// Files may have been copied while the panel stayed open.
-    func offerAgain() {
-        guard isOpen, isSettled, let empty = shown.empty, rows.isEmpty, empty.takesFiles else { return }
-        show(empty.offering(copied: outside.copiedFiles()))
-    }
-
-    private func pasteFiles() {
+    func pasteFiles() {
         guard let this, empty?.takesFiles == true else { return }
         if work != nil { return setNotice(Notice(text: "The last one is not finished yet.")) }
-        let paths = outside.copiedPaths()
+        let paths = outside.clipboard.paths()
         guard !paths.isEmpty else { return setNotice(Notice(text: "The copied files could not be read.")) }
         transfer(paths.map { LauncherRow(path: $0, name: ($0 as NSString).lastPathComponent, isFolder: false) }, into: this, isCopy: true)
     }
@@ -1431,8 +1447,9 @@ final class LauncherModel {
     private func openMenu(for row: LauncherRow, isProject: Bool) {
         let (rows, canChange) = ([row], !ProtectedPlaces.mustStay(row.path, home: home))
         func actions(_ state: GitState?) -> [ItemAction] {
-            offeringFront(ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject, hasHistory: hasHistory(row, state)))
+            offeringFront(ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject, hasHistory: hasHistory(row, state), copied: choosing == nil && (row.isFolder || pasteFolder != nil) ? copiedOffer?.kind : nil))
         }
+        lookAtClipboard()
         menu = ActionMenu(rows: rows, actions: actions(git.state(for: row.path)))
         askGit(about: row) { [weak self] state in
             guard let self, self.menu?.rows == rows else { return }
@@ -1590,6 +1607,7 @@ final class LauncherModel {
             refresh(background: true)
             setNotice(Notice(text: on ? "Pinned \(row.name) to the start screen." : "Unpinned \(row.name)."))
         case .make(let make): self.make(make, rows)
+        case .paste: pasteAsFile(into: row.isFolder ? row.path : nil)
         case .openWith, .smaller, .convert, .join, .trash: break
         }
     }

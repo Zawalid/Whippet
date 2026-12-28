@@ -25,7 +25,16 @@ final class Check {
     private var menuBar: StatusItemController?
     private var desk: MenuDesk?
     private var finderMenu: MenuAnswer?
-    private var copied: [String] = []
+    /// What stands in for the clipboard.
+    private var copied = Board()
+
+    private struct Board {
+        var count = 0
+        var types: [String] = []
+        var files: [String] = []
+        var picture = Data()
+        var text: String?
+    }
     /// The part of each timing before drawing: finding and listing.
     private var deciding: [Double] = []
     private var layout: [Double] = []
@@ -63,6 +72,13 @@ final class Check {
         model.keyboards = { keyboards }
         model.versionsFolder = home + "/Versions"
         model.pasteText = { print("  PASTE TEXT") }
+        // As the field would take it from the clipboard.
+        launcher.panel.pasteIntoField = { [weak self, weak panel = launcher.panel] in
+            guard let text = self?.copied.text, let field = panel?.firstResponder as? NSTextView else { return false }
+            print("  PASTE TEXT")
+            field.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            return true
+        }
         model.outside = Outside(
             open: { path, app in print("  OPEN \(path)\(app.map { " WITH " + $0.lastPathComponent } ?? "")") },
             openAt: { path, line in print("  OPEN \(path) AT \(line)") },
@@ -72,9 +88,23 @@ final class Check {
             editor: { _ in ("Zed", URL(filePath: "/Applications/Zed.app")) },
             edit: { path, line, app in print("  EDIT \(path)\(line.map { " AT \($0)" } ?? "") WITH \(app.lastPathComponent)") },
             showInFinder: { path, _, finder in print("  FINDER \(path) window \(finder?.windowID.map(String.init) ?? "none")") },
-            copy: { copied in print("  COPY \(copied)") },
-            copiedFiles: { [weak self] in self?.copied.count ?? 0 },
-            copiedPaths: { [weak self] in self?.copied ?? [] },
+            clipboard: Clipboard(
+                count: { [weak self] in self?.copied.count ?? 0 },
+                types: { [weak self] in self?.copied.types ?? [] },
+                files: { [weak self] in self?.copied.files.count ?? 0 },
+                // As macOS tells it, without showing the text.
+                isLink: { [weak self] in self?.copied.text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("http") && !$0.contains(" and ") } ?? false },
+                paths: { [weak self] in self?.copied.files ?? [] },
+                picture: { [weak self] type in print("  READ CLIPBOARD \(type)"); return self?.copied.picture },
+                text: { [weak self] in print("  READ CLIPBOARD text"); return self?.copied.text },
+                write: { copied in print("  COPY \(copied)") }),
+            // The same name on every day.
+            now: { Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 14, minute: 3)) ?? Date() },
+            paste: { [isOurs] copied, folder, date, progress, isStopped in
+                print("  PASTE INTO \(folder)")
+                guard isOurs(folder + "/") else { return .failure(.disk(.notAllowed)) }
+                do throws(Pasted.Failure) { return .success(try Pasted.make(copied, in: folder, at: date, progress: progress, isStopped: isStopped)) } catch { return .failure(error) }
+            },
             searchInFinder: { words in print("  FIND \(words)") },
             browse: { page in print("  BROWSE \(page.absoluteString)") },
             openAccessSettings: { print("  ACCESS SETTINGS") },
@@ -152,6 +182,18 @@ final class Check {
             try? FileManager.default.removeItem(at: store)
             exit(0)
         }
+    }
+
+    private func copy(_ types: [String], files: [String] = [], picture: Data = Data(), text: String? = nil) {
+        copied = Board(count: copied.count + 1, types: types, files: files, picture: picture, text: text)
+    }
+
+    /// A small picture of this kind.
+    private func sample(_ kind: String) -> Data {
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        guard let image else { return Data() }
+        if kind == "tiff" { return image.tiffRepresentation ?? Data() }
+        return image.representation(using: kind == "jpeg" ? .jpeg : kind == "gif" ? .gif : .png, properties: [:]) ?? Data()
     }
 
     private func run(_ step: String, _ launcher: LauncherController, _ showSettings: () -> Void) async {
@@ -255,7 +297,16 @@ final class Check {
             if isOurs(home + "/" + value) { try? FileManager.default.setAttributes([.posixPermissions: parts[0] == "lock" ? 0 : 0o755], ofItemAtPath: home + "/" + value) }
         // A folder whose names cannot be changed, though it can be read. `unlock` takes that back.
         case "freeze": if isOurs(home + "/" + value) { try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: home + "/" + value) }
-        case "copied": copied = value.split(separator: "|").map { home + "/" + $0 }
+        case "copied": copy(["public.file-url"], files: value.split(separator: "|").map { home + "/" + $0 })
+        // `\n` in the text is a new line. `copied-secret` is as a password manager puts it, `copied-ours` as Pathbar does.
+        case "copied-text", "copied-secret", "copied-link", "copied-ours":
+            let marks = parts[0] == "copied-secret" ? ["org.nspasteboard.ConcealedType"] : parts[0] == "copied-link" ? ["public.url"] : parts[0] == "copied-ours" ? [Pasted.ours] : []
+            copy(marks + ["public.utf8-plain-text"], text: value.replacingOccurrences(of: "\\n", with: "\n"))
+        // `copied-picture:png`, or `tiff`, `jpeg`, `gif`, `pdf`; `huge` is over the limit, `both` has words beside it.
+        case "copied-picture":
+            let type = value == "gif" ? "com.compuserve.gif" : value == "pdf" ? "com.adobe.pdf" : "public." + (value == "huge" || value == "both" ? "png" : value)
+            copy([type] + (value == "both" ? ["public.utf8-plain-text"] : []), picture: value == "huge" ? Data(count: Pasted.limit + 1) : sample(value), text: value == "both" ? "seen" : nil)
+        case "copied-nothing": copy([])
         case "template":
             let folder = store.appending(path: "Templates")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -447,6 +498,7 @@ final class Check {
         if let work = model.work { print("  work \(work.title) \(work.amount ?? "")") }
         if !model.marks.isEmpty { print("  marked \(model.marks.map(\.name))") }
         if let renaming = model.renaming { print("  renaming \(renaming.row.name)") }
+        if let paste = model.pasteButton { print("  button \(paste)") }
         if let large = model.large { print("  large \((large as NSString).lastPathComponent)") }
         if let choosing = model.choosing { print("  choosing \(choosing.title)") }
         if model.isOnFolder { print("  on the folder itself") }
@@ -522,7 +574,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "shift-cmd-v": ("v", 9, [.command, .shift]), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-3": ("3", 20, .command), "shift-tab": ("\u{19}", 48, .shift), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

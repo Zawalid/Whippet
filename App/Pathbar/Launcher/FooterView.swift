@@ -9,6 +9,10 @@ struct FooterView: View {
         HStack(spacing: 10) {
             // Its menu is for the list, which is not there while several are renamed.
             WherePill(model: model).allowsHitTesting(model.batch == nil)
+            // A message needs the room, and is about what was just done.
+            if let title = model.pasteButton, model.notice == nil, model.work?.isShown != true {
+                PasteButton(title: title, hasWords: model.copiedOffer?.hasWords == true) { model.whenSettled { $0.pasteAsFile() } }
+            }
             if let notice = model.notice {
                 if notice.detail != nil || notice.undoes {
                     MadeView(notice: notice, hasKey: model.canUndoByKey, help: model.undoHelp) { model.undoByButton() }
@@ -110,6 +114,8 @@ private struct WherePill: View {
     @State private var isHovered = false
 
     var body: some View {
+        // In a small panel the button to paste needs some of the room of these names.
+        let room = model.pasteButton == nil ? 760 : model.layout.size.width
         // An empty folder has choices of its own, which are not for the folder itself.
         let isLit = model.isOnFolder && !model.isAside && model.marks.isEmpty && (model.empty == nil || model.choosing != nil)
         Button { model.toggle(.panel) } label: {
@@ -120,9 +126,9 @@ private struct WherePill: View {
                 } else {
                     let folder = model.nav.listed ?? model.home
                     ItemIcon(path: folder, name: name(folder), isFolder: true, size: 20)
-                    Text(model.nav.listed == nil ? "Everywhere" : name(folder)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170).fixedSize(horizontal: true, vertical: false)
-                    if model.nav.listed != nil, !model.isAside, let branch = model.git.here?.branch {
-                        Text(branch).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle).frame(maxWidth: 110).fixedSize(horizontal: true, vertical: false)
+                    Text(model.nav.listed == nil ? "Everywhere" : name(folder)).lineLimit(1).truncationMode(.middle).frame(maxWidth: room < 760 ? 90 : 170).fixedSize(horizontal: true, vertical: false)
+                    if model.nav.listed != nil, !model.isAside, room >= 600, let branch = model.git.here?.branch {
+                        Text(branch).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle).frame(maxWidth: room < 760 ? 60 : 110).fixedSize(horizontal: true, vertical: false)
                             .accessibilityLabel("branch \(branch)")
                     }
                 }
@@ -144,6 +150,38 @@ private struct WherePill: View {
     }
 
     private func name(_ folder: String) -> String { folder == model.home ? "Home" : folder == "/" ? "Macintosh HD" : (folder as NSString).lastPathComponent }
+}
+
+/// Makes a file of what is copied, in the folder shown.
+private struct PasteButton: View {
+    let title: String
+    let hasWords: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.on.clipboard").font(.system(size: 13, weight: .medium))
+                // Where there is little room the sign says the rest.
+                ViewThatFits(in: .horizontal) {
+                    Text(title).fixedSize()
+                    Text("Paste").fixedSize()
+                }
+            }
+            .font(.system(size: 13.5))
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 13)
+            .frame(height: Theme.footerHeight)
+            .background(isHovered ? Theme.highlight : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .modifier(FloatingPill())
+        .onHover { isHovered = $0 }
+        .help("\(title) here (\(hasWords ? "⇧⌘V" : "⌘V"))")
+        .accessibilityLabel(title)
+    }
 }
 
 /// The full name of the highlighted picture, and what else there is to say about it.

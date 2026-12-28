@@ -12,6 +12,8 @@ public struct EmptyScreen: Equatable, Sendable {
         case showAllTypes
         case newFile
         case paste
+        /// What was copied, as a new file here.
+        case pasteAsFile
         case openInFinder(String)
         /// What is being moved or copied goes into the folder shown.
         case putHere
@@ -55,11 +57,20 @@ public struct EmptyScreen: Equatable, Sendable {
     /// Whether files that were copied can be put here.
     public var takesFiles: Bool { choices.contains { $0.action == .newFile } }
 
-    /// Offers to paste, when files were copied.
-    public func offering(copied count: Int) -> EmptyScreen {
-        guard count > 0, let place = choices.firstIndex(where: { $0.action == .newFile }) else { return self }
+    /// Offers to paste, when something was copied. `count` is how many files, which win over anything else.
+    public func offering(copied count: Int, or other: Pasted.Offer? = nil) -> EmptyScreen {
+        guard let place = choices.firstIndex(where: { $0.action == .newFile }) else { return self }
+        let choice: Choice
+        if count > 0 {
+            choice = Choice(.paste, "Paste \(count == 1 ? "1 file" : "\(count) files") here", short: "Paste", keys: ["⌘", "V"])
+        } else if let other, let title = other.kind.title {
+            // With text copied, Command-V is for the field.
+            choice = Choice(.pasteAsFile, title, short: "Paste", keys: other.hasWords ? ["⇧", "⌘", "V"] : ["⌘", "V"])
+        } else {
+            return self
+        }
         var screen = self
-        screen.choices.insert(Choice(.paste, "Paste \(count == 1 ? "1 file" : "\(count) files") here", short: "Paste", keys: ["⌘", "V"]), at: place + 1)
+        screen.choices.insert(choice, at: place + 1)
         return screen
     }
 }

@@ -28,19 +28,15 @@ struct Outside {
         case (nil, false): NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
-    var copy: (Copied) -> Void = { copied in
-        NSPasteboard.general.clearContents()
-        switch copied {
-        case .text(let text): NSPasteboard.general.setString(text, forType: .string)
-        case .items(let paths): NSPasteboard.general.writeObjects(paths.map { URL(filePath: $0) as NSURL })
-        case .item(let path): NSPasteboard.general.writeObjects([URL(filePath: path) as NSURL])
-        }
-    }
-    /// How many files were copied, in Finder or here. Only asks what kind of thing was copied, not what it is.
-    var copiedFiles: () -> Int = { NSPasteboard.general.pasteboardItems?.count { $0.types.contains(.fileURL) } ?? 0 }
-    var copiedPaths: () -> [String] = {
-        let found = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-        return (found ?? []).compactMap { ($0 as? NSURL)?.filePathURL?.path(percentEncoded: false) }.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+    var clipboard = Clipboard()
+    func copy(_ copied: Copied) { clipboard.write(copied) }
+    /// The time a pasted file is named after.
+    var now: () -> Date = { Date() }
+    /// What was copied, as a new file. Never on the main thread.
+    var paste: @Sendable (
+        _ copied: Pasted.Copied, _ folder: String, _ date: Date, _ progress: @escaping @Sendable (Int64, Int64) -> Void, _ isStopped: @escaping @Sendable () -> Bool
+    ) -> Result<Pasted.Made, Pasted.Failure> = { copied, folder, date, progress, isStopped in
+        do throws(Pasted.Failure) { return .success(try Pasted.make(copied, in: folder, at: date, progress: progress, isStopped: isStopped)) } catch { return .failure(error) }
     }
     /// Opens a Finder window with everything macOS finds for this.
     var searchInFinder: (_ words: String) -> Void = { words in NSWorkspace.shared.showSearchResults(forQueryString: words) }

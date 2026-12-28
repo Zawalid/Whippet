@@ -207,6 +207,7 @@ struct ActionsView: View {
         case .copyPath(.fromProject): "folder.badge.gearshape"
         case .copyItem: "square.on.square"
         case .copyText: "text.viewfinder"
+        case .paste: "doc.on.clipboard"
         case .pin(let on): on ? "pin" : "pin.slash"
         case .openOnGitHub: "arrow.up.right.square"
         case .copyGitHubLink: "link.badge.plus"

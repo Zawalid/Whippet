@@ -33,6 +33,8 @@ public enum ItemAction: Equatable, Sendable {
     case showScript, scriptFolder, forgetRun
     /// These have a page of their own, with what it would weigh.
     case smaller, convert, join
+    /// What was copied, as a new file in this folder.
+    case paste(Pasted.Kind)
     /// New files from it. The original stays.
     case make(Make)
     case copyPath(CopyForm)
@@ -79,6 +81,7 @@ public enum ItemAction: Equatable, Sendable {
         case .convert: "Convert to"
         case .join: "Join PDFs"
         case .make(let make): make.title(count: 1)
+        case .paste(let kind): kind.title ?? "Paste"
         case .copyPath(.plain): "Copy path"
         case .copyPath(.quoted): "Copy path for the shell"
         case .copyPath(.fromProject): "Copy path from the project"
@@ -99,7 +102,7 @@ public enum ItemAction: Equatable, Sendable {
     public var group: Int {
         switch self {
         case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
-        case .smaller, .convert, .join, .make: 1
+        case .smaller, .convert, .join, .make, .paste: 1
         case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyMessage, .copyCommit: 2
         case .trash, .forgetRun: 3
         }
@@ -115,8 +118,8 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
-    /// `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, `isProject` says that it likely has something to run, and `hasHistory` that it was committed. What can be done with a row, in the order it is shown.
-    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false, hasHistory: Bool = false) -> [ItemAction] {
+    /// `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, `isProject` says that it likely has something to run, and `hasHistory` that it was committed, and `copied` what could be pasted from here. What can be done with a row, in the order it is shown.
+    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false, hasHistory: Bool = false, copied: Pasted.Kind? = nil) -> [ItemAction] {
         if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
@@ -128,6 +131,8 @@ public enum ItemAction: Equatable, Sendable {
         // What was made since the last commit cannot be there.
         let isOnGitHub = git?.github != nil && git?.mark(for: row.path, isFolder: row.isFolder) != .file(.new)
         if isOnGitHub { list.append(.openOnGitHub) }
+        // Into the folder itself, or for a file into the one it is shown in.
+        if let copied, copied.title != nil { list.append(.paste(copied)) }
         list += Make.actions(for: [row], canZip: row.isItem ? row.path != "/" : row.kind == .thisFolder && canChange)
         list += [.copyPath(.plain), .copyPath(.quoted), .copyPath(.fromProject), .copyItem(isFolder: row.isFolder)]
         if !row.isFolder, InsideKind.pictures.contains((row.name as NSString).pathExtension.lowercased()) { list.append(.copyText) }
