@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.isNewest = { [preferences, home = model.home] in preferences.isNewestFirst($0, home: home) }
         model.setNewest = { [preferences] in preferences.setNewestFirst($0, $1) }
         model.openSettings = { [weak self] in self?.showSettings() }
+        model.opensInFront = { [preferences] in preferences.opensFrontProject }
         inside.changed = { [weak model] in model?.insideChanged() }
         search.changed = { [weak model] in model?.indexChanged() }
         preferences.changed = { [weak self] in self?.preferencesChanged() }
@@ -57,6 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let check { return check.run(launcher, search, finderMenu.desk, showSettings: { [weak self] in self?.showSettings() }, menuBar: makeStatusItem) }
 
         model.checksAccess = { FullDiskAccess.isGranted }
+        // Only here: a check never looks at what the owner has open.
+        model.findFront = { [weak model] asked in
+            guard let model else { return false }
+            return FrontService.look(home: model.home, rules: model.search.rules, hasAccess: model.hasFullDiskAccess) { model.frontFound($0, asked: asked) }
+        }
         model.arrivalFolders = { [home = model.home] in Self.arrivalFolders(home) }
         statusItem = makeStatusItem()
         hotKeys = HotKeys { [weak self] in self?.pressed($0) }

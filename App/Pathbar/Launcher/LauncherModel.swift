@@ -138,6 +138,15 @@ final class LauncherModel {
     private(set) var edits = 0
     var selection: NSRange?
 
+    // The project in front: see LauncherModel+Front.
+    /// Nil until it is known.
+    var front: FrontFound?
+    @ObservationIgnored var frontQuestion = FrontQuestion()
+    /// Looks for them and answers with `frontFound`. False when there is nothing to look at.
+    @ObservationIgnored var findFront: (_ asked: Int) -> Bool = { _ in false }
+    /// Settings ask to open in the project in front straight away.
+    @ObservationIgnored var opensInFront: () -> Bool = { false }
+
     // Several files, renaming and moving: see LauncherModel+Files.
     /// Marked items, in the order they were marked. They stay while typing and walking to other folders.
     var marks: [LauncherRow] = [] {
@@ -289,6 +298,8 @@ final class LauncherModel {
         leftBefore = nil
         isReopening = true
         (contents, menu, dropMenu, finder, waiting) = (nil, nil, nil, nil, [])
+        // Before the list is made: one from an earlier showing must not be in it.
+        front = nil
         setNotice(nil)
         large = nil
         use(hasAccess: checksAccess())
@@ -311,6 +322,7 @@ final class LauncherModel {
             // Something typed at once was searched without them.
             if !self.nav.query.isEmpty { self.refresh(background: self.isSettled) }
         }
+        lookFront(isForOpening: folder == nil, isOverFinder: overFinder)
         return session
     }
 
@@ -325,6 +337,8 @@ final class LauncherModel {
         isOpen = false
         forgetFiles()
         (menu, dropMenu, kind) = (nil, nil, nil)
+        // What is still on its way is not for the next showing.
+        (front, frontQuestion) = (nil, FrontQuestion(asked: frontQuestion.asked + 1))
         large = nil
         isKept = false
         preview.clear()
@@ -408,7 +422,7 @@ final class LauncherModel {
         lookBesideNames(background: background)
         if nav.listed == nil, nav.query.isEmpty, kind == nil {
             contents = nil
-            if choosing == nil, showsReading, case .reading(let count) = search.status {
+            if choosing == nil, showsReading, front?.projects.isEmpty != false, case .reading(let count) = search.status {
                 var list = LauncherList()
                 list.empty = builder.reading(count)
                 return apply(ListJob.Outcome(list: list), keepsHighlight: background)
@@ -418,7 +432,7 @@ final class LauncherModel {
                 return apply(ListJob.Outcome(list: builder.folders(places)), keepsHighlight: background)
             }
             let recent = usage.value.recent().filter { !goneFromRecent.contains($0.path) }
-            return apply(ListJob.Outcome(list: builder.start(pinned: usage.value.pinned, recent: recent, arrived: arrived)), keepsHighlight: background)
+            return apply(ListJob.Outcome(list: builder.start(pinned: usage.value.pinned, recent: recent, arrived: arrived, front: front)), keepsHighlight: background)
         }
         let folder = nav.listed
         if contents?.folder != folder { contents = nil }
@@ -534,6 +548,11 @@ final class LauncherModel {
         lay(out: list)
         highlighted = place(of: old, or: index)
         followHighlight()
+    }
+
+    /// The list is one of its own now, not the one that was left.
+    func forgetStart() {
+        (contents, left, isReopening, isInside, showsSoFar, insideBefore, selection) = (nil, nil, false, false, false, nil, nil)
     }
 
     private func clear() {
@@ -830,7 +849,7 @@ final class LauncherModel {
         if isSettled { action(self) } else { waiting.append(action) }
     }
 
-    private func enter(_ row: LauncherRow) {
+    func enter(_ row: LauncherRow) {
         record(row, opened: false)
         nav.goIn(row.path)
         contents = nil
@@ -868,9 +887,19 @@ final class LauncherModel {
     /// False when the key belongs to the text field.
     func handle(_ key: LauncherKey) -> Bool {
         isSpaceUsed = true
+        // Typing goes along to where the panel opens; any other key is for what is listed now.
+        switch key {
+        case .text: break
+        case .erase where !nav.text.isEmpty: break
+        default: frontQuestion.isTouched = true
+        }
         if renaming != nil { return handleRenaming(key) }
         if let menu {
             handleInMenu(key, menu.rows)
+            return true
+        }
+        if key == .front, batch == nil, asking == nil {
+            goToFront()
             return true
         }
         if dropMenu != nil, handleInDropMenu(key) { return true }
@@ -913,6 +942,7 @@ final class LauncherModel {
         case .moveTo: whenSettled { $0.startChoosing($0.targets, isCopy: false) }
         case .undo: return undo()
         case .enter: whenSettled { $0.enterHighlighted() }
+        case .front: break
         case .up: goUp()
         case .erase(let isHeld):
             if !nav.text.isEmpty { return false }
@@ -997,6 +1027,7 @@ final class LauncherModel {
         case .preview: togglePreview()
         case .enter, .up, .editPath, .selectAll, .stepIn, .stepOut, .scroll, .page, .mark, .undo, .paste, .changes, .previousFind, .inside, .markSide, .showAs, .resize, .backTab, .third, .other: break
         case .settings: openSettings()
+        case .front: goToFront()
         case .keepOpen: toggleKept()
         case .newest: toggleNewest()
         case .largest: if rows.count == 1, rows[0].isFolder { perform(.space, rows) }
@@ -1038,6 +1069,7 @@ final class LauncherModel {
         if menu != nil || dropMenu != nil || asking != nil { return closeMenus() }
         if renaming != nil { return cancelRenaming() }
         guard isSettled, rows.indices.contains(index) else { return }
+        frontQuestion.isTouched = true
         if scripts != nil { return clickScript(index) }
         if history != nil {
             highlight(index)
@@ -1068,6 +1100,7 @@ final class LauncherModel {
 
     func choose(at index: Int) {
         guard isSettled, let empty, empty.choices.indices.contains(index) else { return }
+        frontQuestion.isTouched = true
         choiceIndex = index
         asksToOpen = false
         switch empty.choices[index].action {
@@ -1383,7 +1416,7 @@ final class LauncherModel {
         stopWeighing()
         let canChange = rows.allSatisfy { !ProtectedPlaces.mustStay($0.path, home: home) }
         if rows.count > 1 {
-            menu = ActionMenu(rows: rows, actions: ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange))
+            menu = ActionMenu(rows: rows, actions: offeringFront(ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange)))
             return
         }
         let (row, home, asked, number) = (rows[0], home, session, generation)
@@ -1398,13 +1431,17 @@ final class LauncherModel {
     private func openMenu(for row: LauncherRow, isProject: Bool) {
         let (rows, canChange) = ([row], !ProtectedPlaces.mustStay(row.path, home: home))
         func actions(_ state: GitState?) -> [ItemAction] {
-            ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject, hasHistory: hasHistory(row, state))
+            offeringFront(ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject, hasHistory: hasHistory(row, state)))
         }
         menu = ActionMenu(rows: rows, actions: actions(git.state(for: row.path)))
         askGit(about: row) { [weak self] state in
             guard let self, self.menu?.rows == rows else { return }
             self.menu?.offer(actions(state))
         }
+    }
+
+    private func offeringFront(_ actions: [ItemAction]) -> [ItemAction] {
+        front.map { ItemAction.offering($0, in: nav.folder, among: actions, title: builder.title) } ?? actions
     }
 
     func open(_ new: ActionMenu) {
@@ -1504,6 +1541,7 @@ final class LauncherModel {
         guard let row = rows.first else { return }
         switch action {
         case .goIn: enter(row)
+        case .front(let path, _, _): goToFront(path)
         case .open: if rows.count > 1 { openAll(rows, isConfirmed: false) } else if row.hit != nil { openInside(row) } else { openFile(row, with: nil) }
         case .openInFinder, .showInFinder: showInFinder(rows)
         case .run(let command): run(command, rows)

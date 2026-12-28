@@ -157,6 +157,13 @@ histories() {
   (cd "$past" && find . -type f -exec stat -f '%N %z %m %p' {} + | sort) >"$1/../before"
 }
 
+# Projects that an app in front has open: Shop and Embers. Plain is in none.
+fronts() {
+  mkdir -p "$1"/Work/{Shop/{.git,src},Plain} "$1/Personal/Projects/Embers"
+  echo '{}' >"$1/Personal/Projects/Embers/package.json"
+  touch "$1"/Work/Shop/{readme.md,src/main.swift}
+}
+
 check() {
   local name="$1" options="$2" script="$3" home
   [[ "$name" == *"$ONLY"* ]] || return 0
@@ -172,6 +179,7 @@ check() {
   [[ "$name" == make-long* ]] && head -c 150000000 /dev/urandom >"$home/Documents/Making/Trip/film.bin"
   [[ "$name" == space-* ]] && weights "$home/Work"
   [[ "$name" == script-* ]] && runnables "$home/Work"
+  [[ "$name" == front-* ]] && fronts "$home"
   [[ "$name" == history-* ]] && histories "$home/Work"
   HOMES+=("$home")
   {
@@ -668,6 +676,38 @@ run() {
   check script-paste-lines "" "$shop;type:dev.sh;key:tab;paste:one"$'\n'"two;wait:100;key:return;wait:300" '| scripts/dev.sh one two'
   check script-over-finder "" "finder;key:cmd-e;answer:Work/Shop;wait:600;state" 'at ~/Work/Shop' 'scripts of '
   check script-typed-meanwhile "" "open;paste:~/Work;key:return;key:cmd-e;type:sh;wait:400;state" 'STATE open'
+  # The project open in the app in front. `front` stands in for the answer about it.
+  local warp="front:Warp|Work/Shop|Personal/Projects/Embers"
+  check front-offer "" "open;$warp;state;sections" 'front Warp ["Shop", "Embers"] button Shop' 'SECTION Open in Warp' 'rows ["Shop", "Embers", "Home"' 'STATE open at start'
+  check front-first-list "" "open;state" 'STATE open at start' 'no:front' 'no:Open in'
+  check front-late "" "open;open;late-$warp;state" 'no:front Warp' 'no:rows ["Shop"'
+  check front-closed "" "open;key:esc;$warp;state;open;state" 'STATE closed' 'no:front Warp'
+  check front-keys "" "open;$warp;key:cmd-j;state;key:cmd-j;state;key:cmd-j;state" 'at ~/Work/Shop text "" highlight "src"' 'at ~/Personal/Projects/Embers' '["Shop", "Embers"] button Embers'
+  check front-back "" "open;$warp;key:cmd-j;key:cmd-up;state;key:esc;state" 'at ~/Work text "" highlight "Shop"' 'STATE closed'
+  check front-deeper "" "open;paste:~/Work/Shop/src;key:return;$warp;state;key:cmd-j;state" 'at ~/Work/Shop/src' 'button Embers' 'at ~/Personal/Projects/Embers'
+  check front-only "" "open;paste:~/Work/Shop/src;key:return;front:Warp|Work/Shop;state;key:cmd-j;state" 'front Warp ["Shop"]' 'notice You are in Shop, the only project open in Warp.' 'at ~/Work/Shop/src' 'no:button'
+  check front-none "" "open;front:Warp;state;key:cmd-j;state" 'notice No project was found in Warp.' 'no:button' 'no:Open in'
+  check front-asked-early "" "open;key:cmd-j;state;$warp;wait:200;state" 'notice Still looking at the app in front.' 'at ~/Work/Shop'
+  check front-asked-early-moved "" "open;key:cmd-j;paste:~/Work;key:return;$warp;wait:200;state" 'STATE open at ~/Work text' 'no:at ~/Work/Shop'
+  check front-over-finder "" "finder;answer:Documents;key:cmd-j;state" 'notice Over Finder, the panel starts in Finder'"'"'s folder.' 'at ~/Documents'
+  check front-row "" "open;$warp;key:up;key:up;key:return;state" 'at ~/Work/Shop'
+  check front-menu "" "open;$warp;key:cmd-k;state;type:go to emb;key:return;wait:200;state" '"Go to Shop", "Go to Embers"' 'at ~/Personal/Projects/Embers'
+  check front-menu-in-folder "" "open;paste:~/Work;key:return;$warp;key:cmd-k;state;key:cmd-j;wait:200;state" '"Go to Shop"' 'at ~/Work/Shop'
+  check front-button "" "open;$warp;wait:400;click:588,32;wait:300;state" 'at ~/Work/Shop'
+  check front-menu-key "" "open;$warp;key:cmd-k;key:cmd-j;wait:200;state" 'at ~/Work/Shop' 'no:menu ['
+  check front-opened-anew "" "open;$warp;open;state" 'no:front Warp' 'no:rows ["Shop"'
+  check front-gone "" "open;$warp;vanish:Work/Shop;key:cmd-j;wait:300;state" 'Shop is no longer there.' 'STATE open at start'
+  check front-from-scripts "" "open;paste:~/Personal/Projects/Embers;key:return;key:cmd-e;wait:500;$warp;key:cmd-j;wait:300;state" 'at ~/Work/Shop text ""' 'no:scripts of'
+  # What was left is kept unless settings say otherwise, and what was highlighted stays highlighted.
+  check front-left-off "" "open;paste:~/Documents;key:return;key:esc;open;$warp;state" 'at ~/Documents' 'button Shop'
+  check front-highlight-stays "" "open;key:down;$warp;state;key:return;state" 'rows ["Shop", "Embers", "Home", "Desktop"' 'highlight "Desktop"' 'at ~/Desktop'
+  check front-not-twice "" "open;type:shop;key:return;wait:200;key:esc;open;key:cmd-a;key:back;key:cmd-up;key:cmd-up;key:cmd-up;$warp;state" 'rows ["Shop", "Embers", "Home"' 'no:SECTION Recent'
+  check front-straight "" "straight;open;$warp;state;key:cmd-up;state" 'at ~/Work/Shop text "" highlight "src"' 'at ~/Work text "" highlight "Shop"'
+  check front-straight-keeps "" "open;paste:~/Work/Shop/src;key:return;key:esc;straight;open;$warp;state" 'at ~/Work/Shop/src' 'button Embers'
+  check front-straight-typed "" "straight;open;type:read;$warp;wait:200;state" 'at ~/Work/Shop text "read" highlight "readme.md"'
+  check front-straight-moved "" "straight;open;paste:~/Documents;key:return;key:esc;open;key:down;$warp;state" 'at ~/Documents' 'button Shop'
+  check front-straight-none "" "straight;open;front:Warp;state" 'STATE open at start' 'no:notice'
+  check front-kept-again "" "open;key:cmd-p;$warp;front-again;state;front:Code|Work/Plain;state" 'front Code ["Plain"] button Plain' 'rows ["Plain"'
   # Undoing Move to Trash.
   check trash-undo "" "open;type:contract;key:cmd-k;type:trash;key:return;key:return;wait:300;key:back;key:cmd-a;key:back;wait:100;key:cmd-z;wait:400;state;type:contract;wait:300;state" 'Put back Contract.pdf.' 'rows ["Contract.pdf"'
   check trash-undo-taken "" "$docs;key:down;key:cmd-k;type:trash;key:return;key:return;wait:300;put:Documents/Contract.pdf;key:cmd-z;wait:400;state;read:Documents/Contract.pdf" 'Put back Contract.pdf as Contract 2.pdf.' '"Contract 2.pdf"' 'READ kept'

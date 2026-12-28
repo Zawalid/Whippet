@@ -2,7 +2,7 @@ import AppKit
 import PathbarCore
 
 enum LauncherKey: Equatable {
-    case close, run, finder, enter, backTab, third, up, editPath, actions, settings, copyItem, keepOpen, newest, largest, scripts, history, changes, previousFind, inside, rename, moveTo, undo, paste
+    case close, run, finder, enter, backTab, third, up, editPath, actions, settings, copyItem, keepOpen, newest, largest, scripts, history, front, changes, previousFind, inside, rename, moveTo, undo, paste
     /// Marks the highlighted item and moves on.
     case mark(Int, isHeld: Bool)
     /// The pane beside the list, and the large preview over the panel.
@@ -314,6 +314,7 @@ final class LauncherPanel: NSPanel {
         case ("s", .command): return .largest
         case ("e", .command): return .scripts
         case ("t", .command): return .history
+        case ("j", .command): return .front
         case ("g", .command): return .changes
         case ("g", [.command, .shift]): return .previousFind
         case ("f", .command): return .inside

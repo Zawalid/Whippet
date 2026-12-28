@@ -92,7 +92,7 @@ private struct HeaderView: View {
             if let words = model.scripts?.words {
                 ScriptOpening(script: words.row.script)
             } else if !model.nav.isPath, let folder = model.nav.folder {
-                PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", action: { model.editPath() })
+                PathPrefix(text: folder == "/" ? "/" : PathForms.display(folder, home: model.home) + "/", most: min(320, max(120, model.layout.size.width - 490)), action: { model.editPath() })
                 if let history = model.history, let name = history.commits == nil ? history.file.name : history.commits?.opened?.title {
                     Text(name).foregroundStyle(Theme.accentText).lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: 300, alignment: .leading).fixedSize(horizontal: true, vertical: false).padding(.trailing, 6)
@@ -111,14 +111,23 @@ private struct HeaderView: View {
                     }
                 }
             let offer = model.historyOffer
+            let front = model.frontTarget
+            // The name of the project in front takes room too. In a narrow panel it is cut short inside a folder, and
+            // left to the help behind a long path.
+            let isNarrow = model.layout.size.width < 760
+            let room: CGFloat = !isNarrow ? 130 : model.nav.folder == nil ? 96 : PathForms.display(model.nav.folder ?? "", home: model.home).count > 16 ? 0 : 56
+            let taken: CGFloat = front == nil ? 0 : 150
             // What is typed needs the room more than these need their names.
-            let isTight = model.nav.folder != nil && model.layout.size.width < (offer == .none ? 860 : 980)
+            let isTight = model.nav.folder != nil && model.layout.size.width < (offer == .none ? 860 : 980) + taken
+            if let front, let app = model.front?.app {
+                FrontButton(name: model.builder.title(front.path), app: app, room: room) { _ = model.handle(.front) }.padding(.leading, 8)
+            }
             if model.history != nil || offer != .none {
                 if let project = model.widerProject { WholeHistoryButton(project: project) { model.widenHistory() }.padding(.leading, 8) }
                 HistoryButton(isOn: model.history != nil, isDimmed: offer == .dimmed, name: model.historyTarget?.name) { _ = model.handle(.history) }.padding(.leading, 8)
             }
             if model.scripts != nil || model.offersScripts {
-                ScriptsButton(isOn: model.scripts != nil, showsTitle: model.scripts != nil || model.layout.size.width >= 860) { _ = model.handle(.scripts) }.padding(.leading, 8)
+                ScriptsButton(isOn: model.scripts != nil, showsTitle: model.scripts != nil || model.layout.size.width >= 860 + taken) { _ = model.handle(.scripts) }.padding(.leading, 8)
             }
             if model.canFilter {
                 InsideButton(isOn: model.isInside, showsTitle: !isTight) { model.toggleInside() }.padding(.leading, 8)
@@ -170,6 +179,35 @@ private struct BackButton: View {
         .onHover { isHovered = $0 }
         .help(help)
         .accessibilityLabel(help.prefix { $0 != "(" })
+    }
+}
+
+/// Goes to the project that is open in the app in front.
+struct FrontButton: View {
+    static let symbol = "macwindow.on.rectangle"
+    let name: String
+    let app: String
+    /// The most its name may take; none is only the sign.
+    let room: CGFloat
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: Self.symbol).font(.system(size: 13, weight: .medium))
+                if room > 0 { Text(name).font(.system(size: 14)).lineLimit(1).truncationMode(.middle).frame(maxWidth: room).fixedSize(horizontal: true, vertical: false) }
+            }
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(isHovered ? Theme.highlight : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("\(name), open in \(app) (⌘J)")
+        .accessibilityLabel("Go to \(name), open in \(app)")
     }
 }
 
@@ -233,6 +271,8 @@ private struct HeaderMenuButton: View {
 /// The path you are in, dimmed, cut at its start when it is long. A click makes it text to edit.
 private struct PathPrefix: View {
     let text: String
+    /// A small panel needs the room for its buttons.
+    let most: CGFloat
     let action: () -> Void
 
     var body: some View {
@@ -241,7 +281,7 @@ private struct PathPrefix: View {
                 label.fixedSize()
                 label
             }
-            .frame(maxWidth: 320, alignment: .trailing)
+            .frame(maxWidth: most, alignment: .trailing)
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
         }

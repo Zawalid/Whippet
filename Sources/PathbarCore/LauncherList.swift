@@ -170,10 +170,14 @@ public struct ListBuilder: Sendable {
         (self.home, self.rules) = (home, rules)
     }
 
-    public func start(pinned: [Usage.Place], recent: [Usage.Place], arrived: [LauncherRow] = [], now: Date = .now) -> LauncherList {
+    public func start(pinned: [Usage.Place], recent: [Usage.Place], arrived: [LauncherRow] = [], front: FrontFound? = nil, now: Date = .now) -> LauncherList {
         var list = LauncherList()
+        // What is offered at the top is not listed again below.
+        let offered = front?.projects.map(\.path) ?? []
+        let (pinned, recent, arrived) = (pinned.filter { !offered.contains($0.path) }, recent.filter { !offered.contains($0.path) }, arrived.filter { !offered.contains($0.path) })
         let new = Set(arrived.map(\.path))
         list.sections = [
+            LauncherList.Section("Open in \(front?.app ?? "")", offered.map { row(Usage.Place(path: $0, isFolder: true)) }, counted: false),
             LauncherList.Section("Pinned", pinned.map { LauncherRow(path: $0.path, name: title($0.path), isFolder: $0.isFolder) }),
             LauncherList.Section("Just arrived", arrived.map { row in
                 LauncherRow(path: row.path, name: row.name, isFolder: row.isFolder, detail: row.date.map { DateGroups.ago($0, now: now) } ?? "")

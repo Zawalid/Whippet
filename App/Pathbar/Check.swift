@@ -56,6 +56,8 @@ final class Check {
         NSApp.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
         launcher.closesOnFocusLoss = false
         let model = launcher.model
+        // Never the real one: the steps `front` and `late-front` stand in for the answer.
+        model.findFront = { _ in true }
         // The same on every Mac.
         let keyboards = Keyboards.named(["com.apple.keylayout.ABC", "com.apple.keylayout.Arabic"])
         model.keyboards = { keyboards }
@@ -157,6 +159,16 @@ final class Check {
         let value = parts.count > 1 ? parts[1] : ""
         switch parts[0] {
         case "open": say(step, timed(launcher) { launcher.open(overFinder: false) })
+        // What the app in front has open: `front:Warp|Work/Shop|Personal/Projects/Embers`. `late-front` answers the question before.
+        case "front", "late-front":
+            let names = value.split(separator: "|").map(String.init)
+            let finder = FrontProjects(home: home, rules: launcher.model.search.rules, hasAccess: hasAccess, facts: .init(processes: { [] }, folder: { _ in nil }, typed: { _ in nil }, support: home))
+            let found = FrontFound(app: names.first ?? "Warp", projects: names.dropFirst().compactMap { finder.project(of: home + "/" + $0) })
+            launcher.model.frontFound(found, asked: launcher.model.frontQuestion.asked - (parts[0] == "late-front" ? 1 : 0))
+        // As with the setting turned on.
+        case "straight": launcher.model.opensInFront = { true }
+        // As the shortcut does with a panel that was kept open.
+        case "front-again": launcher.model.lookFrontAgain(isOverFinder: false)
         case "real-finder": say(step, timed(launcher) { launcher.open(overFinder: true) })
         case "finder":
             sessions.append(launcher.model.open(overFinder: true))
@@ -441,6 +453,7 @@ final class Check {
         if let kind = model.kind { print("  only \(kind.title)") }
         if model.isInside { print("  only inside files") }
         if model.offersScripts { print("  offers scripts") }
+        if let front = model.front { print("  front \(front.app) \(front.projects.map { ($0.path as NSString).lastPathComponent })\(model.frontTarget.map { " button " + ($0.path as NSString).lastPathComponent } ?? "")") }
         if model.historyOffer != .none { print("  offers versions\(model.historyOffer == .dimmed ? ", dimmed" : "")") }
         if let scripts = model.scripts {
             print("  scripts of \(scripts.found?.project ?? "all")\(scripts.words.map { " words for " + $0.row.script.name } ?? "")\(model.asideBar.map { " | \($0.foot.strong) | \($0.foot.rest)" } ?? "")\(model.laidOut.note.map { " | note " + $0 } ?? "")")
@@ -509,7 +522,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-3": ("3", 20, .command), "shift-tab": ("\u{19}", 48, .shift), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

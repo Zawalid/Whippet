@@ -23,6 +23,8 @@ final class Preferences {
     @ObservationIgnored var shortcutsChanged: () -> Void = {}
     /// Command-C copies the path from the project, and Option-Command-C the whole one.
     var copiesFromProject: Bool { didSet { store.set(copiesFromProject, forKey: "copiesFromProject") } }
+    /// The panel opens in the project open in the app in front, as it does over Finder. Off, it is only offered.
+    var opensFrontProject: Bool { didSet { store.set(opensFrontProject, forKey: "opensFrontProject") } }
     /// As written in settings, finished or not.
     var savedCommands: [SavedCommand] {
         didSet {
@@ -76,6 +78,7 @@ final class Preferences {
             ?? ShortcutList.first(open: shortcut("barShortcut"), warp: shortcut("warpShortcut"))
         newestFolders = store.dictionary(forKey: "newestFirst") as? [String: Bool] ?? [:]
         copiesFromProject = store.bool(forKey: "copiesFromProject")
+        opensFrontProject = store.bool(forKey: "opensFrontProject")
         let saved = store.data(forKey: "commands").flatMap { try? JSONDecoder().decode([SavedCommand].self, from: $0) }
             ?? CommandList.first(
                 // Before commands could be edited, only editors were chosen.

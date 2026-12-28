@@ -148,6 +148,7 @@ struct ActionsView: View {
         case .space: "⌘S"
         case .scripts: "⌘E"
         case .history: "⌘T"
+        case .front(let path, _, _): path == model.frontTarget?.path ? "⌘J" : nil
         case .openVersion, .showFiles: "↩"
         case .copyMessage: "⌘C"
         case .copyVersion: "⌘C"
@@ -182,6 +183,7 @@ struct ActionsView: View {
     private func symbol(_ action: ItemAction) -> String {
         switch action {
         case .goIn, .open: "arrow.right"
+        case .front: FrontButton.symbol
         case .openWith: "square.grid.2x2"
         case .quickLook: "eye"
         case .folderSize: "scalemass"

@@ -84,6 +84,10 @@ struct SettingsView: View {
                         .labelsHidden().fixedSize()
                     }
                     separator
+                    line("Open in the project in front", "As over Finder, for the project open in your terminal or editor. Off, it is only offered.") {
+                        toggle("Open in the project in front", isOn: $preferences.opensFrontProject)
+                    }
+                    separator
                     line("Size and place", "A double-click at the top of the panel does this too.") { Button("Reset") { layout.reset() } }
                 }
                 section("Paths")

@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "Inside", targets: ["Inside"]),
     ],
     targets: [
-        .target(name: "PathbarCore", dependencies: ["FileIndex", "FinderLink"]),
+        .target(name: "PathbarCore", dependencies: ["FileIndex", "FinderLink"], linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "FileIndex"),
         .target(name: "FinderLink"),
         .target(name: "Inside", dependencies: ["FileIndex", "PathbarCore"], linkerSettings: [.linkedLibrary("sqlite3")]),

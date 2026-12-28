@@ -8,6 +8,8 @@ public enum CopyForm: Equatable, Sendable, CaseIterable {
 /// One entry of the Command-K list.
 public enum ItemAction: Equatable, Sendable {
     case goIn, open
+    /// Goes to a project that is open in the app in front.
+    case front(path: String, name: String, app: String)
     case openInFinder, showInFinder
     case openWith
     case run(Command)
@@ -48,6 +50,7 @@ public enum ItemAction: Equatable, Sendable {
         switch self {
         case .goIn: "Go in"
         case .open: "Open"
+        case .front(_, let name, _): "Go to \(name)"
         case .openInFinder: "Open in Finder"
         case .showInFinder: "Show in Finder"
         case .openWith: "Open with"
@@ -95,7 +98,7 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
+        case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
         case .smaller, .convert, .join, .make: 1
         case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyMessage, .copyCommit: 2
         case .trash, .forgetRun: 3
@@ -133,6 +136,14 @@ public enum ItemAction: Equatable, Sendable {
         list.append(.pin(!isPinned))
         if row.isItem { list += canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo] }
         return list
+    }
+
+    /// With a way to each project of the app in front, after the first two, which are about the item itself.
+    public static func offering(_ front: FrontFound, in folder: String?, among actions: [ItemAction], title: (String) -> String) -> [ItemAction] {
+        if actions.isEmpty { return actions }
+        var all = actions
+        all.insert(contentsOf: front.offered(in: folder).map { .front(path: $0.path, name: title($0.path), app: front.app) }, at: min(2, actions.count))
+        return all
     }
 
     /// For something a project can run. `editor` is the app that would show it.

@@ -15,6 +15,7 @@ Needs Xcode 26 or later and `xcodegen`. The app is built to `build/Build/Product
 ## Keys
 
 Option-Space opens and closes the panel in any app; change it in settings. Over Finder it starts in the window's folder.
+Over another app it offers the project that is open there.
 
 | Keys | Does |
 | --- | --- |
@@ -26,6 +27,7 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 | Tab, `/` | Go into the highlighted folder |
 | Command-L | Edit the path; `~/`, `/`, `./` and pasted paths work |
 | Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
+| Command-J | Go to the project open in the app in front, and pressed again to the next one |
 | Command-S | What takes up space: the folder with the largest first, then the largest files below it, then what builds left behind |
 | Command-E | What the project can run: scripts, `package.json`, `composer.json` and Makefile targets. Return runs one in Warp, Tab adds words behind it |
 | Command-1, Command-2 | Show this folder as pictures, or as a list. It is kept for each folder |
@@ -50,6 +52,12 @@ Option-Space opens and closes the panel in any app; change it in settings. Over 
 
 Command-A selects the path too. The panel reopens where you left it. Drag its top to move it: lines show where it catches.
 Drag its edges to resize it, and the line beside the preview to divide it. A double-click on the top puts it all back.
+
+Over a terminal or an editor, the projects open in it come first: a button at the top names the most likely one, the start
+screen lists up to three, and Command-K has them too. They are the folders of the shells in its terminals, the one you typed
+in last first, after the ones Visual Studio Code, Cursor, Windsurf or Zed say they have open. Only the app in front is asked,
+as the panel opens. It starts no program, asks for no permission and keeps nothing. Settings can make the panel open in the
+project straight away, as over Finder.
 
 All types, at the top, shows only folders, pictures, documents, code, films, or what changed today or this week. The button
 at the bottom left says where you are, and has Keep open, the preview and settings.

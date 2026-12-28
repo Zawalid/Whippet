@@ -67,7 +67,9 @@ final class LauncherController: NSObject, NSWindowDelegate {
     func toggle() {
         if !panel.isVisible { return open() }
         // Kept open while another app has the keyboard: the shortcut brings the keyboard back.
-        if panel.isKeyWindow { close() } else { panel.present() }
+        if panel.isKeyWindow { return close() }
+        model.lookFrontAgain(isOverFinder: FinderBridge.isInFront)
+        panel.present()
     }
 
     func open(overFinder: Bool? = nil) {

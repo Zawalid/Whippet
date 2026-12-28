@@ -100,6 +100,8 @@ struct ActionMenu {
     }
 
     func detail(_ entry: Entry) -> String? {
+        // Said under the name, which leaves that its room.
+        if case .action(.front(_, _, let app)) = entry.kind { return "Open in \(app)" }
         guard filter.isEmpty, page != .actions, let make = entry.make else { return nil }
         // Room is kept for it until it is known.
         return make.line(look, weights[make], count: rows.count) ?? (page == .smaller ? " " : nil)
