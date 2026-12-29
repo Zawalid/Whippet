@@ -1,9 +1,10 @@
 ---
 import Base from '../../layouts/Base.astro';
 import Fold from '../../components/Fold.astro';
+import { links } from '../../data/site';
 ---
 <Base title="Privacy: Whippet never goes online" description="Whippet connects to nothing. What it reads, where it keeps it, what it never reads, and how it treats your files. This website uses no cookies." path="/privacy/">
-  <section class="ear"><div class="wrap head"><h1>It never goes online</h1><p class="lead">Whippet has no account, no server and no tracking. The app itself connects to nothing.</p></div></section>
+  <section class="ear"><div class="wrap head"><h1>It never goes online</h1><p class="lead">Whippet has no account, no server and no tracking. The app itself connects to nothing, and <a href={links.source}>its code is open</a>, so anyone can check.</p></div></section>
   <Fold from="ear" to="white" kind={1} />
   <section class="white"><div class="wrap parts">
     <article><h2>What it reads</h2><p>The names of your files, so it can find them. If you leave it on, also what files say: text, code, PDF and Office files, and the words in your screenshots. You can turn that off, or leave folders out, in settings.</p></article>

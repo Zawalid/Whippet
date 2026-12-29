@@ -10,4 +10,4 @@ export const site = {
 /** The published version. Until there is one, the download page says so and nothing links to a file. */
 export const release: { version: string; download: string; notarized: boolean } | null = null;
 
-export const links = { author: 'https://www.zawalid.com', github: 'https://github.com/Zawalid', linkedin: 'https://www.linkedin.com/in/zakan-walid' };
+export const links = { source: 'https://github.com/Zawalid/Whippet', author: 'https://www.zawalid.com', github: 'https://github.com/Zawalid', linkedin: 'https://www.linkedin.com/in/zakan-walid' };

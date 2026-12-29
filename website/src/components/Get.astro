@@ -3,7 +3,7 @@ import { site } from '../data/site';
 const { note = true, small = false, label = 'Download for Mac' } = Astro.props as { note?: boolean; small?: boolean; label?: string };
 ---
 <a class:list={['button', { small }]} href="/download/">{label}</a>
-{note && <p class="note">For macOS {site.minimumMacOS} or later</p>}
+{note && <p class="note">Free and open source, for macOS {site.minimumMacOS} or later</p>}
 <style is:global>
   /* A corner folded down. */
   .button { display: inline-block; background: var(--nose); color: #fff; text-decoration: none; font-weight: 620; font-size: 18px; line-height: 1.4; padding: 15px 28px 16px; clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%); transition: background .2s; }

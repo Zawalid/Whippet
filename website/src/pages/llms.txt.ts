@@ -10,6 +10,7 @@ export const GET: APIRoute = () => {
     `# ${site.name}`, '', `> ${site.description} A native macOS app made by Walid Zakan.`, '', '## Key facts', '',
     '- What it is: a file launcher for the Mac. Option-Space opens it in any app.',
     `- Status: ${release ? `version ${release.version}` : 'the first version is not published yet'}. For macOS ${site.minimumMacOS} or later.`,
+    `- Price: free and open source under the MIT license. Code: ${links.source}`,
     '- Privacy: the app connects to nothing. What it knows about your files stays on the Mac. This site uses no cookies and no analytics.',
     '- Scripts and commands run in Warp. No other terminal is supported yet.', `- Maker: Walid Zakan (${links.author}).`, '',
     ...groups.flatMap((g) => [`## ${g.title}`, '', ...g.features.map((f) => `- ${f.title}: ${f.text}`), '']),

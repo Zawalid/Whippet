@@ -3,8 +3,8 @@ import { links } from '../data/site';
 import { guides } from '../data/guides';
 ---
 <footer>
-  <p>Whippet is made by <a href={links.author}>Walid Zakan</a>. Warp, Visual Studio Code, GitHub, Spotlight, Raycast, Alfred and other names belong to their owners, who neither make nor endorse it.</p>
-  <nav aria-label="More pages"><ul><li><a href="/features/">Every feature</a></li><li><a href="/download/">Download</a></li><li><a href="/privacy/">Privacy</a></li></ul>
+  <p>Whippet is free and <a href={links.source}>open source</a>, made by <a href={links.author}>Walid Zakan</a>. Warp, Visual Studio Code, GitHub, Spotlight, Raycast, Alfred and other names belong to their owners, who neither make nor endorse it.</p>
+  <nav aria-label="More pages"><ul><li><a href="/features/">Every feature</a></li><li><a href="/download/">Download</a></li><li><a href="/privacy/">Privacy</a></li><li><a href={links.source}>GitHub</a></li></ul>
   <ul>{guides.map((g) => <li><a href={`/guides/${g.slug}/`}>{g.title}</a></li>)}</ul></nav>
 </footer>
 <style>

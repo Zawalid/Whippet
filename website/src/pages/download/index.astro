@@ -2,12 +2,12 @@
 import Base from '../../layouts/Base.astro';
 import Fold from '../../components/Fold.astro';
 import Sheet from '../../components/Sheet.astro';
-import { release, site } from '../../data/site';
+import { links, release, site } from '../../data/site';
 ---
 <Base title="Download Whippet for Mac" description="What Whippet needs, how to install it, which permissions it asks for and why, and how to remove it. For macOS 26 or later." path="/download/">
   <section class="sand"><div class="wrap head">
     <div><h1>Get Whippet</h1>
-    {release ? <><a class="button" href={release.download}>Download {release.version}</a><p class="note">For macOS {site.minimumMacOS} or later</p></> : <p class="lead">The first version is not out yet. It will be here, for macOS {site.minimumMacOS} or later.</p>}</div>
+    {release ? <><a class="button" href={release.download}>Download {release.version}</a><p class="note">For macOS {site.minimumMacOS} or later</p></> : <p class="lead">The first version is not out yet. It will be here, free, for macOS {site.minimumMacOS} or later. If you have Xcode, you can <a href={`${links.source}#install`}>build it yourself</a> today.</p>}</div>
     <Sheet />
   </div></section>
   <Fold from="sand" to="white" kind={2} />

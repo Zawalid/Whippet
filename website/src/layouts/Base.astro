@@ -8,10 +8,10 @@ const { title = site.title, description = site.description, path = '/', extraJso
 const canonical = new URL(path, site.url).toString(), ogImage = new URL('/og.png', site.url).toString();
 const jsonLd = [{
   '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: site.name, applicationCategory: 'UtilitiesApplication', operatingSystem: `macOS ${site.minimumMacOS} or later`,
-  description: site.description, url: site.url, ...(release ? { softwareVersion: release.version, downloadUrl: release.download } : {}),
+  description: site.description, url: site.url, isAccessibleForFree: true, license: `${links.source}/blob/main/LICENSE`, offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' }, ...(release ? { softwareVersion: release.version, downloadUrl: release.download } : {}),
   author: { '@type': 'Person', name: 'Walid Zakan', url: links.author, sameAs: [links.github, links.linkedin] },
 }, ...extraJsonLd];
-const nav = [['/features/#find', 'Find'], ['/features/#see', 'See'], ['/features/#do', 'Do'], ['/features/#projects', 'Projects'], ['/features/', 'Every feature'], ['/privacy/', 'Privacy']];
+const nav = [['/features/#find', 'Find'], ['/features/#see', 'See'], ['/features/#do', 'Do'], ['/features/#projects', 'Projects'], ['/features/', 'Every feature'], ['/privacy/', 'Privacy'], [links.source, 'GitHub']];
 ---
 <!doctype html>
 <html lang="en">

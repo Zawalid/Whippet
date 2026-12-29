@@ -1,6 +1,5 @@
 # Response headers for the static assets.
-# no-transform keeps Cloudflare from injecting its Web Analytics script into the pages (it is enabled for the whole
-# zawalid.com zone, for Rimline). This site has no analytics.
+# no-transform keeps Cloudflare from injecting its Web Analytics script into the pages. This site has no analytics.
 /
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 
