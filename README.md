@@ -1,7 +1,9 @@
 # Whippet
 
-Find and walk your files from anywhere on the Mac. Working name. Design:
+Find and walk your files from anywhere on the Mac. Design:
 `docs/superpowers/specs/2026-12-26-pathbar-launcher-design.md`, then `2026-12-26-pathbar-files-design.md`.
+
+`docs/features/README.md` shows every feature with a picture; `scripts/shots/shots.py` takes them again.
 
 ## Build and run
 
