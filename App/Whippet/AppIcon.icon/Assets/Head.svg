@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <polygon fill="#e6cfa6" stroke="#e6cfa6" stroke-width="3" stroke-linejoin="round" points="318,356 436,232 380,430"/>
+  <polygon fill="#dcc198" stroke="#dcc198" stroke-width="3" stroke-linejoin="round" points="380,430 436,232 400,440 444,540"/>
+  <polygon fill="#fcf3e2" stroke="#fcf3e2" stroke-width="3" stroke-linejoin="round" points="436,232 610,316 640,470 444,540 380,430"/>
+  <polygon fill="#d2b384" stroke="#d2b384" stroke-width="3" stroke-linejoin="round" points="444,540 640,470 556,614"/>
+  <polygon fill="#ecd8b4" stroke="#ecd8b4" stroke-width="3" stroke-linejoin="round" points="640,470 850,474 888,494 856,520 556,614"/>
+  <polygon fill="#ffffff" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" points="610,316 866,434 850,474 640,470"/>
+</svg>

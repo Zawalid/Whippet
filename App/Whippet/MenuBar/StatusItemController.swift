@@ -108,20 +108,28 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         popover.contentViewController = nil
     }
 
-    /// The same prompt and slash as in the panel.
+    /// The dog of the app's icon.
     private static func glyph() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: 3, y: 4.5))
-            path.line(to: NSPoint(x: 7.5, y: 9))
-            path.line(to: NSPoint(x: 3, y: 13.5))
-            path.move(to: NSPoint(x: 11, y: 14.5))
-            path.line(to: NSPoint(x: 14.5, y: 3.5))
-            path.lineWidth = 1.8
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            NSColor.black.setStroke()
-            path.stroke()
+        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: true) { _ in
+            func path(_ points: [(CGFloat, CGFloat)]) -> NSBezierPath {
+                let path = NSBezierPath()
+                for (index, point) in points.enumerated() {
+                    let place = NSPoint(x: point.0, y: point.1)
+                    if index == 0 { path.move(to: place) } else { path.line(to: place) }
+                }
+                return path
+            }
+            // Without its folds.
+            let dog = path([(7.4, 1.4), (11.4, 3.3), (17.6, 6.1), (18.8, 6.8), (18.1, 8), (17.3, 8.3), (10.2, 10.4), (11.4, 17), (2.4, 17), (4.7, 10.2), (4.7, 6.35), (0.9, 7.1), (3.9, 3)])
+            dog.close()
+            NSColor.black.set()
+            dog.fill()
+            // The ear apart from the head, and the eye.
+            NSGraphicsContext.current?.compositingOperation = .clear
+            let ear = path([(7.7, 0.3), (6.2, 6.4), (3.4, 7)])
+            ear.lineWidth = 1.1
+            ear.stroke()
+            NSBezierPath(ovalIn: NSRect(x: 9.6, y: 4.1, width: 1.6, height: 1.6)).fill()
             return true
         }
         image.isTemplate = true

@@ -333,6 +333,13 @@ Shortcuts for any folder or command, what is searched, folders left out, your ow
 - Finder may leave its entries out in iCloud Drive folders.
 - Warp, Visual Studio Code, GitHub and Claude are other companies' names: show them as things Whippet works with, not as partners.
 
+## The icon
+
+A whippet folded from a sheet of paper. Large copies are in [`docs/app-icon`](../app-icon), without the shadow macOS puts under it. The source is
+`App/Whippet/AppIcon.icon`, which opens in Icon Composer and holds the light, dark, clear and tinted versions.
+
+<img src="../app-icon/whippet.png" width="160" alt="The icon"> <img src="../app-icon/whippet-dark.png" width="160" alt="The icon in dark mode">
+
 ## About the pictures
 
 - Taken from the real app with `scripts/shots/shots.py <Whippet.app>`, in about a minute and without showing anything on screen. Add
