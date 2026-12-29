@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Whippet, signs it with a stable identity and opens it.
-# A stable signature keeps the Automation and Full Disk Access grants across rebuilds.
+# A stable signature keeps the Automation and Full Disk Access grants across rebuilds. Name yours in WHIPPET_SIGN_IDENTITY.
+# Without one the app is signed for this Mac only, and macOS may ask for its permissions again after each build.
 #   scripts/dev.sh           build and open
 #   scripts/dev.sh --build   build only
 set -euo pipefail
@@ -8,6 +9,8 @@ cd "$(dirname "$0")/.."
 
 APP="build/Build/Products/Release/Whippet.app"
 IDENTITY="${WHIPPET_SIGN_IDENTITY:-Walid Local Dev}"
+if [ -z "${WHIPPET_SIGN_IDENTITY:-}" ] && ! security find-identity -p codesigning | grep -qF "\"$IDENTITY\""; then IDENTITY="-"; fi
+command -v xcodegen >/dev/null || { echo "xcodegen is missing. Install it with: brew install xcodegen"; exit 1; }
 
 mkdir -p build
 (cd App && xcodegen generate >/dev/null)

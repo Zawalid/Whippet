@@ -1,13 +1,12 @@
 # What Whippet does
 
-Every feature, the way to reach it, and a picture of it. Written to build the website from, so it only says what the app
-really does today.
+Every feature, the way to reach it, and a picture of it.
 
 **In one line:** open any file, folder or project from anywhere on the Mac, and do what you came for without opening Finder.
 
-All pictures show made-up files of a made-up person. See [About the pictures](#about-the-pictures) before using them.
+All pictures show made-up files of a made-up person.
 
-## The five to lead with
+## Start here
 
 1. [Find anything from any app](#find-anything-from-any-app)
 2. [Search what files say, and the words in screenshots](#search-inside-files)
@@ -324,14 +323,13 @@ Shortcuts for any folder or command, what is searched, folders left out, your ow
 - In Git projects it only reads.
 - Works without Full Disk Access. Without it, Desktop, Documents, Downloads, cloud folders and other disks are left out of search.
 
-## Say with care on the website
+## Good to know
 
 - Needs macOS 26 or later.
 - Scripts and commands run in Warp. No other terminal is supported yet.
 - "Not pushed" is what this Mac last heard. Nothing is fetched.
 - The first reading of what files say takes a while, and waits for power or half a battery.
 - Finder may leave its entries out in iCloud Drive folders.
-- Warp, Visual Studio Code, GitHub and Claude are other companies' names: show them as things Whippet works with, not as partners.
 
 ## The icon
 
@@ -346,6 +344,6 @@ A whippet folded from a sheet of paper. Large copies are in [`docs/app-icon`](..
   part of a name to take only those. It needs Python with Pillow, and `ffmpeg`.
 - The files come from `scripts/shots/home.py`. No real file is read.
 - The glass is recreated. macOS only draws it on a real screen, so the wallpaper behind the panel is blurred and tinted to match.
-  The rest of the panel is drawn by the app. For the top of the website, a real capture on screen would be more true.
+  The rest of the panel is drawn by the app.
 - Panels are 1760 by 1120 pixels, twice their size on screen, with 150 pixels of wallpaper on each side.
 - Not pictured, because they only show on a real screen: a film playing, Quick Look, Finder's right-click menu and dragging.
