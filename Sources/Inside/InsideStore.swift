@@ -42,22 +42,34 @@ public final class InsideStore: @unchecked Sendable {
     /// Opens the one there, or makes a new one. An unreadable or older one is made again.
     public init?(file: URL) {
         self.file = file.path(percentEncoded: false)
-        if let made = Self.open(self.file) {
-            writer = made
-        } else {
-            Self.remove(file)
-            guard let made = Self.open(self.file) else { return nil }
-            writer = made
+        var opened = Self.open(self.file)
+        // The one before may still be closing it, which is no reason to throw it away.
+        let start = ContinuousClock.now
+        while case .busy = opened, start.duration(to: .now) < .seconds(Self.patience) {
+            usleep(50_000)
+            opened = Self.open(self.file)
         }
+        if case .unreadable = opened {
+            Self.remove(file)
+            opened = Self.open(self.file)
+        }
+        guard case .ready(let made) = opened else { return nil }
+        writer = made
         load()
     }
 
-    private static func open(_ file: String) -> OpaquePointer? {
+    private enum Opened { case ready(OpaquePointer), busy, unreadable }
+
+    /// Seconds to wait for another to let go of it.
+    private static let patience = 10
+
+    private static func open(_ file: String) -> Opened {
         var made: OpaquePointer?
         guard sqlite3_open_v2(file, &made, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK, let made else {
             sqlite3_close_v2(made)
-            return nil
+            return .unreadable
         }
+        sqlite3_busy_timeout(made, 2000)
         // Only the person's own account may read what their files say.
         chmod(file, 0o600)
         let isReady = Self.run(made, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-16000; PRAGMA journal_size_limit=16000000;")
@@ -70,10 +82,11 @@ public final class InsideStore: @unchecked Sendable {
                 PRAGMA user_version=\(version);
                 """)
         guard isReady else {
+            let isBusy = [SQLITE_BUSY, SQLITE_LOCKED].contains(sqlite3_errcode(made))
             sqlite3_close_v2(made)
-            return nil
+            return isBusy ? .busy : .unreadable
         }
-        return made
+        return .ready(made)
     }
 
     deinit {

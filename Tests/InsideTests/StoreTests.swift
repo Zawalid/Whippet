@@ -1,5 +1,6 @@
 import Foundation
 import PathbarCore
+import SQLite3
 import Testing
 @testable import Inside
 
@@ -23,6 +24,23 @@ import Testing
         #expect(store.count == 4 && store.all() == ["/a/one.md": 5, "/a/two.md": 9, "/a/x.swift": 7, "/ab/c.pdf": 1] && store.size > 0)
         var info = stat()
         #expect(stat(file.path(percentEncoded: false), &info) == 0 && info.st_mode & 0o777 == 0o600)
+    }
+
+    /// The app may start again while the one before is still closing it.
+    @Test func waitsForOneThatIsBusyAndKeepsIt() throws {
+        defer { InsideStore.remove(file) }
+        do {
+            let store = try #require(InsideStore(file: file))
+            store.put([.init(path: "/a/one.md", changed: 5, kind: .document, text: "before")])
+        }
+        var other: OpaquePointer?
+        try #require(sqlite3_open(file.path(percentEncoded: false), &other) == SQLITE_OK)
+        // Nobody else can even read it now.
+        try #require(sqlite3_exec(other, "PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; INSERT INTO marks VALUES('x', 1); COMMIT", nil, nil, nil) == SQLITE_OK)
+        nonisolated(unsafe) let busy = other
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { sqlite3_close_v2(busy) }
+        let store = try #require(InsideStore(file: file))
+        #expect(try store.count == 1 && found(store, "before") == ["/a/one.md"])
     }
 
     @Test func changesAndForgets() throws {
