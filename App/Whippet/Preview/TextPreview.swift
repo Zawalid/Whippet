@@ -73,6 +73,7 @@ final class CodeView: NSScrollView, PreviewScroller {
     private let lines: ColouredLines
     private var shown: NSAttributedString?
     private var marked: (ranges: [NSRange], place: Int) = ([], 0)
+    private var wraps = false
 
     var responder: NSView { text }
     var scrolled: NSScrollView? { self }
@@ -119,7 +120,7 @@ final class CodeView: NSScrollView, PreviewScroller {
         shown = new
         // Long lines of code go on to the right, where the eye expects them; other text is read as it wraps.
         text.isHorizontallyResizable = !wraps
-        text.autoresizingMask = wraps ? [.width] : []
+        self.wraps = wraps
         text.textContainer?.widthTracksTextView = wraps
         if wraps {
             text.setFrameSize(NSSize(width: contentSize.width, height: contentSize.height))
@@ -138,12 +139,23 @@ final class CodeView: NSScrollView, PreviewScroller {
         text.textContainer?.lineFragmentPadding = signs.isEmpty && added.isEmpty ? 5 : 11
         text.textContainerInset = places.isEmpty ? NSSize(width: 14, height: 16) : NSSize(width: signs.isEmpty && added.isEmpty ? 6 : 0, height: 12)
         text.setSelectedRange(NSRange(location: 0, length: 0))
+        tile()
         contentView.scroll(to: NSPoint(x: start, y: 0))
         reflectScrolledClipView(contentView)
         numbers.needsDisplay = true
         guard let first, places.indices.contains(first) else { return }
         // Once it has its size.
         DispatchQueue.main.async { [weak self] in if self?.shown === new { self?.reveal(NSRange(location: places[first], length: 0)) } }
+    }
+
+    /// Text that wraps is as wide as what the numbers leave, or it would begin under them.
+    override func tile() {
+        super.tile()
+        guard wraps else { return }
+        let insets = contentView.contentInsets
+        let width = max(contentView.bounds.width - insets.left - insets.right, 1)
+        if text.frame.width != width { text.setFrameSize(NSSize(width: width, height: text.frame.height)) }
+        if contentView.bounds.minX != start { contentView.scroll(to: NSPoint(x: start, y: contentView.bounds.minY)) }
     }
 
     /// Colours what was looked for and brings one of them into view.

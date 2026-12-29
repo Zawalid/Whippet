@@ -53,6 +53,8 @@ struct PreviewView: View {
                     }
                 }
             }
+            // Its side stays as wide with nothing in it, or the list would move to the middle.
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .padding(.bottom, isReading ? 0 : 76)

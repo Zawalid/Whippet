@@ -429,6 +429,9 @@ final class Check {
         case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "view" ? .view : value == "order" ? .order : value == "shelf" ? .shelf : .panel)
         // A picture of the panel, made without the screen. The glass is left out.
         case "picture": picture(launcher.panel, value)
+        // The real pointer may rest where the panel would be, and would light up a button in its picture.
+        case "no-pointer": launcher.panel.ignoresMouseEvents = true
+        case "menubar-picture": menuBar?.window.map { picture($0, value) }
         case "settings-picture": NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }.map { picture($0, value) }
         // What the rows say about Git, and the project the folder is in.
         case "grid": grid(launcher.model)
@@ -464,10 +467,11 @@ final class Check {
         print("PICTURE \(path)")
     }
 
-    /// PDFKit only draws its pages for a real screen, so they are drawn here where they are in sight.
+    /// PDFKit only draws its pages for a real screen and leaves blank ones here. They are drawn where the blank is in
+    /// sight, and not over a menu.
     private func drawPages(in view: NSView, of whole: NSView, _ image: NSBitmapImageRep) {
         for part in view.subviews { drawPages(in: part, of: whole, image) }
-        guard let pages = view as? PDFPages, let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext else { return }
+        guard let pages = view as? PDFPages, let drawn = image.copy() as? NSBitmapImageRep, let context = NSGraphicsContext(bitmapImageRep: drawn)?.cgContext else { return }
         let area = pages.convert(pages.bounds, to: whole)
         let isFlipped = whole.isFlipped
         context.clip(to: isFlipped ? CGRect(x: area.minX, y: whole.bounds.height - area.maxY, width: area.width, height: area.height) : area)
@@ -479,6 +483,24 @@ final class Check {
             context.scaleBy(x: frame.width / size.width, y: frame.height / size.height)
             page.draw(with: pages.displayBox, to: context)
             context.restoreGState()
+        }
+        context.flush()
+        guard let blank = image.bitmapData, let full = drawn.bitmapData, image.samplesPerPixel == 4, image.bitsPerSample == 8 else { return }
+        let scale = CGFloat(image.pixelsWide) / whole.bounds.width
+        let top = isFlipped ? area.minY : whole.bounds.height - area.maxY
+        let rows = max(Int(top * scale), 0)..<min(Int((top + area.height) * scale), image.pixelsHigh)
+        let columns = max(Int(area.minX * scale), 0)..<min(Int(area.maxX * scale), image.pixelsWide)
+        for y in rows {
+            let line = y * image.bytesPerRow
+            func isBlank(_ x: Int) -> Bool { (0..<3).allSatisfy { blank[line + x * 4 + $0] > 150 } }
+            var x = columns.lowerBound
+            while x < columns.upperBound {
+                var end = x
+                while end < columns.upperBound, isBlank(end) { end += 1 }
+                // Letters of a menu are white too, but never this wide.
+                if end - x >= 24 { for at in x..<end { for part in 0..<3 { blank[line + at * 4 + part] = UInt8(Int(blank[line + at * 4 + part]) * Int(full[line + at * 4 + part]) / 255) } } }
+                x = max(end, x + 1)
+            }
         }
     }
 
@@ -503,6 +525,16 @@ final class Check {
         case .several(let rows, _): "several \(rows.map(\.name))"
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
+        if let rows = view(RowDrawing.self, in: launcher.panel.contentView) {
+            let left = rows.convert(rows.bounds, to: launcher.panel.contentView).minX
+            print("  LIST \(left < 30 ? "at the side" : "\(Int(left)) from the side")")
+        }
+        // Where the text begins, and the side of it that is out of sight.
+        if let code = model.scroller as? CodeView, code.rulersVisible, let numbers = code.verticalRulerView, let text = code.documentView {
+            let frame = text.convert(text.bounds, to: code)
+            let isWrapped = if case .text(_, _, true) = model.content { true } else { false }
+            print("  TEXT \(frame.minX + 1 < numbers.ruleThickness ? "under its numbers" : "beside its numbers")\(isWrapped ? frame.maxX > code.bounds.width + 1 ? ", cut off" : ", all of its width" : "")")
+        }
         print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.shownDetails.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.finds.map { " found \(model.place + 1) of \($0.count)" } ?? "")\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
         if model.isProject {
             let home = model.project
@@ -513,6 +545,13 @@ final class Check {
         }
         if let log = model.folderLog { print("  PART \(log.count) \(log.steps.prefix(2).map { $0.subject + ", " + DateGroups.day($0.date) })\(model.row.map(model.isOnKey) == true ? " with its key" : "")") }
         if let history = model.fileHistory { print("  PART \(history.count) \(history.versions.prefix(2).map { $0.subject + ", " + DateGroups.day($0.date) })") }
+    }
+
+    private func view<Kind: NSView>(_ kind: Kind.Type, in whole: NSView?) -> Kind? {
+        guard let whole else { return nil }
+        if let found = whole as? Kind { return found }
+        for part in whole.subviews { if let found = view(kind, in: part) { return found } }
+        return nil
     }
 
     private func words(_ item: ProjectOverview.Item) -> String {
