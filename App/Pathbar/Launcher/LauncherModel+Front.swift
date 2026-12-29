@@ -90,6 +90,7 @@ extension LauncherModel {
             preview.isFocused = false
             focusField()
         }
+        dropShelf()
         dropScripts()
         dropHistory()
         let row = LauncherRow(path: path, name: builder.title(path), isFolder: true)

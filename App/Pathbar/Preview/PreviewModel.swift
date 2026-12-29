@@ -405,6 +405,13 @@ final class PreviewModel {
     private func read(_ new: LauncherRow?) {
         generation += 1
         isDownloading = false
+        // On the shelf and not to be had: its name and why.
+        if let new, case .lost(let why) = new.kind {
+            (row, content, details, problem, title, page, hasChanges) = (nil, .icon(nil), [], why, new.name, nil, false)
+            use(nil)
+            dropFocus()
+            return
+        }
         guard let new, new.exists, !new.isCommand else {
             (row, content, details, problem, title, page, hasChanges) = (nil, .nothing, [], nil, "", nil, false)
             use(nil)

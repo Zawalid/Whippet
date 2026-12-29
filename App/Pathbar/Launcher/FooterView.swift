@@ -8,7 +8,10 @@ struct FooterView: View {
     var body: some View {
         HStack(spacing: 10) {
             // Its menu is for the list, which is not there while several are renamed.
-            WherePill(model: model).allowsHitTesting(model.batch == nil)
+            WherePill(model: model).allowsHitTesting(model.batch == nil).overlay { ShelfDrop(model: model) }
+            // In a small panel a message, or the keys for marked files, leave no room for it.
+            let isCrowded = model.layout.size.width < 760 && (model.notice != nil || model.work?.isShown == true || model.marks.count > 1)
+            if model.choosing == nil, model.batch == nil, model.isDraggingRows || !model.shelved.isEmpty && !isCrowded { ShelfButton(model: model) }
             // A message needs the room, and is about what was just done.
             if let title = model.pasteButton, model.notice == nil, model.work?.isShown != true {
                 PasteButton(title: title, hasWords: model.copiedOffer?.hasWords == true) { model.whenSettled { $0.pasteAsFile() } }
@@ -94,9 +97,12 @@ struct FooterView: View {
         }
         // In a panel made narrow there is only room for the words.
         let isNarrow = model.layout.size.width < 660
-        let share = model.offersSharing ? [hint("Share", isNarrow ? [] : ["⇧", "⌘", "S"], .share)] : []
+        // What can be taken back needs the room to be read.
+        let isAsked = model.layout.size.width < 760 && model.notice?.undoes == true
+        let share = model.offersSharing && !isAsked ? [hint("Share", isNarrow ? [] : ["⇧", "⌘", "S"], .share)] : []
         if model.marks.count > 1 { return [hint("Open \(model.marks.count)", ["↩"], .run)] + share + [hint("Rename \(model.marks.count)", isNarrow ? [] : ["⌘", "R"], .rename), actions] }
         guard let row = model.selected else { return [] }
+        if case .lost = row.kind { return [hint("Take off", ["⌘", "B"], .shelve), actions] }
         let title = switch row.kind {
         case .thisFolder: "Open in Finder"
         case .command: "Run"
@@ -108,6 +114,7 @@ struct FooterView: View {
         case .script, .words: "Run in Warp"
         case .version: "Open this version"
         case .commit: "Show its files"
+        case .lost: ""
         }
         return [hint(title, ["↩"], .run)] + share + (row.exists ? [actions] : [])
     }
@@ -121,14 +128,14 @@ private struct WherePill: View {
 
     var body: some View {
         // In a small panel the buttons to paste and to share need some of the room of these names.
-        let room = model.pasteButton == nil && !model.offersSharing ? 760 : model.layout.size.width
+        let room = model.pasteButton == nil && !model.offersSharing && model.shelved.isEmpty ? 760 : model.layout.size.width
         // An empty folder has choices of its own, which are not for the folder itself.
         let isLit = model.isOnFolder && !model.isAside && model.marks.isEmpty && (model.empty == nil || model.choosing != nil)
         Button { model.toggle(.panel) } label: {
             HStack(spacing: 9) {
                 if !model.marks.isEmpty {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).frame(width: 20)
-                    Text("\(model.marks.count) marked")
+                    Text("\(model.marks.count) marked").lineLimit(1).fixedSize()
                 } else {
                     let folder = model.nav.listed ?? model.home
                     ItemIcon(path: folder, name: name(folder), isFolder: true, size: 20)

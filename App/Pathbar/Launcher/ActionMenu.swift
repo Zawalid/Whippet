@@ -37,6 +37,7 @@ struct ActionMenu {
         init(_ make: Make, title: String) { (kind, self.title, id) = (.action(.make(make)), title, "\(make)") }
         init(part: LauncherRow, _ index: Int) { (kind, title, id) = (.part(part, index), part.name, part.path) }
 
+        var action: ItemAction? { if case .action(let action) = kind { action } else { nil } }
         var make: Make? { if case .action(.make(let make)) = kind { make } else { nil } }
 
         /// The page it opens, if it does.

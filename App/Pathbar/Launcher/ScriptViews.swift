@@ -177,7 +177,7 @@ struct AskView: View {
             .modifier(MenuRow(isSelected: asking.isOnYes == isYes))
         }
         .buttonStyle(.plain)
-        .onHover { if $0 { model.asking?.isOnYes = isYes } }
+        .modifier(PointerMoved { if model.asking?.isOnYes != isYes { model.asking?.isOnYes = isYes } })
         .accessibilityAddTraits(asking.isOnYes == isYes ? .isSelected : [])
     }
 }

@@ -23,6 +23,8 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         case version(VersionRow)
         /// What was done to a folder or project at once.
         case commit(CommitRow)
+        /// On the shelf, but not to be had now, and why.
+        case lost(String)
     }
 
     public var kind: Kind
@@ -35,6 +37,8 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     public var date: Date?
     /// The room it takes, where that is what is listed.
     public var space: SpaceFacts?
+    /// Listed on the shelf, with a sign at its end that takes it off.
+    public var takesOff = false
 
     public init(kind: Kind = .item, path: String, name: String, isFolder: Bool, detail: String = "", date: Date? = nil, space: SpaceFacts? = nil) {
         (self.kind, self.path, self.name, self.isFolder, self.detail, self.date, self.space) = (kind, path, name, isFolder, detail, date, space)
@@ -47,7 +51,7 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
     public var exists: Bool {
         switch kind {
         case .item, .thisFolder, .command, .inside: true
-        case .newKind, .create, .allInside, .script, .words, .version, .commit: false
+        case .newKind, .create, .allInside, .script, .words, .version, .commit, .lost: false
         }
     }
 
@@ -59,6 +63,7 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
         }
     }
 
+    public var isLost: Bool { if case .lost = kind { true } else { false } }
     public var hit: InsideHit? { if case .inside(let hit) = kind { hit } else { nil } }
     public var script: ScriptRow? { if case .script(let script) = kind { script } else { nil } }
     public var version: VersionRow? { if case .version(let version) = kind { version } else { nil } }
@@ -67,7 +72,7 @@ public struct LauncherRow: Equatable, Identifiable, Sendable {
 
     public var id: String {
         switch kind {
-        case .item: path
+        case .item, .lost: path
         case .thisFolder: "this:" + path
         case .command(let command): "command:" + command.word
         case .newKind(let template, let name): "kind:" + (template?.path ?? name)

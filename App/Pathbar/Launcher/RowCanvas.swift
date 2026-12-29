@@ -72,7 +72,7 @@ final class RowDrawing: NSView {
     override func draw(_ dirty: NSRect) {
         guard let row else { return }
         var x: CGFloat = 10
-        let end = bounds.maxX - 10
+        var end = bounds.maxX - 10
         let side = Theme.iconSize
         if row.kind == .allInside { return drawAll(row, from: x, to: end) }
         if let words = row.words { return draw(words, from: 12, to: end) }
@@ -92,11 +92,16 @@ final class RowDrawing: NSView {
             x += Self.markSize + 8
         }
         image(row)?.draw(
-            in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: row.space?.isHidden == true ? Self.hidden : 1,
+            in: NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: row.space?.isHidden == true || row.isLost ? Self.hidden : 1,
             respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
         x += side + 12
         // The field lies over all of that.
         if isRenaming { return }
+        if row.takesOff, let sign = Self.sign {
+            sign.draw(in: NSRect(x: end - sign.size.width - 2, y: (bounds.height - sign.size.height) / 2, width: sign.size.width, height: sign.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            end -= sign.size.width + 16
+        }
+        if case .lost(let why) = row.kind { return draw(lost: why, row, from: x, to: end) }
         if let space = row.space { return draw(space, row, from: x, to: end) }
         if let script = row.script { return draw(script, row, from: x, to: end) }
         var edge = end
@@ -119,6 +124,17 @@ final class RowDrawing: NSView {
         if !row.detail.isEmpty {
             put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x, room: edge - x, isAtEnd: true)
         }
+    }
+
+    /// Dimmed, with why it cannot be had.
+    private func draw(lost why: String, _ row: LauncherRow, from x: CGFloat, to end: CGFloat) {
+        let label = NSAttributedString(string: why, attributes: [.font: Self.detailFont, .foregroundColor: Self.soft]), width = min(label.size().width.rounded(.up), max((end - x) * 0.55, 0))
+        put(label, at: end - width, room: width + 1)
+        let edge = end - width - 12
+        let name = NSMutableAttributedString(attributedString: title(row))
+        name.addAttribute(.foregroundColor, value: Self.dim, range: NSRange(location: 0, length: name.length))
+        let used = put(name, at: x, room: edge - x)
+        put(NSAttributedString(string: row.detail, attributes: [.font: Self.detailFont, .foregroundColor: Self.dim]), at: x + used + 14, room: edge - x - used - 14, isAtEnd: true)
     }
 
     /// How far the middle of each line is from the top of a row with two.
@@ -235,6 +251,9 @@ final class RowDrawing: NSView {
     }
 
     static let markSize: CGFloat = 17
+    /// How far from a row's end a click is for its sign.
+    static let signRoom: CGFloat = 34
+    private static let sign = symbol("xmark", 10, .semibold, dim)
 
     private func draw(_ isOn: Bool, at x: CGFloat) {
         let circle = NSRect(x: x, y: (bounds.height - Self.markSize) / 2, width: Self.markSize, height: Self.markSize)
@@ -259,6 +278,7 @@ final class RowDrawing: NSView {
         case .newKind, .create, .script: Icons.byType(name: (row.path as NSString).lastPathComponent, isFolder: false)
         case .version(let version): version.file == nil ? nil : Icons.byType(name: row.name, isFolder: row.isFolder)
         case .allInside, .words, .commit: nil
+        case .lost: Icons.byType(name: row.name, isFolder: row.isFolder)
         case .item, .inside, .thisFolder: Icons.cached(row.path) ?? Icons.byType(name: row.name, isFolder: row.isFolder)
         }
     }

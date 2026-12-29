@@ -91,7 +91,7 @@ extension LauncherModel {
         marks = []
         nav = Navigator(home: home, place: .folder(view.commits != nil ? view.file.path : PathForms.parent(view.file.path) ?? "/"))
         history?.callOff()
-        history = view
+        (history, shelfPage) = (view, nil)
         contents = nil
         focusToken += 1
         selection = nil
@@ -174,7 +174,7 @@ extension LauncherModel {
             return nil
         case .selectAll, .paste, .pasteAsFile, .undo, .backTab, .other: return false
         case .move, .text, .settings, .keepOpen, .preview, .stepIn, .stepOut, .scroll, .page: return nil
-        case .enter, .third, .mark, .markSide, .side, .reorder, .resize, .rename, .copyItem, .quickLook, .previousFind, .front, .share: break
+        case .enter, .third, .mark, .markSide, .side, .reorder, .resize, .rename, .copyItem, .quickLook, .previousFind, .front, .share, .shelve, .shelfPage: break
         }
         return true
     }

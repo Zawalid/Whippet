@@ -51,6 +51,13 @@ public enum ItemAction: Equatable, Sendable {
     case rename
     case moveTo, copyTo
     case trash
+    /// On the shelf, or off it again.
+    case shelve(Bool)
+    /// The highlighted one of the shelf, by its name.
+    case takeOff(String)
+    case showShelf, clearShelf
+    /// Everything on the shelf, into the folder shown or the one named.
+    case shelfHere(isCopy: Bool, what: String, folder: String?)
 
     public var title: String {
         switch self {
@@ -102,15 +109,20 @@ public enum ItemAction: Equatable, Sendable {
         case .moveTo: "Move to"
         case .copyTo: "Copy to"
         case .trash: "Move to Trash"
+        case .shelve(let on): on ? "Put on the shelf" : "Take off the shelf"
+        case .takeOff(let name): "Take \(name) off the shelf"
+        case .showShelf: "Show the shelf"
+        case .clearShelf: "Clear the shelf"
+        case .shelfHere(let isCopy, let what, let folder): "\(isCopy ? "Copy" : "Move") \(what) from the shelf \(folder.map { "to " + $0 } ?? "here")"
         }
     }
 
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .airDrop, .share, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .overview, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
+        case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .airDrop, .share, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .overview, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords, .shelfHere: 0
         case .smaller, .convert, .join, .make, .paste: 1
-        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyMessage, .copyCommit: 2
+        case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyMessage, .copyCommit, .shelve, .takeOff, .showShelf, .clearShelf: 2
         case .trash, .forgetRun: 3
         }
     }
@@ -125,8 +137,8 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
-    /// `hasOverview` says that it is in a project, `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, `isProject` says that it likely has something to run, and `hasHistory` that it was committed, and `copied` what could be pasted from here. What can be done with a row, in the order it is shown.
-    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false, hasHistory: Bool = false, hasOverview: Bool = false, copied: Pasted.Kind? = nil) -> [ItemAction] {
+    /// `hasOverview` says that it is in a project, `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, `isProject` says that it likely has something to run, and `hasHistory` that it was committed, and `copied` what could be pasted from here, and `shelved` whether it is on the shelf, or nil where it cannot go on it. What can be done with a row, in the order it is shown.
+    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false, hasHistory: Bool = false, hasOverview: Bool = false, copied: Pasted.Kind? = nil, shelved: Bool? = nil) -> [ItemAction] {
         if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
@@ -146,6 +158,7 @@ public enum ItemAction: Equatable, Sendable {
         if !row.isFolder, InsideKind.pictures.contains((row.name as NSString).pathExtension.lowercased()) { list.append(.copyText) }
         if isOnGitHub { list.append(.copyGitHubLink) }
         if let branch = git?.branch { list.append(.copyBranch(branch)) }
+        if let shelved { list.append(.shelve(!shelved)) }
         list.append(.pin(!isPinned))
         if row.isItem { list += canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo] }
         return list
@@ -176,9 +189,9 @@ public enum ItemAction: Equatable, Sendable {
     }
 
     /// Only what makes sense for all of them at once. Warp and command lines take one folder.
-    public static func available(forSeveral rows: [LauncherRow], commands: [Command], canChange: Bool) -> [ItemAction] {
+    public static func available(forSeveral rows: [LauncherRow], commands: [Command], canChange: Bool, shelved: Bool? = nil) -> [ItemAction] {
         let apps = commands.filter { if case .app = $0.target { true } else { false } }
-        return [.open, .showInFinder, .airDrop, .share] + apps.map(ItemAction.run) + Make.actions(for: rows, canZip: true) + [.copyPath(.plain), .copyItem(isFolder: false)] + (canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo])
+        return [.open, .showInFinder, .airDrop, .share] + apps.map(ItemAction.run) + Make.actions(for: rows, canZip: true) + [.copyPath(.plain), .copyItem(isFolder: false)] + (shelved.map { [ItemAction.shelve(!$0)] } ?? []) + (canChange ? [.rename, .moveTo, .copyTo, .trash] : [.copyTo])
     }
 
     /// Keeps the order; every typed word must be in the title.

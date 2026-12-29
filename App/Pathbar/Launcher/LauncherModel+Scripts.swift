@@ -14,7 +14,7 @@ extension LauncherModel {
         var marks: [LauncherRow]
     }
 
-    var here: Back { Back(nav: nav, highlight: selected?.id, kind: kind, isInside: isInside, space: space, marks: marks) }
+    var here: Back { shelfPage?.back ?? Back(nav: nav, highlight: selected?.id, kind: kind, isInside: isInside, space: space, marks: marks) }
 
     struct ScriptsView {
         /// Writing what goes behind one of them.
@@ -51,10 +51,10 @@ extension LauncherModel {
     }
 
     /// What the field holds.
-    var fieldText: String { scripts.map { $0.words?.text ?? $0.text } ?? history?.text ?? nav.text }
+    var fieldText: String { scripts.map { $0.words?.text ?? $0.text } ?? history?.text ?? shelfPage?.text ?? nav.text }
 
     /// Something else is listed in place of the files.
-    var isAside: Bool { scripts != nil || history != nil }
+    var isAside: Bool { scripts != nil || history != nil || shelfPage != nil }
 
     // MARK: Showing them
 
@@ -129,6 +129,7 @@ extension LauncherModel {
 
     private func show(_ answer: ScriptsJob.Answer, of file: String?, _ stopped: Flag) {
         var view = ScriptsView(back: here, stopped: stopped)
+        shelfPage = nil
         (kind, isInside, space) = (nil, false, nil)
         marks = []
         switch answer {
@@ -230,7 +231,7 @@ extension LauncherModel {
             return nil
         case .selectAll, .paste, .pasteAsFile, .text, .undo, .backTab, .other: return false
         case .settings, .keepOpen, .preview: return nil
-        case .third, .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page, .history, .front, .share: break
+        case .third, .mark, .markSide, .side, .reorder, .resize, .rename, .moveTo, .copyItem, .quickLook, .changes, .previousFind, .stepIn, .stepOut, .scroll, .page, .history, .front, .share, .shelve, .shelfPage: break
         }
         return true
     }

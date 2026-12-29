@@ -59,7 +59,7 @@ extension LauncherModel {
         if work != nil { return setNotice(Notice(text: "The last one is not finished yet.")) }
         if let row = rows.first(where: { ProtectedPlaces.mustStay($0.path, home: home) }) { return setNotice(Notice(text: "macOS needs \(row.name) to keep its name.")) }
         act(onAll: rows) { model in
-            guard model.batch == nil, model.choosing == nil, !model.isAside else { return }
+            guard model.batch == nil, model.choosing == nil, model.scripts == nil, model.history == nil else { return }
             model.closeMenus()
             model.large = nil
             if model.preview.isFocused { model.preview.isFocused = false }

@@ -92,6 +92,7 @@ extension LauncherModel {
 
     /// In their folder, marked when there are several, so that the next key is for them.
     func show(_ rows: [LauncherRow], _ last: String, isPicture: Bool) {
+        dropShelf()
         if let kind, !kind.isDate, !(kind == .pictures && isPicture) { self.kind = nil }
         (isInside, showsSoFar) = (false, false)
         marks = rows.count > 1 ? rows : []

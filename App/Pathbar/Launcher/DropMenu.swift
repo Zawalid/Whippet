@@ -3,10 +3,12 @@ import SwiftUI
 
 /// A small menu that hangs from a button of the panel: All types, the order, or the panel's own.
 struct DropMenu: Equatable {
-    enum Which { case kinds, view, order, panel }
+    enum Which { case kinds, view, order, panel, shelf }
 
     var which: Which
     var highlighted: Int
+    /// What the shelf's menu offered when it opened. Its lines stay as they are while it is open, whatever a disk says since.
+    var bring: [ItemAction] = []
 }
 
 /// One line of it.
@@ -44,10 +46,18 @@ extension LauncherModel {
                 DropEntry(title: "Newest first", hint: "⌘ D", isOn: space == nil && isNewestFirst) { $0.order(newest: true) },
                 DropEntry(title: "Largest first", hint: "⌘ S", isOn: space != nil) { if $0.space == nil { $0.showLargest() } },
             ]
+        case .shelf:
+            [DropEntry(title: shelfPage == nil ? "Show the shelf" : "Back to the files", symbol: ShelfButton.symbol, hint: "⇧ ⌘ B") { $0.toggleShelf() }]
+            + (dropMenu?.bring ?? bringActions).map { action in
+                let isCopy = if case .shelfHere(let isCopy, _, _) = action { isCopy } else { false }
+                return DropEntry(title: action.title, symbol: isCopy ? "folder.badge.plus" : "folder") { $0.bringFromShelf(isCopy: isCopy) }
+            }
+            + [DropEntry(title: "Clear the shelf", symbol: "xmark.circle", isApart: true) { $0.clearShelf() }]
         case .panel:
             (this.map { this in [DropEntry(title: "Actions for \(this.name)", symbol: "folder") { $0.openFolderMenu() }] } ?? [])
             + (isInProject ? [DropEntry(title: "Project overview", symbol: "rectangle.grid.1x2", hint: "⌘ I") { $0.showOverviewOfFolder() }] : []) + [
-                DropEntry(title: "Keep open", symbol: "pin", hint: "⌘ P", isOn: isKept, isApart: this != nil || isInProject) { $0.toggleKept() },
+                DropEntry(title: "Shelf", symbol: ShelfButton.symbol, hint: "⇧ ⌘ B", isOn: shelfPage != nil) { $0.toggleShelf() },
+                DropEntry(title: "Keep open", symbol: "pin", hint: "⌘ P", isOn: isKept, isApart: true) { $0.toggleKept() },
                 DropEntry(title: layout.isPreviewShown ? "Hide preview" : "Show preview", symbol: "sidebar.right", hint: "⌘ Y") { $0.togglePreview() },
                 DropEntry(title: "Settings", symbol: "gearshape", hint: "⌘ ,", isApart: true) { $0.openSettings() },
             ]
@@ -58,7 +68,7 @@ extension LauncherModel {
         if renaming != nil { return }
         let isShown = dropMenu?.which == which
         closeMenus()
-        if !isShown { dropMenu = DropMenu(which: which, highlighted: which == .panel ? 0 : entries(which).firstIndex(where: \.isOn) ?? 0) }
+        if !isShown { dropMenu = DropMenu(which: which, highlighted: which == .panel ? 0 : entries(which).firstIndex(where: \.isOn) ?? 0, bring: which == .shelf ? bringActions : []) }
     }
 
     func choose(_ entry: DropEntry) {
@@ -103,11 +113,11 @@ struct DropMenuView: View {
                     .modifier(MenuRow(isSelected: index == menu.highlighted))
                 }
                 .buttonStyle(.plain)
-                .onHover { if $0 { model.dropMenu?.highlighted = index } }
+                .modifier(PointerMoved { if model.dropMenu?.highlighted != index { model.dropMenu?.highlighted = index } })
                 .accessibilityAddTraits(entry.isOn ? .isSelected : [])
             }
         }
-        .frame(width: menu.which == .panel ? 236 : menu.which == .order ? 232 : 204)
+        .frame(width: menu.which == .shelf ? 300 : menu.which == .panel ? 236 : menu.which == .order ? 232 : 204)
         .modifier(MenuSurface())
     }
 }
@@ -125,6 +135,23 @@ struct MenuRow: ViewModifier {
             .background(isSelected ? Theme.highlight : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
     }
+}
+
+/// The pointer moved over it. One that already rests where a menu or a question opens has not chosen anything.
+struct PointerMoved: ViewModifier {
+    let action: () -> Void
+    @State private var pointer = Resting()
+
+    func body(content: Content) -> some View {
+        content.onContinuousHover { phase in
+            guard case .active = phase, NSEvent.mouseLocation != pointer.location, !Unseen.isOn else { return }
+            pointer.location = NSEvent.mouseLocation
+            action()
+        }
+    }
+
+    /// Not observed: nothing drawn depends on it.
+    private final class Resting { var location = NSEvent.mouseLocation }
 }
 
 struct MenuLine: View {

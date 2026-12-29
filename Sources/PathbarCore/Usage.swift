@@ -31,6 +31,13 @@ public struct Usage: Codable, Equatable, Sendable {
     public private(set) var pinned: [Place]
     /// Not there in what was kept before there were any.
     var ran: ScriptRuns?
+    var shelved: Shelf?
+
+    /// What was put aside to be moved, copied or shared together.
+    public var shelf: Shelf {
+        get { shelved ?? Shelf() }
+        set { shelved = newValue.isEmpty ? nil : newValue }
+    }
 
     public init(home: String) {
         pinned = [home, home + "/Desktop", home + "/Documents", home + "/Downloads"].map { Place(path: $0, isFolder: true) }
@@ -65,6 +72,7 @@ public struct Usage: Codable, Equatable, Sendable {
         var picks: [String: [String: Double]]
         var pinned: [(index: Int, place: Place)]
         var runs: [ScriptRuns.Run]
+        public var shelf: Shelf.Memory
     }
 
     /// Something that is gone, with everything that was in it.
@@ -74,7 +82,7 @@ public struct Usage: Codable, Equatable, Sendable {
         let memory = Memory(
             items: items.filter { isGone($0.key) }, picks: picks.mapValues { $0.filter { isGone($0.key) } }.filter { !$0.value.isEmpty },
             pinned: pinned.enumerated().filter { isGone($0.element.path) }.map { ($0.offset, $0.element) },
-            runs: ran?.forget(in: path) ?? [])
+            runs: ran?.forget(in: path) ?? [], shelf: shelf.leave([path]))
         items = items.filter { !isGone($0.key) }
         picks = picks.mapValues { $0.filter { !isGone($0.key) } }.filter { !$0.value.isEmpty }
         pinned.removeAll { isGone($0.path) }
@@ -87,6 +95,7 @@ public struct Usage: Codable, Equatable, Sendable {
         for (typed, chosen) in memory.picks { picks[typed, default: [:]].merge(chosen) { new, _ in new } }
         for (index, place) in memory.pinned where !isPinned(place.path) { pinned.insert(place, at: min(index, pinned.count)) }
         if !memory.runs.isEmpty { runs.remember(memory.runs) }
+        shelf.restore(memory.shelf)
     }
 
     /// Something that has another path now, with everything in it.
@@ -101,6 +110,7 @@ public struct Usage: Codable, Equatable, Sendable {
         picks = picks.mapValues { Dictionary($0.map { (path($0.key), $0.value) }) { max($0, $1) } }
         pinned = pinned.map { Place(path: path($0.path), isFolder: $0.isFolder) }
         ran?.moved(path)
+        shelf.moved(path)
     }
 
     public func signal(for typed: String, now: Date = .now) -> UsageSignal {

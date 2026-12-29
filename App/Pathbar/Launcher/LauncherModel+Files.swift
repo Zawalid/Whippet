@@ -21,6 +21,8 @@ extension LauncherModel {
         var kind: KindFilter?
         /// It is a copy of an old version, and these are the others.
         var history: HistoryView?
+        /// They are on the shelf, and its page is what was listed.
+        var shelf: ShelfPage?
 
         var title: String { history != nil ? "Save \(LauncherModel.name(rows)) to" : "\(isCopy ? "Copy" : "Move") \(LauncherModel.name(rows)) to" }
     }
@@ -45,11 +47,13 @@ extension LauncherModel {
         }
     }
 
-    enum Undo {
+    indirect enum Undo {
+        /// With what left the shelf.
+        case shelf(ShelfStep, then: Undo?)
         case rename(FileWork.Done)
         /// Several at once, whose names may have passed between them.
         case renames([FileWork.Done])
-        case move([FileWork.Done])
+        case move([FileWork.Done], Shelf.Memory)
         case make([FileWork.Made])
         /// With what was known about them.
         case trash([FileWork.Done], [Usage.Memory])
@@ -277,15 +281,15 @@ extension LauncherModel {
         if !isCopy, let row = rows.first(where: { ProtectedPlaces.mustStay($0.path, home: home) }) {
             return setNotice(Notice(text: "macOS needs \(row.name) where it is."))
         }
-        choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id, kind: kind, history: history)
-        (kind, history) = (nil, nil)
+        choosing = Choosing(rows: rows, isCopy: isCopy, back: nav, highlight: selected?.id, kind: kind, history: history, shelf: shelfPage)
+        (kind, history, shelfPage) = (nil, nil, nil)
         go(to: Navigator(home: home), highlight: nil)
     }
 
     /// Back to where the person was.
     func stopChoosing() {
         guard let was = choosing else { return }
-        (choosing, kind, history) = (nil, was.kind, was.history)
+        (choosing, kind, history, shelfPage) = (nil, was.kind, was.history, was.shelf)
         go(to: was.back, highlight: was.highlight)
     }
 
@@ -316,17 +320,18 @@ extension LauncherModel {
         stopChoosing()
         marks = []
         if choosing.history != nil { return save(choosing.rows[0], into: row) }
-        transfer(choosing.rows, into: row, isCopy: choosing.isCopy)
+        transfer(choosing.rows, into: row, isCopy: choosing.isCopy, isFromShelf: choosing.shelf != nil)
     }
 
     // MARK: Moving and copying
 
-    func transfer(_ rows: [LauncherRow], into folder: LauncherRow, isCopy: Bool) {
+    /// `isFromShelf` takes what is moved off the shelf, since it is where it should be.
+    func transfer(_ rows: [LauncherRow], into folder: LauncherRow, isCopy: Bool, isFromShelf: Bool = false) {
         let (paths, asked, transfer) = (rows.map(\.path), session, outside.transfer)
         let (progress, isStopped) = begin(Work(title: "\(isCopy ? "Copying" : "Moving") \(Self.name(rows))"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = transfer(paths, folder.path, isCopy, progress, isStopped)
-            DispatchQueue.main.async { self?.finished(result, folder, isCopy: isCopy, session: asked) }
+            DispatchQueue.main.async { self?.finished(result, folder, isCopy: isCopy, isFromShelf: isFromShelf, session: asked) }
         }
     }
 
@@ -361,12 +366,14 @@ extension LauncherModel {
     /// Not when that one ended and another began since.
     private func isUnderWay(_ stop: Flag) -> Bool { work != nil && working === stop }
 
-    private func finished(_ result: FileWork.Result, _ folder: LauncherRow, isCopy: Bool, session asked: Int) {
+    private func finished(_ result: FileWork.Result, _ folder: LauncherRow, isCopy: Bool, isFromShelf: Bool, session asked: Int) {
         (work, stopWork) = (nil, nil)
+        // Before the rest follows its new path.
+        let left = !isCopy && isFromShelf ? usage.value.shelf.leave(result.done.map(\.from)) : Shelf.Memory()
         if !isCopy { for done in result.done { usage.value.moved(from: done.from, to: done.to) } }
         if !result.done.isEmpty { usage.value.record(folder.path, isFolder: true, opened: false, typed: "") }
         filesChanged(result.done.flatMap { [$0.from, $0.to] })
-        if !isCopy, asked == session, !result.done.isEmpty { undoable = .move(result.done) }
+        if !isCopy, asked == session, !result.done.isEmpty { undoable = .move(result.done, left) }
         if isCopy { contents = nil } else { dropRows(Set(result.done.map(\.from))) }
         if isCopy, nav.query.isEmpty { refresh(background: true) }
         let title = folder.path == home ? "Home" : (folder.path as NSString).lastPathComponent
@@ -380,7 +387,11 @@ extension LauncherModel {
 
     /// False when there is nothing to undo, or the field has text of its own to undo.
     func undo() -> Bool {
-        guard nav.text.isEmpty, let last = undoable else { return false }
+        guard fieldText.isEmpty, let last = undoable else { return false }
+        if case .shelf(let step, let before) = last {
+            undo(step, then: before)
+            return true
+        }
         if case .trash = last {
             undoByButton()
             return true
@@ -397,13 +408,17 @@ extension LauncherModel {
         undoable = nil
         let done: [FileWork.Done] = switch last {
         case .rename(let one): [one]
-        case .move(let all): all
-        case .renames, .make, .trash: []
+        case .move(let all, _): all
+        case .renames, .make, .trash, .shelf: []
         }
         let (asked, undo) = (session, outside.undo)
         quickly({ undo(done) }) { [weak self] result in
             guard let self else { return }
             for item in result.done { self.follow(item.from, to: item.to) }
+            if case .move(_, let left) = last, !left.isEmpty {
+                self.usage.value.shelf.restore(left.only(result.done.map(\.to)))
+                self.shelfChanged()
+            }
             guard asked == self.session else { return }
             if case .move = last { self.dropRows(Set(result.done.map(\.from))) } else { self.catchUp() }
             if let first = result.refused.first {
@@ -419,7 +434,7 @@ extension LauncherModel {
     /// Whether Command-Z does what the button at the bottom does. While something is typed, that key is for the text.
     var canUndoByKey: Bool {
         switch undoable {
-        case .trash?, .renames?: nav.text.isEmpty && menu == nil && renaming == nil && batch == nil
+        case .trash?, .renames?, .shelf?: fieldText.isEmpty && menu == nil && renaming == nil && batch == nil
         default: undoesMaking
         }
     }
@@ -427,6 +442,8 @@ extension LauncherModel {
         switch undoable {
         case .trash?: "Put it back"
         case .renames?: "Give them their old names back"
+        case .shelf(.put, _)?: "Take it off the shelf again"
+        case .shelf(.took, _)?: "Put it back on the shelf"
         default: "Move it to the Trash"
         }
     }
@@ -434,6 +451,7 @@ extension LauncherModel {
     /// Whatever has been typed or opened since.
     func undoByButton() {
         if case .renames(let all)? = undoable { return undoBatch(all) }
+        if case .shelf(let step, let before)? = undoable { return undo(step, then: before) }
         guard case .trash(let done, let memories)? = undoable else { return undoMaking() }
         if renaming != nil { cancelRenaming() }
         closeMenus()
@@ -442,7 +460,14 @@ extension LauncherModel {
         quickly(wait: .seconds(0), { putBack(done) }) { [weak self] result in
             guard let self else { return }
             // Where another one has the name now, what was known is about that.
-            for (item, memory) in zip(done, memories).reversed() where result.done.contains(where: { $0.to == item.from }) { self.usage.value.remember(memory) }
+            for (item, memory) in zip(done, memories).reversed() {
+                if result.done.contains(where: { $0.to == item.from }) {
+                    self.usage.value.remember(memory)
+                } else if let back = result.done.first(where: { $0.from == item.to }) {
+                    // Back beside another one of its name, and on the shelf under the new one.
+                    self.usage.value.shelf.restore(memory.shelf.moved { Shelf.isInside($0, item.from) ? back.to + $0.dropFirst(item.from.count) : $0 })
+                }
+            }
             self.filesChanged(result.done.flatMap { [$0.from, $0.to] })
             self.contents = nil
             guard asked == self.session else { return }

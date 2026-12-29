@@ -32,7 +32,7 @@ struct ActionsView: View {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
                             if startsGroup(index, shown) { MenuLine() }
                             row(entry, isSelected: index == menu.highlighted)
-                                .onHover { if $0 { model.highlightInMenu(index) } }
+                                .modifier(PointerMoved { model.highlightInMenu(index) })
                         }
                         if shown.isEmpty {
                             Text("No action matches.").font(.system(size: 13)).foregroundStyle(Theme.text3).frame(height: MenuRow.height)
@@ -164,6 +164,10 @@ struct ActionsView: View {
         case .rename: "⌘R"
         case .moveTo: "⌘M"
         case .trash: menu.isConfirming ? "↩" : nil
+        // On the shelf's page the key is for the highlighted one.
+        case .shelve: model.shelfPage == nil ? "⌘B" : nil
+        case .takeOff: "⌘B"
+        case .showShelf: "⇧⌘B"
         default: nil
         }
     }
@@ -220,6 +224,11 @@ struct ActionsView: View {
         case .moveTo: "folder"
         case .copyTo: "folder.badge.plus"
         case .trash: "trash"
+        case .shelve(let on): on ? "tray.and.arrow.down" : "tray.and.arrow.up"
+        case .takeOff: "tray.and.arrow.up"
+        case .showShelf: ShelfButton.symbol
+        case .clearShelf: "xmark.circle"
+        case .shelfHere(let isCopy, _, _): isCopy ? "folder.badge.plus" : "folder"
         case .openInFinder, .showInFinder, .showScript: "macwindow"
         case .scripts, .runScript: "terminal"
         case .addWords: "plus"

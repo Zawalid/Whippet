@@ -12,6 +12,7 @@ import PDFKit
 final class Check {
     let home: String
     let store: URL
+    private let keeps: Bool
     let defaults: UserDefaults
     private let script: [String]
     private let isLight: Bool
@@ -55,9 +56,10 @@ final class Check {
         Unseen.isOn = !arguments.contains("--show")
         hasAccess = !arguments.contains("--no-access")
         looksInside = arguments.contains("--inside")
-        store = URL.temporaryDirectory.appending(path: "pathbar-check-\(getpid())")
-        defaults = UserDefaults(suiteName: "com.zawalid.pathbar.scripted")!
-        defaults.removePersistentDomain(forName: "com.zawalid.pathbar.scripted")
+        // With `--keeps` what is kept stays in the made-up home, for a second start.
+        keeps = arguments.contains("--keeps")
+        store = keeps ? URL(filePath: home).appending(path: ".store") : URL.temporaryDirectory.appending(path: "pathbar-check-\(getpid())")
+        defaults = PassingDefaults()
     }
 
     func run(_ launcher: LauncherController, _ search: SearchService, _ desk: MenuDesk, showSettings: @escaping () -> Void, menuBar: @escaping () -> StatusItemController) {
@@ -204,7 +206,7 @@ final class Check {
             search.stop()
             launcher.model.inside.stop()
             // Last, since stopping saves the names once more.
-            try? FileManager.default.removeItem(at: store)
+            if !keeps { try? FileManager.default.removeItem(at: store) }
             exit(0)
         }
     }
@@ -367,6 +369,8 @@ final class Check {
                 if stat(home + "/" + value + "/" + path, &info) == 0, info.st_mode & S_IFMT == S_IFREG { print("  FILE \(path) \(String(info.st_mode & 0o777, radix: 8)) \(info.st_size)") }
             }
         case "read": print("  READ \((try? String(contentsOfFile: home + "/" + value, encoding: .utf8)) ?? "nothing")")
+        // As files let go on the shelf's button.
+        case "drop": launcher.model.dropOnShelf(value.split(separator: "|").map { home + "/" + $0 })
         case "answer":
             let names = value.split(separator: "|").map { home + "/" + $0 }
             launcher.model.finderAnswered(.success(FinderContext(windowID: 7, folder: names[0], selection: names.count > 1 ? names[1] : nil)), session: sessions.last ?? 0)
@@ -422,7 +426,7 @@ final class Check {
             guard let took = launcher.model.preview.projectTook else { print("HOME TIMES none"); break }
             print("HOME TIMES files \(took.files) scripts \(took.scripts)")
         // Opens one of the small menus, as a click on its button does.
-        case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "view" ? .view : value == "order" ? .order : .panel)
+        case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "view" ? .view : value == "order" ? .order : value == "shelf" ? .shelf : .panel)
         // A picture of the panel, made without the screen. The glass is left out.
         case "picture": picture(launcher.panel, value)
         case "settings-picture": NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }.map { picture($0, value) }
@@ -562,6 +566,9 @@ final class Check {
         if model.isInside { print("  only inside files") }
         if model.offersScripts { print("  offers scripts") }
         if model.offersSharing { print("  offers sharing") }
+        if !model.shelved.isEmpty { print("  SHELF \(model.shelfRows.count) of \(model.shelved.count) \(model.shelved.map(\.name))") }
+        if let page = model.shelfPage { print("  shelf page \"\(page.text)\"") }
+        for row in model.rows { if case .lost(let why) = row.kind { print("  LOST \(row.name) \(why)") } }
         if let front = model.front { print("  front \(front.app) \(front.projects.map { ($0.path as NSString).lastPathComponent })\(model.frontTarget.map { " button " + ($0.path as NSString).lastPathComponent } ?? "")") }
         if model.historyOffer != .none { print("  offers versions\(model.historyOffer == .dimmed ? ", dimmed" : "")") }
         if let scripts = model.scripts {
@@ -631,7 +638,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-i": ("i", 34, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "shift-cmd-v": ("v", 9, [.command, .shift]), "shift-cmd-s": ("s", 1, [.command, .shift]), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-b": ("b", 11, .command), "shift-cmd-b": ("b", 11, [.command, .shift]), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-i": ("i", 34, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "shift-cmd-v": ("v", 9, [.command, .shift]), "shift-cmd-s": ("s", 1, [.command, .shift]), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-3": ("3", 20, .command), "shift-tab": ("\u{19}", 48, .shift), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

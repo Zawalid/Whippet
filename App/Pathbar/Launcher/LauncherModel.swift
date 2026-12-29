@@ -162,6 +162,19 @@ final class LauncherModel {
     /// Settings ask to open in the project in front straight away.
     @ObservationIgnored var opensInFront: () -> Bool = { false }
 
+    // The shelf: see LauncherModel+Shelf.
+    /// What is on it, as it is kept.
+    var shelved: [Shelf.Item] = []
+    /// What the disks said about it.
+    var shelfStates: [String: Shelf.State] = [:]
+    /// Those still to answer, and whether to ask again then.
+    @ObservationIgnored var disksAsked: [String: Bool] = [:]
+    var shelfPage: ShelfPage?
+    /// Rows are being dragged, which the shelf's button shows itself for.
+    var isDraggingRows = false
+    /// Where that button starts, for its menu.
+    var shelfButtonX: CGFloat = 14
+
     // Several files, renaming and moving: see LauncherModel+Files.
     /// Marked items, in the order they were marked. They stay while typing and walking to other folders.
     var marks: [LauncherRow] = [] {
@@ -272,6 +285,7 @@ final class LauncherModel {
         preview = PreviewModel(home: home, git: git)
         weighings = SpaceService(git: git)
         nav = Navigator(home: home)
+        shelved = usage.value.shelf.items
         preview.downloaded = { [weak self] path in
             self?.pictures.changed([path])
             self?.laid += 1
@@ -334,6 +348,7 @@ final class LauncherModel {
         if overFinder { clear() }
         watchClipboard()
         refresh()
+        shelfChanged()
         findGone()
         findArrived()
         if let late = lateNotice { setNotice(late) }
@@ -362,6 +377,7 @@ final class LauncherModel {
         forgetClipboard()
         forgetFiles()
         (menu, dropMenu, kind) = (nil, nil, nil)
+        isDraggingRows = false
         // What is still on its way is not for the next showing.
         (front, frontQuestion) = (nil, FrontQuestion(asked: frontQuestion.asked + 1))
         large = nil
@@ -383,6 +399,7 @@ final class LauncherModel {
             (nav, contents) = (was.back, nil)
             was.history?.callOff()
             if let back = was.history?.back { (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight) }
+            if let back = was.shelf?.back { (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight) }
             // The highlight is looked for again when it opens.
             rows = []
         }
@@ -390,7 +407,7 @@ final class LauncherModel {
         // The next time it is asked again.
         runnableAsked?.stopped.withLock { $0 = true }
         runnableAsked = nil
-        if let back = dropScripts() ?? dropHistory() {
+        if let back = dropScripts() ?? dropHistory() ?? dropShelf() {
             (nav, isInside, leftBefore) = (back.nav, back.isInside, back.highlight)
             rows = []
         }
@@ -501,7 +518,7 @@ final class LauncherModel {
         beside.outdated.withLock { $0 = true }
         beside.start?.cancel()
         (beside.found, beside.isAwaited, contents, finding) = (nil, false, nil, nil)
-        apply(ListJob.Outcome(list: history == nil ? scriptList : versionList), keepsHighlight: background)
+        apply(ListJob.Outcome(list: shelfPage != nil ? shelfList : history == nil ? scriptList : versionList), keepsHighlight: background)
     }
 
     /// Keys that act on a row wait for what is listed in place of the files from now on. Returns the number of this question.
@@ -679,6 +696,7 @@ final class LauncherModel {
         weighings.filesChanged(paths)
         git.forget()
         if isOpen { git.look(at: rows, in: nav.listed) }
+        if !shelved.isEmpty || !usage.value.shelf.isEmpty { shelfChanged() }
     }
 
     /// Changes the list shown without making it anew.
@@ -755,6 +773,7 @@ final class LauncherModel {
     /// The index changed while the panel is open. Only a search shows it, and how far the first reading is.
     func indexChanged() {
         let showedReading = empty == builder.reading(0) || empty?.isCount == true
+        checkShelf()
         if isOpen, !nav.query.isEmpty || kind != nil || showsReading || showedReading, isSettled { refresh(background: true) }
     }
 
@@ -831,6 +850,7 @@ final class LauncherModel {
         (menu, dropMenu, left, isReopening) = (nil, nil, nil, false)
         (asksToOpen, asking) = (false, nil)
         if scripts != nil { return editedScripts(new) }
+        if shelfPage != nil { return editedShelf(new) }
         if history != nil { return editedHistory(new) }
         // Something new typed over what was there is a new search, for names first.
         if let insideBefore, !new.hasPrefix(insideBefore), !insideBefore.hasPrefix(new) || new.count < 2 { (isInside, showsSoFar) = (false, false) }
@@ -864,6 +884,7 @@ final class LauncherModel {
     /// The words that are looked for in names, for the rows to colour.
     var words: String {
         if let scripts { return scripts.words == nil ? scripts.text.trimmingCharacters(in: .whitespaces) : "" }
+        if let shelfPage { return shelfPage.text.trimmingCharacters(in: .whitespaces) }
         if let history { return history.text.trimmingCharacters(in: .whitespaces) }
         if let reading { return TypedSearch(reading).words }
         return typed.flatMap { $0.filter == nil ? nil : $0.words } ?? nav.query
@@ -876,6 +897,7 @@ final class LauncherModel {
     }
 
     func enter(_ row: LauncherRow) {
+        dropShelf()
         entered = row.path
         record(row, opened: false)
         nav.goIn(row.path)
@@ -891,6 +913,7 @@ final class LauncherModel {
     }
 
     private func goUp() {
+        if shelfPage != nil { return leaveShelf() }
         if scripts != nil { return leaveScripts() }
         if history != nil { return stepBack() }
         if isAskingFinder { return whenSettled { $0.goUp() } }
@@ -941,13 +964,22 @@ final class LauncherModel {
             goToFront()
             return true
         }
+        if key == .shelfPage, batch == nil, asking == nil, choosing == nil {
+            toggleShelf()
+            return true
+        }
         if dropMenu != nil, handleInDropMenu(key) { return true }
         if batch != nil { return handleBatch(key) }
         if choosing != nil, let isUsed = handleChoosing(key) { return isUsed }
         if asking != nil { return handleAsking(key) }
         if preview.isFocused, preview.isProject, let isUsed = handleOverview(key) { return isUsed }
+        if key == .shelve, isAside, shelfPage == nil {
+            setNotice(Notice(text: "Only files and folders go on the shelf."))
+            return true
+        }
         if scripts != nil, let isUsed = handleScripts(key) { return isUsed }
         if history != nil, let isUsed = handleHistory(key) { return isUsed }
+        if shelfPage != nil, let isUsed = handleShelf(key) { return isUsed }
         // What is pressed while something else is about to be listed is for that.
         if asideAsked != nil {
             switch key {
@@ -1020,6 +1052,8 @@ final class LauncherModel {
         case .copyPath(let isOther): whenSettled { $0.copy($0.form(isOther: isOther), $0.targets) }
         case .copyItem: whenSettled { $0.copyItem($0.targets) }
         case .share: whenSettled { $0.startSharing() }
+        case .shelve: whenSettled { $0.toggleShelved() }
+        case .shelfPage: break
         case .paste:
             // A picture cannot go into the field, so it becomes a file.
             lookAtClipboard()
@@ -1097,6 +1131,13 @@ final class LauncherModel {
         case .moveTo: perform(.moveTo, rows)
         // To the page of the menu that is open, so that Escape comes back.
         case .share: if menu?.offers(.share) == true { showPlaces(rows) }
+        case .shelve:
+            if let off = menu?.shown.compactMap(\.action).first(where: { if case .takeOff = $0 { true } else { false } }) { perform(off, rows) }
+            else if menu?.offers(.shelve(true)) == true { perform(.shelve(true), rows) }
+            else if menu?.offers(.shelve(false)) == true { perform(.shelve(false), rows) }
+        case .shelfPage:
+            menu = nil
+            toggleShelf()
         }
     }
 
@@ -1116,6 +1157,7 @@ final class LauncherModel {
         case .inside: openInside(row)
         case .allInside: toggleInside()
         case .script: run(script: row)
+        case .lost(let why): setNotice(Notice(text: "\(row.name): \(why.prefix(1).lowercased() + why.dropFirst()). \u{2318}B takes it off the shelf."))
         case .version: open(version: row)
         case .commit: goInto(row)
         case .words: break
@@ -1467,7 +1509,7 @@ final class LauncherModel {
 
     // MARK: The action list
 
-    private func openMenu(for rows: [LauncherRow]) {
+    func openMenu(for rows: [LauncherRow]) {
         if preview.isFocused { stepOut() }
         dropMenu = nil
         large = nil
@@ -1475,7 +1517,8 @@ final class LauncherModel {
         stopWeighing()
         let canChange = rows.allSatisfy { !ProtectedPlaces.mustStay($0.path, home: home) }
         if rows.count > 1 {
-            menu = ActionMenu(rows: rows, actions: offeringFront(ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange)))
+            let shelved = shelfPage == nil && rows.allSatisfy(Self.canShelve) ? usage.value.shelf.holds(rows.map(\.path)) : nil
+            menu = ActionMenu(rows: rows, actions: offeringShelf(offeringFront(ItemAction.available(forSeveral: rows, commands: commands(), canChange: canChange, shelved: shelved)), for: rows))
             return
         }
         let (row, home, asked, number) = (rows[0], home, session, generation)
@@ -1491,7 +1534,8 @@ final class LauncherModel {
     private func openMenu(for row: LauncherRow, isProject: Bool, hasOverview: Bool = false) {
         let (rows, canChange) = ([row], !ProtectedPlaces.mustStay(row.path, home: home))
         func actions(_ state: GitState?) -> [ItemAction] {
-            offeringFront(ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject, hasHistory: hasHistory(row, state), hasOverview: hasOverview, copied: choosing == nil && (row.isFolder || pasteFolder != nil) ? copiedOffer?.kind : nil))
+            let shelved = shelfPage == nil && Self.canShelve(row) ? usage.value.shelf.contains(row.path) : nil
+            return offeringShelf(offeringFront(ItemAction.available(for: row, commands: commands(), isPinned: usage.value.isPinned(row.path), canChange: canChange, git: state, isProject: isProject, hasHistory: hasHistory(row, state), hasOverview: hasOverview, copied: choosing == nil && (row.isFolder || pasteFolder != nil) ? copiedOffer?.kind : nil, shelved: shelved)), for: rows)
         }
         lookAtClipboard()
         menu = ActionMenu(rows: rows, actions: actions(git.state(for: row.path)))
@@ -1660,6 +1704,11 @@ final class LauncherModel {
             setNotice(Notice(text: on ? "Pinned \(row.name) to the start screen." : "Unpinned \(row.name)."))
         case .make(let make): self.make(make, rows)
         case .paste: pasteAsFile(into: row.isFolder ? row.path : nil)
+        case .shelve(let on): if on { putOnShelf(rows) } else { takeOff(rows.map(\.path)) }
+        case .takeOff: takeOffHighlighted()
+        case .showShelf: showShelf()
+        case .clearShelf: clearShelf()
+        case .shelfHere(let isCopy, _, _): bringFromShelf(isCopy: isCopy)
         case .openWith, .smaller, .convert, .join, .trash: break
         }
     }

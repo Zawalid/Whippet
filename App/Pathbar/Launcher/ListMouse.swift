@@ -52,6 +52,8 @@ final class MouseView: NSView, NSDraggingSource {
         self.press = nil
         // Let go over another row: the person thought better of it.
         guard let model, let row = model.row(at: place(event)), model.rows[row].id == press.id else { return }
+        // The sign that takes it off the shelf, at the end of its row.
+        if model.rows[row].takesOff, place(event).x > bounds.width - RowDrawing.signRoom { return model.clickSign(row) }
         model.click(row, flags: press.event.modifierFlags)
     }
 
@@ -75,9 +77,13 @@ final class MouseView: NSView, NSDraggingSource {
             return item
         }
         beginDraggingSession(with: items, event: press.event, source: self).animatesToStartingPositionsOnCancelOrFail = true
+        model.isDraggingRows = true
     }
 
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) { model?.isDraggingRows = false }
+
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? [.copy, .move, .link, .generic] : []
+        // Inside the panel only the shelf takes them, and no field or preview.
+        context == .outsideApplication ? [.copy, .move, .link, .generic] : .private
     }
 }

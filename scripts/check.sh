@@ -215,6 +215,13 @@ check() {
   [[ "$name" == history-* || "$name" == share-commit || "$name" == share-version ]] && histories "$home/Work"
   HOMES+=("$home")
   {
+    # What comes after `restart` runs in the app started again, with what the first run kept.
+    if [[ "$script" == *";restart;"* ]]; then
+      options="$options --keeps"
+      # shellcheck disable=SC2086
+      nice -n 10 perl -e 'alarm 25; exec @ARGV' "$BINARY" --check "$home" $options --script "${script%%;restart;*};wait:200" >/dev/null 2>&1
+      script="${script#*;restart;}"
+    fi
     # shellcheck disable=SC2086
     nice -n 10 perl -e 'alarm 25; exec @ARGV' "$BINARY" --check "$home" $options --script "$script;wait:200" >"$OUT/$name" 2>&1
     local line failed=""
@@ -402,7 +409,7 @@ run() {
   check folder-itself "" "$docs;key:up;wait:400;state;preview;key:return;wait:200" 'on the folder itself' 'folder ["Studies"' 'FINDER ' 'no:OPEN'
   check folder-itself-around "" "$docs;key:down;key:down;key:down;state;key:down;state" 'on the folder itself' 'highlight "Studies"'
   check folder-empty "" "$docs;key:return;wait:100;state;key:cmd-k;state;key:esc;key:cmd-up;state" 'at ~/Documents/Studies text "" highlight "Studies"' 'on the folder itself' 'menu [' 'at ~/Documents text "" highlight "Studies"'
-  check folder-actions "" "$docs;menu:panel;state;key:return;wait:100;state;key:cmd-c;wait:100" 'small menu ["Actions for Documents", "Keep open", "Hide preview", "Settings"] highlight 0' 'menu [' 'COPY text('
+  check folder-actions "" "$docs;menu:panel;state;key:return;wait:100;state;key:cmd-c;wait:100" 'small menu ["Actions for Documents", "Shelf", "Keep open", "Hide preview", "Settings"] highlight 0' 'menu [' 'COPY text('
   check field-cleared "" "open;paste:~/Personal/Projects/Embers;key:return;wait:300;state" 'at ~/Personal/Projects/Embers text ""' 'field "" selection'
   check menu-clicks "" "$docs;wait:400;click:60,528;wait:200;state;click:100,123;wait:200;state;click:27,31;wait:200;state" 'small menu ["Actions for Documents"' 'at ~/Documents text "" highlight "Studies"' 'at ~ text "" highlight "Documents"' 'no:OPEN'
   check path-click "" "$docs;wait:400;click:120,31;wait:200;state" 'text "~/Documents'
@@ -792,6 +799,61 @@ run() {
   check share-page-back "" "$one;key:cmd-k;type:share;key:return;wait:200;key:esc;state;key:esc;state" 'menu ["Open", "Show in Finder", "Open with", "AirDrop", "Share"' 'no:SHARE'
   check share-folder "" "$docs;key:shift-cmd-s;wait:200;state;type:airdrop;key:return;wait:300" 'page "Share Studies"' 'SHARE AirDrop ' 'Documents/Studies"]'
   check share-folder-itself "" "$docs;key:up;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300" 'SHARE AirDrop ' '/Documents"]'
+  # The shelf: files gathered from two folders, then dealt with together.
+  local two="open;paste:~/Desktop;key:return;wait:100;key:cmd-b;wait:100;paste:~/Documents;key:return;wait:100;key:down;key:cmd-b;wait:100"
+  local page="$two;key:shift-cmd-b;wait:300"
+  local down2="$docs;key:down;key:shift-down;key:shift-down"
+  check shelf-one "" "$docs;key:down;key:cmd-b;wait:100;state;list:Documents" 'SHELF 1 of 1 ["Contract.pdf"]' 'notice Put Contract.pdf on the shelf. | Undo' 'FILE Contract.pdf'
+  check shelf-marked "" "$down2;key:cmd-b;wait:100;state" 'SHELF 2 of 2 ["Contract.pdf", "Invoice.pdf"]' 'notice Put 2 on the shelf.' 'no:marked'
+  check shelf-twice "" "$docs;key:down;key:cmd-b;wait:100;key:down;key:shift-down;key:up;key:shift-down;key:cmd-b;wait:100;state;key:cmd-k;state" 'SHELF 2 of 2 ["Contract.pdf", "Invoice.pdf"]' 'Take off the shelf' 'no:"Put on the shelf"'
+  check shelf-menu "" "$docs;key:down;key:cmd-k;state;type:on the shelf;key:return;wait:200;state" '"Put on the shelf"' 'SHELF 1 of 1'
+  check shelf-search "" "open;type:invoice;wait:600;key:cmd-b;wait:200;state" 'SHELF 1 of 1 ["Invoice.pdf"]' 'at start text "invoice"'
+  check shelf-command "" "open;type:settings;wait:300;key:cmd-b;wait:200;state" 'Only files and folders go on the shelf.' 'no:SHELF'
+  check shelf-take-off "" "$docs;key:down;key:cmd-b;wait:100;key:cmd-b;wait:100;state;key:cmd-z;wait:100;state" 'Took Contract.pdf off the shelf.' 'notice Put Contract.pdf back on the shelf.' 'SHELF 1 of 1'
+  check shelf-put-undo "" "$docs;key:down;key:cmd-b;wait:100;key:cmd-z;wait:200;state" 'Took Contract.pdf off the shelf again.' 'no:SHELF'
+  check shelf-page "" "$page;state" 'shelf page ""' 'rows ["todo.txt", "Contract.pdf"]' 'marked ["todo.txt", "Contract.pdf"]' 'offers sharing'
+  check shelf-filter "" "$page;type:contr;wait:200;state" 'shelf page "contr"' 'rows ["Contract.pdf"]' 'marked ["Contract.pdf"]'
+  check shelf-filter-acts "" "$page;type:contr;wait:200;key:cmd-k;type:trash;key:return;key:return;wait:500;state;list:Desktop;list:Documents" 'Moved Contract.pdf to the Trash.' 'FILE todo.txt' 'no:FILE Contract.pdf'
+  check shelf-filter-back "" "$page;type:contr;wait:200;key:back;key:back;key:back;key:back;key:back;wait:200;state" 'shelf page ""' 'marked ["todo.txt", "Contract.pdf"]'
+  check shelf-back "" "$page;key:esc;wait:200;state" 'at ~/Documents text "" highlight "Contract.pdf"' 'no:shelf page' 'no:marked'
+  check shelf-back-erase "" "$page;key:back;wait:200;state" 'at ~/Documents' 'no:shelf page'
+  check shelf-unmark "" "$page;wait:300;cmd-click:100,115;state" 'marked ["Contract.pdf"]'
+  check shelf-page-off "" "$page;key:cmd-b;wait:200;state;list:Desktop;key:cmd-z;wait:200;state" 'Took todo.txt off the shelf.' 'SHELF 1 of 1 ["Contract.pdf"]' 'FILE todo.txt' 'SHELF 2 of 2 ["todo.txt", "Contract.pdf"]'
+  check shelf-page-menu "" "$page;key:cmd-k;state" '"Share"' '"Take todo.txt off the shelf"' '"Clear the shelf"' '"Move the 2 from the shelf to Documents"' '"Rename 2 items"' '"Move to"' '"Move to Trash"'
+  check shelf-row-sign "" "$page;wait:300;click:308,115;wait:300;state;list:Desktop" 'Took todo.txt off the shelf.' 'SHELF 1 of 1 ["Contract.pdf"]' 'FILE todo.txt' 'no:OPEN'
+  check shelf-clear "" "$page;key:cmd-k;type:clear;key:return;wait:200;state;key:cmd-z;wait:300;state" 'Cleared the shelf.' 'Nothing on the shelf' 'SHELF 2 of 2 ["todo.txt", "Contract.pdf"]' 'marked ["todo.txt", "Contract.pdf"]'
+  check shelf-empty "" "open;key:shift-cmd-b;wait:200;state" 'shelf page ""' 'Nothing on the shelf' 'no:SHELF '
+  check shelf-move "" "$page;key:cmd-m;type:studies;wait:400;key:return;wait:500;state;list:Documents/Studies" 'MOVE TO' 'FILE todo.txt' 'FILE Contract.pdf' 'Moved 2 items to Studies.' 'no:SHELF '
+  check shelf-move-undo "" "$page;key:cmd-m;type:studies;wait:400;key:return;wait:500;key:cmd-z;wait:500;state;list:Documents" 'SHELF 2 of 2' 'FILE Contract.pdf'
+  check shelf-move-escape "" "$page;key:cmd-m;wait:200;key:esc;wait:200;state" 'shelf page ""' 'marked ["todo.txt", "Contract.pdf"]'
+  check shelf-copy "" "$page;key:cmd-k;type:copy to;key:return;wait:200;type:studies;wait:400;key:return;wait:500;state;list:Documents/Studies" 'COPY TO' 'SHELF 2 of 2' 'FILE todo.txt' 'FILE Contract.pdf'
+  check shelf-rename "" "$page;key:cmd-r;wait:200;type:o;key:tab;type:0;wait:200;key:return;wait:500;state;key:esc;state" 'RENAME ALL' 'SHELF 2 of 2' 'no:LOST'
+  check shelf-rename-one "" "$docs;key:down;key:cmd-b;wait:100;key:cmd-r;wait:100;type:Offer;key:return;wait:800;state" 'SHELF 1 of 1 ["Offer.pdf"]'
+  check shelf-move-other "" "put:Documents/Contract.pdf;open;type:contr;wait:200;key:cmd-b;wait:100;key:cmd-m;type:emb;key:return;wait:300;state" 'Moved Contract.pdf to Embers.' 'SHELF 1 of 1 ["Contract.pdf"]' 'no:LOST'
+  check shelf-share "" "$page;key:shift-cmd-s;wait:200;type:mess;key:return;wait:300;state" 'SHARE Messages ' 'Desktop/todo.txt", ' 'Documents/Contract.pdf"]' 'SHELF 2 of 2'
+  check shelf-copy-items "" "$page;key:shift-cmd-c;wait:200" 'COPY items([' 'Desktop/todo.txt' 'Documents/Contract.pdf'
+  check shelf-zip "" "$page;key:cmd-k;type:zip;key:return;wait:900;state;list:Desktop" 'FILE Archive.zip' 'SHELF 2 of 2'
+  check shelf-trash "" "$page;key:cmd-k;type:trash;key:return;key:return;wait:400;state;key:cmd-z;wait:500;state" 'Moved 2 items to the Trash.' 'Nothing on the shelf' 'Put back 2 items.' 'SHELF 2 of 2 ["todo.txt", "Contract.pdf"]'
+  check shelf-here-move "" "$two;paste:~/Downloads;key:return;wait:200;menu:shelf;state;key:down;key:return;wait:500;state;list:Downloads;key:cmd-z;wait:500;state" 'Move the 2 from the shelf here' 'Copy the 2 from the shelf here' 'Moved 2 items to Downloads.' 'FILE todo.txt' 'no:SHELF 2 of 2 []' 'SHELF 2 of 2'
+  check shelf-here-copy "" "$two;paste:~/Downloads;key:return;wait:200;menu:shelf;key:down;key:down;key:return;wait:500;state;list:Downloads" 'COPY TO' 'FILE Contract.pdf' 'SHELF 2 of 2'
+  check shelf-here-actions "" "$two;paste:~/Downloads;key:return;wait:200;menu:panel;key:return;wait:200;state;type:move the;key:return;wait:500;state" '"Move the 2 from the shelf here"' 'Moved 2 items to Downloads.'
+  check shelf-here-taken "" "$two;put:Downloads/todo.txt;paste:~/Downloads;key:return;wait:200;menu:shelf;key:down;key:return;wait:500;state;read:Downloads/todo.txt;list:Desktop" 'already there' 'READ kept' 'FILE todo.txt' 'SHELF 1 of 1 ["todo.txt"]'
+  local held="$docs;key:cmd-b;wait:100;key:tab;wait:200;key:cmd-b;wait:100"
+  check shelf-folder-inside "" "put:Documents/Studies/note.txt;$docs;key:cmd-b;wait:100;key:tab;wait:200;key:cmd-b;wait:100;paste:~/Downloads;key:return;wait:200;menu:shelf;key:down;key:return;wait:600;state;list:Downloads/Studies;key:cmd-z;wait:500;state" 'FILE note.txt' 'SHELF 2 of 2 ["Studies", "note.txt"]' 'no:could not'
+  check shelf-folder-trash "" "put:Documents/Studies/note.txt;$docs;key:cmd-b;wait:100;key:tab;wait:200;key:cmd-b;wait:100;key:shift-cmd-b;wait:300;key:cmd-k;type:trash;key:return;key:return;wait:400;state;key:cmd-z;wait:500;state" 'Moved 2 items to the Trash.' 'Put back Studies.' 'SHELF 2 of 2 ["Studies", "note.txt"]' 'no:could not'
+  check shelf-into-itself "" "$docs;key:cmd-b;wait:100;key:tab;wait:200;menu:shelf;key:down;key:return;wait:400;state" 'Studies cannot go into itself.' 'SHELF 1 of 1'
+  check shelf-gone "" "$two;key:esc;key:esc;vanish:Desktop/todo.txt;open;wait:200;key:shift-cmd-b;wait:300;state" 'SHELF 1 of 2' 'LOST todo.txt No longer there' 'marked ["Contract.pdf"]'
+  check shelf-gone-while-open "" "open;paste:~/Desktop;key:return;wait:100;key:cmd-b;wait:200;menu:shelf;vanish:Desktop/todo.txt;wait:1200;state;key:down;key:return;wait:200;state" 'SHELF 0 of 1' '"Move todo.txt from the shelf here"' 'Nothing on the shelf can be reached now.' 'no:Cleared the shelf'
+  check shelf-gone-acts "" "$two;vanish:Desktop/todo.txt;key:shift-cmd-b;wait:300;key:cmd-m;type:studies;wait:400;key:return;wait:500;state" 'Moved Contract.pdf to Studies.' 'SHELF 0 of 1 ["todo.txt"]'
+  check shelf-gone-off "" "$two;vanish:Desktop/todo.txt;key:shift-cmd-b;wait:300;key:cmd-b;wait:200;state" 'Took todo.txt off the shelf.' 'SHELF 1 of 1 ["Contract.pdf"]'
+  check shelf-gone-menu "" "$two;vanish:Desktop/todo.txt;key:shift-cmd-b;wait:300;key:cmd-a;key:cmd-a;key:cmd-k;state" 'Take todo.txt off the shelf'
+  check shelf-reopen "" "$two;key:esc;key:esc;open;wait:200;state" 'SHELF 2 of 2 ["todo.txt", "Contract.pdf"]'
+  check shelf-restart "" "$two;restart;open;wait:200;key:shift-cmd-b;wait:300;state" 'rows ["todo.txt", "Contract.pdf"]' 'SHELF 2 of 2'
+  check shelf-drop "" "$docs;drop:Desktop/todo.txt|Documents;wait:400;state" 'SHELF 2 of 2 ["todo.txt", "Documents"]' 'Put 2 on the shelf.'
+  check shelf-button "" "$two;wait:300;click:175,528;wait:300;state" 'shelf page ""'
+  check shelf-panel-menu "" "open;menu:panel;state" '"Shelf"'
+  check shelf-drag "" "$page;drag:0" 'DRAG ["todo.txt", "Contract.pdf"]'
+  check shelf-scripts "" "$two;key:cmd-e;wait:300;key:cmd-b;state;key:shift-cmd-b;wait:300;key:esc;wait:200;state" 'Only files and folders go on the shelf.' 'rows ["Studies", "Contract.pdf", "Invoice.pdf"]'
   check share-marked "" "$docs;key:down;key:shift-down;key:shift-down;state;key:shift-cmd-s;wait:200;state;type:mess;key:return;wait:300" 'offers sharing' 'page "Share 2 items"' 'SHARE Messages ' 'Documents/Contract.pdf", ' 'Documents/Invoice.pdf"]'
   check share-search "" "open;type:contract;wait:200;key:shift-cmd-s;wait:200;type:airdrop;key:return;wait:300" 'SHARE AirDrop ' "$contract"
   check share-typed "" "$one;key:cmd-k;type:mail;wait:300;state;key:return;wait:300" 'menu ["Share with Mail"]' 'SHARE Mail ' "$contract"

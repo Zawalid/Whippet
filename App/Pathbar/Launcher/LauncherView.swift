@@ -30,6 +30,7 @@ struct LauncherView: View {
             menus
         }
         .frame(width: layout.size.width, height: layout.size.height)
+        .coordinateSpace(.named("panel"))
         .foregroundStyle(Theme.text)
         .glassSurface(in: RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
         .tint(Theme.accentText)
@@ -63,9 +64,9 @@ struct LauncherView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
         if let menu = model.dropMenu {
-            let isAtBottom = menu.which == .panel
+            let isAtBottom = menu.which == .panel || menu.which == .shelf
             DropMenuView(model: model, menu: menu)
-                .padding(isAtBottom ? .leading : .trailing, isAtBottom ? 14 : edge(of: menu.which))
+                .padding(isAtBottom ? .leading : .trailing, menu.which == .shelf ? model.shelfButtonX : isAtBottom ? 14 : edge(of: menu.which))
                 .padding(isAtBottom ? .bottom : .top, isAtBottom ? 58 : 54)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isAtBottom ? .bottomLeading : .topTrailing)
         }
@@ -78,7 +79,7 @@ private struct HeaderView: View {
     var body: some View {
         HStack(spacing: 0) {
             Group {
-                if model.nav.listed == nil {
+                if model.nav.listed == nil, model.shelfPage == nil {
                     Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 32, height: 32).accessibilityHidden(true)
                 } else {
                     BackButton(help: model.scripts?.words != nil ? "Back to the scripts (esc)" : model.history?.commits?.opened != nil ? "Back to the commits (esc)" : model.isAside ? "Back to the files (esc)" : "Up one folder (⌘↑)") { _ = model.handle(.up) }
@@ -88,6 +89,9 @@ private struct HeaderView: View {
             if let choosing = model.choosing {
                 Text(choosing.title).foregroundStyle(Theme.accentText).lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 280, alignment: .leading).fixedSize(horizontal: true, vertical: false).padding(.trailing, 10)
+            }
+            if model.shelfPage != nil {
+                Text("Shelf").foregroundStyle(Theme.accentText).lineLimit(1).fixedSize().padding(.trailing, 10)
             }
             if let words = model.scripts?.words {
                 ScriptOpening(script: words.row.script)
@@ -105,8 +109,8 @@ private struct HeaderView: View {
                 .clipped()
                 .overlay(alignment: .leading) {
                     // The field's own would keep its first text for as long as it is edited.
-                    if model.nav.text.isEmpty, model.nav.folder == nil {
-                        Text(model.choosing != nil ? "a folder" : model.isInside ? "Search what files say" : "Search files and folders").foregroundStyle(Theme.text3).lineLimit(1)
+                    if model.fieldText.isEmpty, model.nav.folder == nil {
+                        Text(model.shelfPage != nil ? "Filter" : model.choosing != nil ? "a folder" : model.isInside ? "Search what files say" : "Search files and folders").foregroundStyle(Theme.text3).lineLimit(1)
                             .padding(.leading, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -486,6 +490,7 @@ private struct ListView: View {
                 .accessibilityLabel(row.kind == .allInside ? row.name : row.version != nil || row.commit != nil ? Self.words(row) : row.script != nil || row.words != nil ? [row.name, row.detail, row.script?.place ?? "", row.script?.when ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : "\(row.name), \(row.isFolder ? "folder" : "file"), \(([row.hit?.text ?? row.space.map { [$0.size, $0.place].compactMap(\.self).joined(separator: ", in ") } ?? row.detail] + (mark?.words().map(\.text) ?? [])).joined(separator: ", "))\(model.isMarked(row) ? ", marked" : "")")
                 .accessibilityAddTraits(index == model.highlighted ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.click(index) }
+                .accessibilityActions { if row.takesOff { Button("Take off the shelf") { model.clickSign(index) } } }
         }
     }
 

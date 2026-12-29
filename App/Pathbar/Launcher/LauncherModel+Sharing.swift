@@ -8,7 +8,7 @@ extension LauncherModel {
     /// Whether the button at the bottom is there.
     var offersSharing: Bool {
         let rows = targets
-        return !isAside && choosing == nil && !rows.isEmpty && rows.allSatisfy(Self.isShareable)
+        return (!isAside || shelfPage != nil) && choosing == nil && !rows.isEmpty && rows.allSatisfy(Self.isShareable)
     }
 
     /// For the button and the key: the page of places at once.

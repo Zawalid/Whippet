@@ -48,6 +48,8 @@ Over another app it offers the project that is open there.
 | Shift-Down, Shift-Up, Command-click, Shift-click | Mark several. Return, Command-C, Command-K and dragging are then for all of them |
 | Option-Up, Option-Down, while joining PDFs | Change their order |
 | Shift-Command-S | Share: AirDrop, Mail, Messages and more |
+| Command-B | Put on the shelf what is highlighted or marked, or take it off |
+| Shift-Command-B | Open the shelf |
 | Command-R | Rename. With several marked, rename all of them |
 | Command-M | Move to another folder. Copy to is in the actions |
 | Command-Z, with nothing typed | Undo the last rename, move or Move to Trash, or put what was just made in the Trash, until the panel closes |
@@ -86,6 +88,13 @@ Share, at the bottom and in Command-K, sends the highlighted file or folder, or 
 or, for pictures and films, Photos. More opens the picker of macOS with everything else, such as Notes. AirDrop has an
 action of its own. Pathbar sends nothing itself: macOS opens its window and you press Send there. What is only in the
 cloud, what cannot be read and more than 200 items are not shared, and the panel says why.
+
+The shelf gathers files and folders from different places, to move, copy, share or drag them all at once. Put them on with
+Command-B, from Command-K, or by dragging rows or files onto its button, which sits beside the folder's name while something
+is on it. The button opens the shelf with everything marked, so the actions are for all of it, and its small arrow moves or
+copies it to the folder shown. The shelf only remembers where things are and keeps them until you take them off: nothing on
+the disk changes. What you move from it leaves it, and what is gone or on a disk that is not connected is listed dimmed and
+left out.
 
 Words that narrow a search, which turn mint: an ending such as `.pdf`, and `today`, `yesterday`, `week`, `image` or
 `folder` beside another word. An ending alone lists the newest first.

@@ -43,6 +43,7 @@ extension LauncherModel {
 
     /// From the action list: that folder, by what is in it.
     func showSpace(in row: LauncherRow) {
+        dropShelf()
         if row.path != nav.folder {
             record(row, opened: false)
             nav.goIn(row.path)
