@@ -1,0 +1,75 @@
+---
+import '../styles/global.css';
+import { links, release, site } from '../data/site';
+import Footer from '../components/Footer.astro';
+import Get from '../components/Get.astro';
+interface Props { title?: string; description?: string; /** Path of this page, for the canonical link. */ path?: string; extraJsonLd?: Record<string, unknown>[]; noindex?: boolean }
+const { title = site.title, description = site.description, path = '/', extraJsonLd = [], noindex = false } = Astro.props;
+const canonical = new URL(path, site.url).toString(), ogImage = new URL('/og.png', site.url).toString();
+const jsonLd = [{
+  '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: site.name, applicationCategory: 'UtilitiesApplication', operatingSystem: `macOS ${site.minimumMacOS} or later`,
+  description: site.description, url: site.url, ...(release ? { softwareVersion: release.version, downloadUrl: release.download } : {}),
+  author: { '@type': 'Person', name: 'Walid Zakan', url: links.author, sameAs: [links.github, links.linkedin] },
+}, ...extraJsonLd];
+const nav = [['/features/#find', 'Find'], ['/features/#see', 'See'], ['/features/#do', 'Do'], ['/features/#projects', 'Projects'], ['/features/', 'Every feature'], ['/privacy/', 'Privacy']];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content={noindex ? 'noindex' : 'index, follow'} />
+    <link rel="canonical" href={canonical} />
+    <meta name="theme-color" content="#e9a75f" />
+    <link rel="preload" href="/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="sitemap" href="/sitemap.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    {jsonLd.map((data) => <script type="application/ld+json" is:inline set:html={JSON.stringify(data)} />)}
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar" data-bar>
+      <a class="brand" href="/"><svg viewBox="0 0 20 18" width="40" height="36" aria-hidden="true"><path fill="currentColor" d="M7.4 1.4l4 1.9 6.2 2.8 1.2.7-.7 1.2-.8.3-7.1 2.1L11.4 17h-9l2.3-6.8V6.35L.9 7.1l3-4.1z" /><path fill="none" stroke="var(--sand)" stroke-width="1.1" d="M7.7.3L6.2 6.4 3.4 7" /><circle cx="10.4" cy="4.9" r=".8" fill="var(--sand)" /></svg>Whippet</a>
+      <nav aria-label="Main"><ul>{nav.map(([href, label]) => <li><a href={href} aria-current={href === path ? 'page' : undefined}>{label}</a></li>)}</ul></nav>
+      <Get note={false} small label="Download" />
+    </header>
+    <main id="main"><slot /></main>
+    <Footer />
+    <script>
+      // The bar leaves on the way down and comes back on the way up.
+      const bar = document.querySelector<HTMLElement>('[data-bar]');
+      let last = scrollY;
+      // Links within a page glide. Arriving from another page lands there at once.
+      addEventListener('load', () => setTimeout(() => document.documentElement.classList.add('smooth'), 200));
+      addEventListener('scroll', () => {
+        if (Math.abs(scrollY - last) < 6) return;
+        bar?.classList.toggle('away', scrollY > last && scrollY > 160 && !bar.contains(document.activeElement));
+        last = scrollY;
+      }, { passive: true });
+    </script>
+  </body>
+</html>
+<style>
+  .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 34px; padding: 16px var(--edge); background: var(--sand); font-size: 17px; font-weight: 540; transition: translate .35s var(--spring); }
+  .bar.away { translate: 0 -101%; } .bar:focus-within { translate: 0 0; }
+  .brand { display: flex; align-items: center; gap: 11px; font-weight: 720; font-size: 21px; margin-right: auto; text-decoration: none; }
+  ul { display: flex; gap: 32px; list-style: none; padding: 0; }
+  li a { text-decoration: none; padding: 8px 0; } li a:hover, li a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  @media (max-width: 1000px) { nav { display: none; } }
+</style>

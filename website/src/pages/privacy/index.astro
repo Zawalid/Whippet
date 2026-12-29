@@ -1,0 +1,22 @@
+---
+import Base from '../../layouts/Base.astro';
+import Fold from '../../components/Fold.astro';
+---
+<Base title="Privacy: Whippet never goes online" description="Whippet connects to nothing. What it reads, where it keeps it, what it never reads, and how it treats your files. This website uses no cookies." path="/privacy/">
+  <section class="ear"><div class="wrap head"><h1>It never goes online</h1><p class="lead">Whippet has no account, no server and no tracking. The app itself connects to nothing.</p></div></section>
+  <Fold from="ear" to="white" kind={1} />
+  <section class="white"><div class="wrap parts">
+    <article><h2>What it reads</h2><p>The names of your files, so it can find them. If you leave it on, also what files say: text, code, PDF and Office files, and the words in your screenshots. You can turn that off, or leave folders out, in settings.</p></article>
+    <article><h2>What it leaves alone</h2><p>Files that commonly hold passwords or keys are not read. In Git projects it only looks, and never changes, fetches or sends anything by itself.</p></article>
+    <article><h2>Where it keeps it</h2><p>In the folder Whippet in Library, Application Support, on this Mac. Delete that folder and it is gone.</p></article>
+    <article><h2>When something leaves</h2><p>Only when you send it. Sharing hands the file over to macOS, for AirDrop, Mail or Messages. Opening a commit on GitHub opens your browser. A script you run does what the script does.</p></article>
+    <article><h2>How it treats your files</h2><p>Nothing is written over. When a file moves to another disk, the copy is checked before the original goes to the Trash. Whippet never deletes anything by itself and never empties the Trash.</p></article>
+    <article><h2>This website</h2><p>No cookies and no analytics. It is served by Cloudflare, which sees the address of every visit, as any web host does.</p></article>
+  </div></section>
+  <Fold from="white" to="sand" kind={2} />
+</Base>
+<style>
+  .head { padding-block: clamp(50px, 7vw, 120px) clamp(20px, 3vw, 50px); } h1 { font-size: clamp(60px, 11.4vw, 200px); margin-bottom: 34px; }
+  .parts { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(50px, 6vw, 100px) clamp(40px, 7vw, 120px); } h2 { font-size: clamp(36px, 3.8vw, 64px); margin-bottom: 18px; } article { max-width: 36em; }
+  @media (max-width: 900px) { .parts { grid-template-columns: minmax(0, 1fr); } }
+</style>

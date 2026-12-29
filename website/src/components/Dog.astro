@@ -1,0 +1,14 @@
+---
+import { folds, points } from '../data/dog';
+const lines = [[556, 96], [584, 114], [612, 104], [640, 70]];
+---
+<svg class="dog" id="dog" viewBox="60 170 930 930" role="img" aria-label="A whippet folded from paper, with a file in its mouth">
+  <polygon data-flat opacity="0" fill="#fdf6ea" />
+  {folds.filter((f) => f.behindFile).map((f) => <polygon data-fold points={points(f.at)} fill={f.color} stroke={f.color} stroke-width="1.5" stroke-linejoin="round" />)}
+  <g data-file transform="rotate(5 760 470)">
+    <path d="M676 440h166v262l-46 46H676Z" fill="#fff" /><path d="M842 702h-46v46Z" fill="#cfd8d4" /><path d="M676 440h166v62L676 510Z" fill="#d5ddd9" />
+    {lines.map(([y, width]) => <rect x="702" y={y} width={width} height="9" fill="#b9c5c0" />)}
+  </g>
+  {folds.filter((f) => !f.behindFile).map((f) => <polygon data-fold points={points(f.at)} fill={f.color} stroke={f.color} stroke-width="1.5" stroke-linejoin="round" />)}
+  <polygon data-eye points="546,374 584,366 606,388 580,404 552,398" fill="#15241f" />
+</svg>

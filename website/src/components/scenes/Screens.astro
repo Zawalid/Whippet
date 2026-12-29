@@ -1,0 +1,19 @@
+---
+import Panel from '../Panel.astro';
+import Keys from '../Keys.astro';
+import { feature } from '../../data/features';
+const f = feature('screenshots');
+---
+<section class="screens shade"><div class="wrap">
+  <h2>It even reads your screenshots</h2>
+  <div class="row"><Panel name={f.image} alt={f.alt} sizes="(max-width: 900px) 150vw, 72vw" />
+  <div><p class="lead">You remember what it said, never what it was called. Type the words, and they are framed in every screenshot that has them.</p>
+  <p class="key"><Keys keys="⌘F" /> Look only at what files say</p><p class="key"><Keys keys="⌘G" /> Go to the next place that says it</p>
+  <p class="small">Everything it reads stays on your Mac.</p></div></div>
+</div></section>
+<style>
+  h2 { font-size: clamp(52px, 9.4vw, 160px); max-width: 9.5em; margin-bottom: clamp(36px, 4.5vw, 72px); }
+  .row { display: grid; grid-template-columns: 1fr minmax(280px, .36fr); gap: clamp(30px, 4vw, 70px); align-items: end; }
+  .key { display: flex; gap: 16px; align-items: center; margin-top: 18px; } .lead { margin-bottom: 30px; } .small { margin-top: 30px; }
+  @media (max-width: 900px) { .row { grid-template-columns: minmax(0, 1fr); } .row :global(.panel) { width: 150vw; max-width: none; } }
+</style>

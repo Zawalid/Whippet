@@ -1,0 +1,10 @@
+---
+import Get from '../Get.astro';
+import Sheet from '../Sheet.astro';
+---
+<section class="end sand"><div class="wrap"><div><h2>Go on, fetch</h2><Get /></div><Sheet /></div></section>
+<style>
+  .wrap { display: grid; grid-template-columns: 1fr minmax(280px, .72fr); gap: 60px; align-items: center; }
+  h2 { font-size: clamp(60px, 10vw, 180px); margin-bottom: 36px; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: minmax(0, 1fr); } }
+</style>

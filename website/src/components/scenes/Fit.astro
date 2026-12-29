@@ -1,0 +1,20 @@
+---
+import Panel from '../Panel.astro';
+import { feature } from '../../data/features';
+const parts = [
+  ['menubar', 'In your menu bar', 'The folder of your Finder window and what you opened last, one click away.'],
+  ['small', 'As small as a list', 'Hide the preview, resize it at any edge, drag it anywhere, or keep it open.'],
+  ['settings', 'On your own keys', 'Give any folder or command its own shortcut, and choose what is searched.'],
+].map(([id, title, text]) => ({ title, text, f: feature(id) }));
+---
+<section class="fit sand"><div class="wrap">
+  <h2>It fits around you</h2>
+  <div class="parts">{parts.map((p) => <figure><div class="cut"><Panel name={p.f.image} alt={p.f.alt} sizes="(max-width: 900px) 90vw, 36vw" /></div><figcaption><h3>{p.title}</h3><p>{p.text}</p></figcaption></figure>)}</div>
+</div></section>
+<style>
+  h2 { margin-bottom: clamp(40px, 5vw, 76px); }
+  .parts { display: grid; grid-template-columns: .72fr 1.4fr .9fr; gap: clamp(30px, 4vw, 70px); }
+  figure { display: grid; grid-template-rows: 1fr auto; gap: 26px; } .cut { display: grid; align-items: end; }
+  figcaption p { max-width: 24em; margin-top: 6px; }
+  @media (max-width: 900px) { .parts { grid-template-columns: minmax(0, 1fr); gap: 56px; } }
+</style>

@@ -1,0 +1,29 @@
+---
+import Base from '../../layouts/Base.astro';
+import Fold from '../../components/Fold.astro';
+import Panel from '../../components/Panel.astro';
+import Get from '../../components/Get.astro';
+import { guides, type Guide } from '../../data/guides';
+import { links, site } from '../../data/site';
+export const getStaticPaths = () => guides.map((guide) => ({ params: { slug: guide.slug }, props: { guide } }));
+const { guide } = Astro.props as { guide: Guide };
+const path = `/guides/${guide.slug}/`, others = guides.filter((g) => g !== guide);
+const extraJsonLd = [{ '@context': 'https://schema.org', '@type': 'TechArticle', headline: guide.title, description: guide.description, dateModified: site.updated, url: new URL(path, site.url).toString(), author: { '@type': 'Person', name: 'Walid Zakan', url: links.author } }];
+---
+<Base title={guide.title} description={guide.description} path={path} extraJsonLd={extraJsonLd}>
+  <section class="sand"><div class="wrap head"><h1>{guide.title}</h1><p class="lead">{guide.lead}</p></div></section>
+  <Fold from="sand" to="white" kind={0} />
+  <section class="white"><div class="wrap parts">
+    {guide.parts.map((p) => <article class:list={{ pictured: p.image }}><div><h2>{p.title}</h2>{p.text.map((t) => <p>{t}</p>)}{p.code && <pre tabindex="0"><code>{p.code}</code></pre>}</div>{p.image && <Panel name={p.image} alt={p.alt ?? ''} />}</article>)}
+    <aside><Get /><h2>More like this</h2><ul>{others.map((g) => <li><a href={`/guides/${g.slug}/`}>{g.title}</a></li>)}</ul></aside>
+  </div></section>
+  <Fold from="white" to="sand" kind={1} />
+</Base>
+<style>
+  .head { padding-block: clamp(40px, 6vw, 100px) 30px; } h1 { font-size: clamp(50px, 8vw, 140px); max-width: 11em; margin-bottom: 30px; }
+  .parts { display: grid; gap: clamp(70px, 8vw, 140px); } h2 { font-size: clamp(36px, 4.2vw, 72px); margin-bottom: 22px; }
+  article { max-width: 44em; } article.pictured { max-width: none; display: grid; grid-template-columns: minmax(300px, .56fr) 1fr; gap: clamp(30px, 5vw, 90px); align-items: center; } article p + p { margin-top: 16px; }
+  pre { margin-top: 22px; padding: 20px 24px; background: var(--nose); color: #fff; overflow-x: auto; font: 16px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+  aside h2 { font-size: 30px; margin: 60px 0 14px; } aside ul { list-style: none; padding: 0; } aside li { padding: 4px 0; }
+  @media (max-width: 900px) { article.pictured { grid-template-columns: minmax(0, 1fr); } }
+</style>

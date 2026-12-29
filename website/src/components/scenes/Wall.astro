@@ -1,0 +1,48 @@
+---
+/** Every feature in one long breath. Pointing at one shows it. */
+import { getImage } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+import { all } from '../../data/features';
+const files = import.meta.glob<{ default: ImageMetadata }>('../../assets/panels/*.webp', { eager: true });
+const items = await Promise.all(all.map(async (f) => {
+  const src = files[`../../assets/panels/${f.image}.webp`]?.default;
+  if (!src) throw new Error(`There is no picture called ${f.image}`);
+  const image = await getImage({ src, width: Math.min(960, src.width), quality: 82 });
+  return { id: f.id, short: f.short, url: image.src, ratio: src.width / src.height };
+}));
+---
+<section class="wall nose" data-wall><div class="wrap">
+  <h2>And it can</h2>{" "}<ul>{items.map((f) => <li><a href={`/features/#${f.id}`} data-image={f.url} data-ratio={f.ratio.toFixed(3)}>{f.short}</a></li>)}</ul>
+</div><img class="peek" alt="" aria-hidden="true" width="480" height="305" /></section>
+<style>
+  h2 { display: inline; } h2, ul { font-size: clamp(30px, 4.3vw, 76px); line-height: 1.12; font-weight: 700; font-stretch: 78%; letter-spacing: -.015em; }
+  ul { display: inline; list-style: none; padding: 0 0 0 .08em; } li { display: inline; } li:not(:last-child)::after { content: ", "; color: #6f857d; } li:last-child::before { content: "and "; } li:last-child::after { content: "."; }
+  a { color: #9fb3ab; text-decoration: none; transition: color .15s; } a:hover, a:focus-visible { color: var(--mint); }
+  .peek { position: fixed; z-index: 5; left: 0; top: 0; width: 480px; height: auto; pointer-events: none; opacity: 0; transform: translate(var(--x, 0), var(--y, 0)) perspective(900px) rotateX(-20deg); transform-origin: 50% 0; transition: opacity .15s; filter: drop-shadow(0 22px 30px rgb(0 0 0 / .5)); }
+  .peek:global(.on) { opacity: 1; transform: translate(var(--x, 0), var(--y, 0)); transition: opacity .15s, transform .3s var(--spring); }
+  @media (max-width: 900px) { .peek { display: none; } }
+</style>
+<script>
+  const wall = document.querySelector<HTMLElement>('[data-wall]'), peek = wall?.querySelector<HTMLImageElement>('.peek');
+  if (wall && peek && innerWidth > 900) {
+    // Beside the words, where it covers the fewest of them, and always whole.
+    const place = (x: number, top: number, bottom: number, ratio: number) => {
+      const width = ratio < 1 ? 300 : 480, height = width / ratio;
+      peek.style.width = `${width}px`;
+      peek.style.setProperty('--x', `${Math.min(innerWidth - width - 24, Math.max(24, x + 40))}px`);
+      peek.style.setProperty('--y', `${bottom + 18 + height < innerHeight ? bottom + 18 : Math.max(12, top - height - 18)}px`);
+    };
+    wall.querySelectorAll<HTMLAnchorElement>('a').forEach((a) => {
+      const show = (x?: number) => {
+        const box = a.getBoundingClientRect();
+        if (a.dataset.image) peek.src = a.dataset.image;
+        place(x ?? box.left, box.top, box.bottom, Number(a.dataset.ratio));
+        peek.classList.add('on');
+      };
+      const hide = () => peek.classList.remove('on');
+      a.addEventListener('pointerenter', (e) => show(e.clientX)); a.addEventListener('pointerleave', hide);
+      a.addEventListener('focus', () => { if (a.matches(':focus-visible')) show(); }); a.addEventListener('blur', hide);
+    });
+    addEventListener('scroll', () => peek.classList.remove('on'), { passive: true });
+  }
+</script>

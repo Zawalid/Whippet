@@ -1,0 +1,40 @@
+---
+import Panel from '../Panel.astro';
+const pleats = [
+  ['PDF', 'see-pdf', 'A rental contract, page 1 of 3', 'PDF files, page by page.'], ['Code', 'see-code', 'A Swift file', 'Code, with colors and line numbers.'],
+  ['Markdown', 'see-markdown', 'Notes about a flat, as a page', 'Markdown, as the page it is meant to be.'], ['Pictures', 'see-picture', 'A drawn landscape', 'Pictures, with their size and date. Films play right there.'],
+  ['Changes', 'see-changes', 'The changed lines of a file', 'What changed in a file since your last commit.'], ['ZIP', 'see-zip', 'The folders in a ZIP file', 'What is in a ZIP file, without unpacking it.'],
+];
+---
+<section class="see sand" id="see"><div class="wrap">
+  <div class="top"><h2>See it before you open it</h2><p class="lead">Whatever is highlighted is already there beside the list. Press the right arrow to step in, scroll and copy.</p></div>
+  <div class="pleats">{pleats.map(([name, image, alt, says], i) => <button type="button" class:list={['pleat', { on: i === 0 }]} aria-pressed={i === 0 ? 'true' : 'false'} data-says={says}><Panel name={image} alt={alt} sizes="60vw" /><b>{name}</b></button>)}</div>
+  <p class="lead says" aria-live="polite">{pleats[0][3]}</p>
+</div></section>
+<style is:global>
+  .see .top { display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: end; margin-bottom: clamp(40px, 5vw, 76px); }
+  .pleats { display: flex; height: clamp(420px, 44vw, 720px); }
+  .pleat { position: relative; flex: 1 1 0; min-width: 0; transition: flex-grow .6s var(--spring); clip-path: polygon(0 0, 100% 26px, 100% calc(100% - 26px), 0 100%); background: #26211f; overflow: hidden; }
+  .pleat:nth-child(even) { clip-path: polygon(0 26px, 100% 0, 100% 100%, 0 calc(100% - 26px)); }
+  .pleat .panel { position: absolute; top: 0; left: 0; height: 100%; width: auto; max-width: none; filter: none; }
+  .pleat::after { content: ""; position: absolute; inset: 0; background: var(--sand-lit); transition: opacity .45s; }
+  .pleat:nth-child(even)::after { background: #c97d38; }
+  .pleat:not(.on):hover::after { background: #fbd9ae; }
+  .pleat b { position: absolute; z-index: 2; left: 50%; bottom: 54px; translate: -50% 0; writing-mode: vertical-rl; rotate: 180deg; font-weight: 700; font-stretch: 80%; font-size: clamp(32px, 3.9vw, 66px); line-height: 1; transition: opacity .2s; white-space: nowrap; }
+  .pleat.on { flex-grow: 6; } .pleat.on::after, .pleat.on b { opacity: 0; }
+  .pleat:focus-visible { outline-offset: -8px; }
+  .see .says { min-height: 3em; margin-top: 26px; }
+  @media (max-width: 900px) {
+    .see .top { grid-template-columns: minmax(0, 1fr); }
+    .pleats { flex-direction: column; height: 700px; }
+    .pleat, .pleat:nth-child(even) { clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 14px 100%); } .pleat:nth-child(even) { clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%); }
+    .pleat .panel { width: 100%; height: auto; } .pleat b { left: 30px; bottom: auto; top: 50%; translate: 0 -50%; writing-mode: horizontal-tb; rotate: 0deg; font-size: 32px; }
+  }
+</style>
+<script>
+  const pleats = [...document.querySelectorAll<HTMLElement>('.pleat')], says = document.querySelector('.see .says');
+  pleats.forEach((p) => p.addEventListener('click', () => {
+    pleats.forEach((o) => { o.classList.toggle('on', o === p); o.setAttribute('aria-pressed', String(o === p)); });
+    if (says) says.textContent = p.dataset.says ?? '';
+  }));
+</script>

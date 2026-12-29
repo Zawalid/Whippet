@@ -1,0 +1,18 @@
+---
+/** Where the paper folds between two parts of a page. */
+type Side = 'sand' | 'lit' | 'shade' | 'white' | 'ear' | 'nose';
+interface Props { from: Side; to: Side; kind?: 0 | 1 | 2 | 3 }
+const { from, to, kind = 0 } = Astro.props;
+const base: Record<Side, string> = { sand: '#e9a75f', lit: '#f3be82', shade: '#d98d45', white: '#ffffff', ear: '#6e3f1b', nose: '#15241f' };
+const dark: Record<Side, string> = { sand: '#d98d45', lit: '#e3a866', shade: '#c67a36', white: '#efe9df', ear: '#5a3215', nose: '#0d1814' };
+const light: Record<Side, string> = { sand: '#f3be82', lit: '#fad3a5', shade: '#e9a75f', white: '#f7f3ec', ear: '#8d572c', nose: '#20352e' };
+// The next part, the paper before it turning away, and the next part catching the light.
+const [area, away, lit] = [
+  ['M0 190V150L1440 20V190Z', 'M0 150L1440 20L620 120Z', 'M0 150L620 94L240 190H0Z'],
+  ['M0 190V30L1440 150V190Z', 'M0 30L1440 150L900 60Z', 'M1440 150L760 93L1120 190H1440Z'],
+  ['M0 190V110L1440 40V190Z', 'M0 110L1440 40L1010 0Z', 'M1440 40L940 64L1240 190H1440Z'],
+  ['M0 190V60L1440 130V190Z', 'M0 60L1440 130L560 20Z', 'M0 60L520 85L180 190H0Z'],
+][kind];
+---
+<svg class="fold" viewBox="0 0 1440 190" preserveAspectRatio="none" aria-hidden="true" style={`background:${base[from]}`}><path fill={base[to]} d={area} /><path fill={dark[from]} d={away} /><path fill={light[to]} d={lit} /></svg>
+<style>.fold { display: block; width: 100%; height: clamp(70px, 12vw, 200px); margin-block: -1px; position: relative; }</style>

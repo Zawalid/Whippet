@@ -1,0 +1,35 @@
+---
+import Base from '../../layouts/Base.astro';
+import Fold from '../../components/Fold.astro';
+import Panel from '../../components/Panel.astro';
+import Keys from '../../components/Keys.astro';
+import Get from '../../components/Get.astro';
+import { all, groups } from '../../data/features';
+const colors = ['white', 'lit', 'white', 'shade', 'white', 'sand'] as const;
+const extraJsonLd = [{ '@context': 'https://schema.org', '@type': 'ItemList', name: 'What Whippet does', numberOfItems: all.length, itemListElement: all.map((f, i) => ({ '@type': 'ListItem', position: i + 1, name: f.title, description: f.text })) }];
+---
+<Base title="Every feature of Whippet, with pictures" description="Everything Whippet does on your Mac, each with a picture: search, previews, renaming, sharing, the shelf, Git projects, scripts, disk space and more." path="/features/" extraJsonLd={extraJsonLd}>
+  <section class="sand"><div class="wrap head"><h1>Every&#8203;thing it does</h1><nav aria-label="Parts of this page"><ul>{groups.map((g) => <li><a href={`#${g.id}`}>{g.title}</a></li>)}</ul></nav></div></section>
+  {groups.map((g, i) => <>
+    <Fold from={i ? colors[i - 1] : 'sand'} to={colors[i]} kind={(i % 4) as 0 | 1 | 2 | 3} />
+    <section class={colors[i]} id={g.id} aria-labelledby={`${g.id}-title`}><div class="wrap">
+      <div class="top"><h2 id={`${g.id}-title`}>{g.title}</h2><p class="lead">{g.intro}</p></div>
+      <div class="list">{g.features.map((f) => <article id={f.id}>
+        <Panel name={f.image} alt={f.alt} sizes="(max-width: 900px) 92vw, 44vw" />
+        <div><h3>{f.title}</h3>{f.keys && <Keys keys={f.keys} />}</div><p>{f.text}</p>
+      </article>)}</div>
+    </div></section>
+  </>)}
+  <section class="sand"><div class="wrap last"><h2>Go on, fetch</h2><Get /></div></section>
+</Base>
+<style>
+  .head { padding-block: clamp(40px, 6vw, 100px) 30px; } h1 { font-size: clamp(60px, 12.4vw, 220px); }
+  nav ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 34px; margin-top: 36px; font-weight: 640; font-stretch: 88%; font-size: clamp(22px, 2vw, 32px); }
+  nav a { text-decoration-thickness: 2px; text-underline-offset: 6px; } nav a:hover { text-decoration-thickness: 4px; }
+  .top { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px 40px; align-items: end; margin-bottom: clamp(40px, 5vw, 76px); }
+  .list { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(56px, 6vw, 110px) clamp(30px, 4vw, 70px); align-items: end; }
+  article { scroll-margin-top: 90px; } article :global(.panel) { filter: drop-shadow(0 14px 18px rgb(60 28 4 / .26)); max-height: 900px; width: auto; }
+  article div { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 24px; min-height: 32px; } article p { margin-top: 4px; max-width: 32em; }
+  .last { padding-top: 0; } .last h2 { margin-bottom: 30px; }
+  @media (max-width: 900px) { .top, .list { grid-template-columns: minmax(0, 1fr); } }
+</style>

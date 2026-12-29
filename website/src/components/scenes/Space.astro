@@ -1,0 +1,16 @@
+---
+import Panel from '../Panel.astro';
+import Keys from '../Keys.astro';
+import { feature } from '../../data/features';
+const [a, b] = [feature('largest'), feature('builds')];
+---
+<section class="space white"><div class="wrap">
+  <div class="says"><h2>Find out where the space went</h2><p class="lead">Folders with the largest first, what each is made of, and the biggest files. Build folders get a list of their own, each with the command that makes it again.</p><Keys keys="⌘S" /></div>
+  <div class="two"><Panel name={a.image} alt={a.alt} /><Panel name={b.image} alt={b.alt} /></div>
+</div></section>
+<style>
+  .wrap { display: grid; grid-template-columns: minmax(330px, .5fr) 1fr; gap: clamp(40px, 5vw, 90px); align-items: center; }
+  h2 { font-size: clamp(46px, 5.6vw, 96px); margin-bottom: 26px; } .lead { margin-bottom: 26px; }
+  .two { display: grid; } .two :global(.panel) { width: 82%; } .two :global(.panel + .panel) { justify-self: end; margin-top: -24%; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: minmax(0, 1fr); } .two { width: 128vw; } }
+</style>

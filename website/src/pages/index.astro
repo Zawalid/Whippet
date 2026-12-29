@@ -1,0 +1,31 @@
+---
+import Base from '../layouts/Base.astro';
+import Fold from '../components/Fold.astro';
+import Hero from '../components/scenes/Hero.astro';
+import Ask from '../components/scenes/Ask.astro';
+import Screens from '../components/scenes/Screens.astro';
+import See from '../components/scenes/See.astro';
+import Grid from '../components/scenes/Grid.astro';
+import Do from '../components/scenes/Do.astro';
+import Projects from '../components/scenes/Projects.astro';
+import Space from '../components/scenes/Space.astro';
+import Fit from '../components/scenes/Fit.astro';
+import Wall from '../components/scenes/Wall.astro';
+import Private from '../components/scenes/Private.astro';
+import End from '../components/scenes/End.astro';
+---
+<Base>
+  <script is:inline slot="head">if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('folding');</script>
+  <Hero /><Fold from="sand" to="white" kind={0} />
+  <Ask /><Fold from="white" to="shade" kind={1} />
+  <Screens /><Fold from="shade" to="sand" kind={2} />
+  <See /><Fold from="sand" to="white" kind={3} />
+  <Grid /><Fold from="white" to="lit" kind={0} />
+  <Do />
+  <Projects /><Fold from="ear" to="white" kind={1} />
+  <Space /><Fold from="white" to="sand" kind={2} />
+  <Fit /><Fold from="sand" to="nose" kind={3} />
+  <Wall /><Fold from="nose" to="ear" kind={0} />
+  <Private /><Fold from="ear" to="sand" kind={1} />
+  <End />
+</Base>

@@ -1,0 +1,28 @@
+@font-face { font-family: "Mona Sans"; src: url("/fonts/mona-sans.woff2") format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap; }
+/* One sheet of folding paper: sand on the front, white on the back. */
+:root {
+  color-scheme: light;
+  --sand: #e9a75f; --sand-lit: #f3be82; --sand-shade: #d98d45; --white: #fff; --ear: #6e3f1b; --nose: #15241f; --mint: #8cf2cc; --soft: #746c62;
+  --edge: clamp(20px, 5vw, 96px); --spring: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--sand); -webkit-text-size-adjust: 100%; }
+body { font: 400 19px/1.5 "Mona Sans", system-ui, sans-serif; color: var(--nose); -webkit-font-smoothing: antialiased; }
+h1, h2 { font-weight: 780; font-stretch: 78%; line-height: .92; letter-spacing: -.022em; text-wrap: balance; }
+h2 { font-size: clamp(46px, 6.6vw, 112px); }
+h3 { font-weight: 680; font-size: 23px; line-height: 1.25; }
+p { text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 4px; }
+img, svg { display: block; max-width: 100%; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; border-radius: 4px; }
+.lead { font-size: clamp(19px, 1.5vw, 23px); line-height: 1.45; max-width: 34em; }
+.wrap { padding: clamp(60px, 8vw, 140px) var(--edge); }
+.sand { background: var(--sand); } .lit { background: var(--sand-lit); } .shade { background: var(--sand-shade); } .white { background: var(--white); }
+.ear { background: var(--ear); color: #fff; } .nose { background: var(--nose); color: #fff; }
+section { position: relative; overflow-x: clip; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; z-index: 20; top: 8px; left: 8px; padding: 10px 16px; background: var(--nose); color: #fff; translate: 0 -80px; } .skip:focus { translate: 0 0; }
+.panel { width: 100%; height: auto; filter: drop-shadow(0 26px 30px rgb(60 28 4 / .3)); }
+html.smooth { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html.smooth { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }

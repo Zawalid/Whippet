@@ -1,0 +1,11 @@
+---
+/** Keys such as ⇧⌘S, drawn as keys and read out in words. */
+const { keys } = Astro.props as { keys: string };
+const names: Record<string, string> = { '⌘': 'Command', '⇧': 'Shift', '⌥': 'Option', '␣': 'Space', '↓': 'Down arrow' };
+const list = [...keys];
+---
+<span class="keys"><span class="hidden">{list.map((k) => names[k] ?? k).join('-')}</span>{list.map((k) => <kbd aria-hidden="true">{k === '␣' ? 'space' : k}</kbd>)}</span>
+<style>
+  .keys { display: inline-flex; gap: 5px; flex: none; }
+  kbd { font: 560 15px/1 "Mona Sans", sans-serif; display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 8px; color: var(--nose); background: #fff; border: 1.5px solid var(--nose); border-radius: 7px; box-shadow: 0 2px 0 var(--nose); }
+</style>

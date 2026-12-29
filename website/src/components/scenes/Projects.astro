@@ -1,0 +1,36 @@
+---
+import Panel from '../Panel.astro';
+import Keys from '../Keys.astro';
+import { feature } from '../../data/features';
+const sheets = [
+  ['white', 'It knows what you left undone', 'Highlight a project and there is its branch, what changed last, its scripts and its latest commits. Type git for all the projects with work left in them.', 'home'],
+  ['sand', 'It opens where you are working', 'Over a terminal or an editor, the projects open there come first, and one key goes straight in. Works with Warp, Visual Studio Code, Cursor, Windsurf and Zed.', 'front'],
+  ['lit', 'It shows what changed', 'The lines that changed since your last commit are in the preview. One key switches to the whole file.', 'changes'],
+  ['shade', 'It keeps every version at hand', 'What each commit changed in a file, what is different since, and the whole file as it was. Open an old version, or save a copy.', 'versions'],
+  ['ear', 'It runs your scripts', 'From package.json, composer.json, a Makefile or script files, in a new Warp tab. You see the exact line first, and anything that sends something out asks once more.', 'asks'],
+].map(([color, title, text, id]) => ({ color, title, text, id, f: feature(id), keys: id === 'versions' ? '⌘T' : id === 'asks' ? '⌘E' : feature(id).keys }));
+---
+<section class="projects lit" id="projects">
+  {sheets.map((s, i) => <article class:list={['paper', s.color, { turn: i % 2, whole: s.id === 'asks' }]}><div>
+    <div class="says"><h2>{s.title}</h2><p class="lead">{s.text}</p>{s.keys && <Keys keys={s.keys} />}</div>
+    <Panel name={s.f.image} alt={s.f.alt} />
+  </div></article>)}
+</section>
+<style is:global>
+  /* Sheets laid over each other as you scroll, each cut at a slant. */
+  .projects { overflow-x: clip; }
+  .paper { position: sticky; top: 0; min-height: calc(100svh + 90px); margin-bottom: calc(34svh - 90px); display: grid; align-items: center; padding: 130px 0 110px; clip-path: polygon(0 90px, 100% 0, 100% 100%, 0 100%); }
+  .paper.turn { clip-path: polygon(0 0, 100% 90px, 100% 100%, 0 100%); }
+  .paper:last-child { margin-bottom: 0; min-height: 100svh; }
+  .paper > div { display: grid; grid-template-columns: minmax(330px, .56fr) 1fr; gap: clamp(40px, 6vw, 100px); align-items: center; padding: 0 0 0 var(--edge); }
+  .paper .panel { width: calc(100% + 90px); max-width: none; }
+  .paper.turn > div { grid-template-columns: 1fr minmax(330px, .56fr); padding: 0 var(--edge) 0 0; } .paper.turn .says { order: 2; } .paper.turn .panel { margin-left: -90px; }
+  .paper.whole > div { padding-right: var(--edge); } .paper.whole .panel { width: 100%; }
+  .paper h2 { font-size: clamp(46px, 5.6vw, 96px); margin-bottom: 26px; } .paper .lead { margin-bottom: 26px; }
+  @media (max-width: 900px), (max-height: 620px) {
+    .paper, .paper:last-child { position: relative; min-height: 0; margin-bottom: -90px; padding: 130px 0 150px; } .paper:last-child { margin-bottom: 0; }
+  }
+  @media (max-width: 900px) {
+    .paper > div, .paper.turn > div { grid-template-columns: minmax(0, 1fr); padding: 0 var(--edge); overflow-x: clip; } .paper.turn .says { order: 0; } .paper .panel, .paper.turn .panel { width: 150vw; margin: 0; }
+  }
+</style>

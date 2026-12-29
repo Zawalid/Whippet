@@ -1,0 +1,10 @@
+---
+/** The dog's sheet of paper, flat again, with its creases. */
+import { folds, points } from '../data/dog';
+const shades = ['#fff', '#f6efe4', '#fbf7f0'];
+---
+<svg class="flat" viewBox="90 90 840 840" role="img" aria-label="The same sheet of paper, unfolded, with its creases">
+  <polygon points="120,120 900,120 900,900 120,900" fill="#fff" />
+  {folds.map((f, i) => <polygon points={points(f.at, true)} fill={shades[i % 3]} stroke="#d9b88d" stroke-width="2.5" stroke-linejoin="round" />)}
+</svg>
+<style>.flat { width: 100%; height: auto; transform: rotate(-7deg); overflow: visible; }</style>
