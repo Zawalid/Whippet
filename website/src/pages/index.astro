@@ -10,6 +10,7 @@ import Do from '../components/scenes/Do.astro';
 import Projects from '../components/scenes/Projects.astro';
 import Space from '../components/scenes/Space.astro';
 import Fit from '../components/scenes/Fit.astro';
+import Compare from '../components/scenes/Compare.astro';
 import Wall from '../components/scenes/Wall.astro';
 import Private from '../components/scenes/Private.astro';
 import End from '../components/scenes/End.astro';
@@ -24,7 +25,8 @@ import End from '../components/scenes/End.astro';
   <Do />
   <Projects /><Fold from="ear" to="white" kind={1} />
   <Space /><Fold from="white" to="sand" kind={2} />
-  <Fit /><Fold from="sand" to="nose" kind={3} />
+  <Fit /><Fold from="sand" to="white" kind={1} />
+  <Compare /><Fold from="white" to="nose" kind={3} />
   <Wall /><Fold from="nose" to="ear" kind={0} />
   <Private /><Fold from="ear" to="sand" kind={1} />
   <End />

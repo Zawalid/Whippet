@@ -84,6 +84,8 @@ await Promise.all([
     check('without motion the dog is there at once', (await page.locator('#dog [data-fold]').last().getAttribute('points'))?.startsWith('866,434'));
     // Safari only goes to links with Option held, unless its settings say otherwise.
     await page.keyboard.press(process.env.BROWSER === 'webkit' ? 'Alt+Tab' : 'Tab'); check('the first Tab offers to skip', await page.evaluate(() => document.activeElement?.className) === 'skip');
+    const rows = await page.locator('#compare tbody tr').evaluateAll((l) => l.map((r) => [...r.children].every((c) => c.innerText.trim()) && r.children.length === 4));
+    check('every row of the comparison is full', rows.length > 5 && rows.every(Boolean), rows.join());
     const plain = await open('/', { javaScriptEnabled: false });
     check('without scripts the dog and all the words are there', await plain.locator('#dog').isVisible() && (await plain.locator('[data-wall] a').count()) > 40);
   })(),
