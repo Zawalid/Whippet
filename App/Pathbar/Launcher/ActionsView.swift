@@ -228,6 +228,7 @@ struct ActionsView: View {
         case .scriptFolder: "folder"
         case .forgetRun: "xmark"
         case .history, .wholeHistory: HistoryButton.symbol
+        case .overview: "rectangle.grid.1x2"
         case .showFiles: "list.bullet"
         case .copyMessage: "square.on.square"
         case .openVersion: "arrow.right"

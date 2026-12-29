@@ -21,7 +21,7 @@ public struct ScriptFinder: Sendable {
     private static let head = 8192
     private static let endings: Set<String> = ["sh", "bash", "zsh", "fish", "command", "py", "rb", "pl"]
     /// What others wrote and only lies there.
-    private static let foreign: Set<String> = ["vendor", "venv", "bower_components", "__pycache__", "site-packages", "Carthage"]
+    public static let foreign: Set<String> = ["vendor", "venv", "bower_components", "__pycache__", "site-packages", "Carthage"]
     private static let wrappers: Set<String> = ["gradlew", "mvnw"]
     /// In the order make looks for them.
     private static let makefiles = ["GNUmakefile", "makefile", "Makefile"]
@@ -52,6 +52,17 @@ public struct ScriptFinder: Sendable {
         }
         return nil
     }
+
+    /// The top of the project something belongs to, counting a folder that only has script files right in it as one.
+    public func top(of path: String, isFolder: Bool) -> String? {
+        guard !path.hasPrefix("/Volumes/") else { return nil }
+        if let project = project(of: path) { return project }
+        if isFolder, hasScripts(path) { return path }
+        return PathForms.parent(path).flatMap { hasScripts($0) ? $0 : nil }
+    }
+
+    /// Whether a folder is the top folder of a project.
+    public func isTop(_ folder: String) -> Bool { top(of: folder, isFolder: true) == folder }
 
     /// Whether a folder that is no project has scripts right in it.
     public func hasScripts(_ folder: String) -> Bool {

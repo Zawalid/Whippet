@@ -418,6 +418,9 @@ final class Check {
             let window = value == "menubar" ? menuBar?.window ?? launcher.panel : value == "preview" ? NSApp.windows.first { $0.isVisible && $0 is NSPanel && $0 !== launcher.panel } ?? launcher.panel : NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) } ?? launcher.panel
             print("FRAME \(window.windowNumber)")
         case "preview": preview(launcher)
+        case "home-times":
+            guard let took = launcher.model.preview.projectTook else { print("HOME TIMES none"); break }
+            print("HOME TIMES files \(took.files) scripts \(took.scripts)")
         // Opens one of the small menus, as a click on its button does.
         case "menu": launcher.model.toggle(value == "kinds" ? .kinds : value == "view" ? .view : value == "order" ? .order : .panel)
         // A picture of the panel, made without the screen. The glass is left out.
@@ -486,7 +489,7 @@ final class Check {
         case .folder(let items, let count, _): "folder \(items.prefix(5).map(\.name)) of \(count)"
         case .quickLook: "quick look"
         case .archive(let list): "archive \(list.items.prefix(6).map(\.name)) of \(list.count)"
-        case .project: "project \(model.gitDetails.map { $0.label + " " + $0.value })"
+        case .project: "project \(model.gitWords.map(\.text))"
         case .changes(let text, let signs): "changes \(signs.count) lines \"\(text.string.prefix(40).replacingOccurrences(of: "\n", with: "|"))\""
         case .cloud: "cloud"
         case .space(let sheet, _): "space \(sheet.size) \"\(sheet.line)\"\(sheet.isCaution ? " caution" : "") \(sheet.parts.map { $0.name + " " + $0.size })"
@@ -497,8 +500,24 @@ final class Check {
         }
         let top = model.scroller?.scrolled?.contentView.bounds.minY ?? 0
         print("PREVIEW \(launcher.model.layout.isPreviewShown ? "shown" : "hidden") of \"\(model.row?.name ?? "")\" \(shown) facts \"\(model.shownDetails.map { $0.label + " " + $0.value }.joined(separator: ", "))\(model.problem.map { " " + $0 } ?? "")\"\(model.finds.map { " found \(model.place + 1) of \($0.count)" } ?? "")\(model.isFocused ? " focused" : "")\(top > 1 ? " scrolled" : "") panel \(Int(launcher.panel.frame.width))x\(Int(launcher.panel.frame.height))")
+        if model.isProject {
+            let home = model.project
+            if let files = home.files { print("  FILES \(files.map { $0.name + ($0.folder.isEmpty ? "" : " in " + $0.folder) })") }
+            if let scripts = home.scripts { print("  SCRIPTS \(scripts.map { row in row.name + (row.script.map { $0.words.isEmpty ? "" : " " + $0.words } ?? "") })") }
+            if let commits = home.commits { print("  COMMITS \(commits.map(\.subject))") }
+            if let item = model.spotItem { print("  ON \(words(item))\(launcher.model.overviewReturn.map { ", Return: " + $0 } ?? "")") }
+        }
         if let log = model.folderLog { print("  PART \(log.count) \(log.steps.prefix(2).map { $0.subject + ", " + DateGroups.day($0.date) })\(model.row.map(model.isOnKey) == true ? " with its key" : "")") }
         if let history = model.fileHistory { print("  PART \(history.count) \(history.versions.prefix(2).map { $0.subject + ", " + DateGroups.day($0.date) })") }
+    }
+
+    private func words(_ item: ProjectOverview.Item) -> String {
+        switch item {
+        case .heading(let group): "heading \(group.title)"
+        case .file(let file): "file \(file.name)"
+        case .script(let row): "script \(row.name)"
+        case .commit(let commit): "commit \(commit.subject)"
+        }
     }
 
     private func words(_ body: VersionShown.Body) -> String {
@@ -612,7 +631,7 @@ final class Check {
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "tab": ("\t", 48, []), "esc": ("\u{1B}", 53, []),
             "back": ("\u{7F}", 51, []), "down": ("\u{F701}", 125, [.numericPad, .function]), "up": ("\u{F700}", 126, [.numericPad, .function]),
             "cmd-up": ("\u{F700}", 126, [.command, .numericPad, .function]), "cmd-l": ("l", 37, .command), "ctrl-a": ("\u{01}", 0, .control), "cmd-k": ("k", 40, .command),
-            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "shift-cmd-v": ("v", 9, [.command, .shift]), "shift-cmd-s": ("s", 1, [.command, .shift]), "cmd-z": ("z", 6, .command),
+            "cmd-y": ("y", 16, .command), "shift-cmd-y": ("y", 16, [.command, .shift]), "cmd-p": ("p", 35, .command), "cmd-d": ("d", 2, .command), "cmd-s": ("s", 1, .command), "cmd-e": ("e", 14, .command), "cmd-t": ("t", 17, .command), "cmd-i": ("i", 34, .command), "cmd-j": ("j", 38, .command), "cmd-g": ("g", 5, .command), "shift-cmd-g": ("g", 5, [.command, .shift]), "cmd-f": ("f", 3, .command), "cmd-r": ("r", 15, .command), "cmd-m": ("m", 46, .command), "cmd-v": ("v", 9, .command), "shift-cmd-v": ("v", 9, [.command, .shift]), "shift-cmd-s": ("s", 1, [.command, .shift]), "cmd-z": ("z", 6, .command),
             "shift-down": ("\u{F701}", 125, [.shift, .numericPad, .function]), "shift-up": ("\u{F700}", 126, [.shift, .numericPad, .function]), "alt-cmd-c": ("c", 8, [.command, .option]),
             "right": ("\u{F703}", 124, [.numericPad, .function]), "space": (" ", 49, []), "shift-space": (" ", 49, .shift), "cmd-c": ("c", 8, .command), "shift-cmd-c": ("c", 8, [.command, .shift]),
             "cmd-1": ("1", 18, .command), "cmd-2": ("2", 19, .command), "cmd-3": ("3", 20, .command), "shift-tab": ("\u{19}", 48, .shift), "cmd-plus": ("+", 24, [.command, .shift]), "cmd-equals": ("=", 24, .command), "cmd-minus": ("-", 27, .command),

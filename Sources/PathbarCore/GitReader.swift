@@ -81,9 +81,14 @@ public struct GitReader: Sendable {
 
     /// The folders a project leaves out of Git, such as what it makes when it is built. Whole paths.
     public func ignoredFolders(in root: String) -> [String] {
+        leftOutByGit(in: root).filter { $0.hasSuffix("/") }.map { String($0.dropLast()) }
+    }
+
+    /// Everything a project leaves out: whole paths, and a folder ends with a slash.
+    public func leftOutByGit(in root: String) -> [String] {
         guard let settings = settings(of: root),
             let answer = run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], in: root, settings), answer.code == 0 else { return [] }
-        return answer.data.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { $0.hasSuffix("/") && $0 != "./" }.map { root + "/" + $0.dropLast() }
+        return answer.data.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.filter { $0 != "./" }.map { root + "/" + $0 }
     }
 
     /// Which of these folders their projects leave out. `skips` is for projects that may not be read.

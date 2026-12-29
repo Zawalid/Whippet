@@ -59,6 +59,8 @@ public struct GitState: Equatable, Sendable {
     public private(set) var changes: [GitChange] = []
     /// Commits that are only on this Mac.
     public var ahead = 0
+    /// Commits of the branch it follows that are not on this one, as this Mac last heard.
+    public var behind = 0
     public var settings = GitSettings()
 
     private var kinds: [String: GitChange.Kind] = [:]
@@ -89,6 +91,7 @@ public struct GitState: Equatable, Sendable {
                 if let counts = header("ab") {
                     isCounted = true
                     ahead = counts.split(separator: " ").first.flatMap { Int($0) } ?? 0
+                    behind = -(counts.split(separator: " ").last.flatMap { Int($0) } ?? 0)
                 }
             case "1": if let path = path(after: 8) { changes.append(GitChange(path, Self.kind(part))) }
             case "2": if let path = path(after: 9) { changes.append(GitChange(path, Self.kind(part), from: parts.popFirst())) }

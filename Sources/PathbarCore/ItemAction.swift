@@ -21,6 +21,8 @@ public enum ItemAction: Equatable, Sendable {
     case space
     /// Lists what a project can run.
     case scripts
+    /// Goes to the top folder of the project, with its home beside the list.
+    case overview
     /// Lists all versions of a file, or all commits of a folder.
     case history
     /// The same for the project it is in, by its name.
@@ -65,6 +67,7 @@ public enum ItemAction: Equatable, Sendable {
         case .folderSize: "Folder size"
         case .space: "What takes up space"
         case .scripts: "Run a script"
+        case .overview: "Project overview"
         case .history: "History"
         case .wholeHistory(let name): "History of all of \(name)"
         case .showFiles: "Show its files"
@@ -105,7 +108,7 @@ public enum ItemAction: Equatable, Sendable {
     /// What to do with it, what to make of it, what to take or change, and throwing it away. A line is drawn between them.
     public var group: Int {
         switch self {
-        case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .airDrop, .share, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
+        case .goIn, .open, .front, .openInFinder, .showInFinder, .openWith, .airDrop, .share, .run, .quickLook, .folderSize, .space, .openOnGitHub, .scripts, .overview, .history, .wholeHistory, .showFiles, .openVersion, .copyVersion, .saveVersion, .runScript, .addWords: 0
         case .smaller, .convert, .join, .make, .paste: 1
         case .copyPath, .copyItem, .copyText, .copyGitHubLink, .copyBranch, .pin, .rename, .moveTo, .copyTo, .copyCommand, .editScript, .showScript, .scriptFolder, .openCommit, .copyMessage, .copyCommit: 2
         case .trash, .forgetRun: 3
@@ -122,13 +125,14 @@ public enum ItemAction: Equatable, Sendable {
         }
     }
 
-    /// `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, `isProject` says that it likely has something to run, and `hasHistory` that it was committed, and `copied` what could be pasted from here. What can be done with a row, in the order it is shown.
-    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false, hasHistory: Bool = false, copied: Pasted.Kind? = nil) -> [ItemAction] {
+    /// `hasOverview` says that it is in a project, `canChange` is false for the folders macOS needs where they are, `git` is the project it is in, `isProject` says that it likely has something to run, and `hasHistory` that it was committed, and `copied` what could be pasted from here. What can be done with a row, in the order it is shown.
+    public static func available(for row: LauncherRow, commands: [Command], isPinned: Bool, canChange: Bool, git: GitState? = nil, isProject: Bool = false, hasHistory: Bool = false, hasOverview: Bool = false, copied: Pasted.Kind? = nil) -> [ItemAction] {
         if !row.exists { return [] }
         if case .command(let command) = row.kind { return [.run(command)] }
         var list: [ItemAction] = row.kind == .thisFolder ? [.openInFinder] : row.isFolder ? [.goIn, .openInFinder] : [.open, .showInFinder]
         if hasHistory { list.append(.history) }
         if isProject { list.append(.scripts) }
+        if hasOverview { list.append(.overview) }
         list += [.openWith, .airDrop, .share]
         list += commands.map(ItemAction.run)
         list += row.isFolder ? [.space, .folderSize] : [.quickLook]

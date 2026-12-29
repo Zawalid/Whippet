@@ -164,6 +164,36 @@ fronts() {
   touch "$1"/Work/Shop/{readme.md,src/main.swift}
 }
 
+# Homes of projects, in Work: Atlas has files changed one after the other, scripts (one of which asks), three commits, a
+# change that is not committed, a project inside and files Git leaves out. Loose has no Git, Quiet no scripts, Fresh no
+# commit yet, Older is on an older commit, and Twin is another worktree of Atlas. Plain is no project.
+homes() {
+  local work="$1/Work" atlas="$1/Work/Atlas" n
+  export GIT_AUTHOR_NAME=Me GIT_COMMITTER_NAME=Me GIT_AUTHOR_EMAIL=me@example.com GIT_COMMITTER_EMAIL=me@example.com GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  mkdir -p "$atlas"/{src,scripts,node_modules/x,out} "$work"/{Loose/notes,Quiet,Fresh,Plain}
+  printf 'one\n' >"$atlas/readme.md" && echo 'let a = 1' >"$atlas/src/main.swift" && echo x >"$atlas/src/old.swift" && echo x >"$atlas/src/names.swift"
+  printf '#!/bin/sh\n# Builds it.\ntouch "%s/RAN"\n' "$1" >"$atlas/scripts/dev.sh"
+  printf '#!/bin/sh\n# DESTRUCTIVE, overwrites the database.\ntouch "%s/RAN"\n' "$1" >"$atlas/scripts/wipe.sh"
+  chmod +x "$atlas"/scripts/*.sh
+  printf 'out/\nnode_modules/\nsecret.env\n' >"$atlas/.gitignore"
+  git init -q -b main "$atlas" && git -C "$atlas" add -A && git -C "$atlas" commit -qm "feat: start"
+  echo two >>"$atlas/src/old.swift" && git -C "$atlas" commit -qam "fix: the second"
+  echo three >>"$atlas/src/names.swift" && git -C "$atlas" commit -qam "docs: the third"
+  git init -q --bare "$1/far.git" && git -C "$atlas" remote add origin "$1/far.git" && git -C "$atlas" push -qu origin main
+  git -C "$atlas" reset -q --hard HEAD && echo two >>"$atlas/readme.md"
+  git init -q -b main "$atlas/inner" && echo x >"$atlas/inner/theirs.swift"
+  echo x >"$atlas/out/built.o" && echo x >"$atlas/node_modules/x/lib.js" && echo x >"$atlas/secret.env"
+  touch -t 202601010101 "$atlas/.gitignore" "$atlas"/scripts/*.sh
+  n=2
+  for file in src/old.swift src/names.swift src/main.swift readme.md; do touch -t "20260${n}010101" "$atlas/$file"; n=$((n + 1)); done
+  git -C "$atlas" worktree add -q "$work/Twin" -b other
+  git -C "$atlas" worktree add -q --detach "$work/Older" HEAD~1
+  echo '{"scripts":{"serve":"python -m http.server"}}' >"$work/Loose/package.json" && echo x >"$work/Loose/notes/idea.md"
+  git init -q -b main "$work/Quiet" && echo x >"$work/Quiet/only.txt" && git -C "$work/Quiet" add -A && git -C "$work/Quiet" commit -qm "chore: only"
+  git init -q -b main "$work/Fresh" && echo x >"$work/Fresh/first.txt"
+  echo x >"$work/Plain/notes.txt"
+}
+
 check() {
   local name="$1" options="$2" script="$3" home
   [[ "$name" == *"$ONLY"* ]] || return 0
@@ -180,6 +210,8 @@ check() {
   [[ "$name" == space-* ]] && weights "$home/Work"
   [[ "$name" == script-* ]] && runnables "$home/Work"
   [[ "$name" == front-* ]] && fronts "$home"
+  [[ "$name" == home-* ]] && homes "$home"
+  [[ "$name" == home-in-git* ]] && git init -q -b main "$home"
   [[ "$name" == history-* || "$name" == share-commit || "$name" == share-version ]] && histories "$home/Work"
   HOMES+=("$home")
   {
@@ -194,6 +226,7 @@ check() {
       fi
     done
     # Nothing in the project is another than before.
+    if [[ "$name" == home-* ]]; then [ -e "$home/RAN" ] && failed+="    ran something"$'\n'; fi
     if [[ "$name" == history-* && "$name" != *-touches* ]]; then
       (cd "$home/Work/Past" && find . -type f -exec stat -f '%N %z %m %p' {} + | sort) | cmp -s - "$home/before" || failed+="    the project is not as it was"$'\n'
       [ -e "$home/RAN" ] && failed+="    ran something"$'\n'
@@ -453,8 +486,8 @@ run() {
   # Git. Nothing is ever changed in a project.
   local all="open;paste:~/Personal/Projects;key:return" embers="open;paste:~/Personal/Projects/Embers;key:return" deep="open;paste:~/Personal/Projects/Embers/docs;key:return"
   check git-rows "" "$all;wait:700;git" 'GIT here none ["Embers: 3 changed, 2 to push", "Lopper: 1 to push", "Mizzle: main"]'
-  check git-project "" "$all;key:down;wait:700;preview" 'of "Embers" project ["Branch main", "Not committed 3 files", "Not pushed 2 commits"]' 'PART 3 commits ["docs: more, Today"'
-  check git-broken "" "$all;point:0;wait:700;preview" 'of "Broken" project ["Status Git cannot read it"]'
+  check git-project "" "$all;key:down;wait:700;preview" 'of "Embers" project ["main", "2 to push", "3 changed"]' 'COMMITS ["docs: more", "docs: more", "feat: start"]'
+  check git-broken "" "$all;point:0;wait:700;preview" 'of "Broken" project ["Git cannot read it"]'
   check git-inside "" "$embers;wait:700;git" 'GIT here main ["docs: 1 changed", "code.txt: changed", "new.txt: new"]'
   check git-deeper "" "$deep;wait:700;git" 'GIT here main ["design.md: changed"]'
   check git-lines "" "$embers;wait:300;point:1;wait:500;preview;key:cmd-g;wait:300;preview;key:cmd-g;wait:300;preview" \
@@ -637,8 +670,8 @@ run() {
   check history-no-project "" "open;type:contract;key:cmd-t;wait:500;state" 'is in no Git project' 'text "contract" highlight "Contract.pdf"' 'no:history of'
   check history-folder "" "open;paste:~/Work;key:return;wait:100;key:down;wait:900;state;preview;key:cmd-t;wait:600;state;key:esc;wait:300;state" 'offers versions' 'PART 4 commits ["feat: less of it, 6 December 2025", "chore: a better name, 20 November 2025"] with its key' 'history of Past | 4 commits' 'STATE open at ~/Work text "" highlight "Past"'
   check history-folder-early "" "$past;key:cmd-t;wait:700;state" 'history of Past | 4 commits'
-  check history-folder-menu "" "$past;wait:900;preview;key:cmd-k;wait:300;state;type:hist;key:return;wait:600;state" 'PART 1 commit [' '"Open in Finder", "History", ' 'history of one | 1 commit | since 5 October 2025' 'also all of Past' 'COMMIT feat: start | 5 October 2025 at 10:20, 1 file | +1'
-  check history-folder-part "" "$past;wait:900;click:600,365;wait:600;state" 'history of one | 1 commit'
+  check history-folder-menu "" "$past;wait:300;key:down;key:up;wait:900;preview;key:cmd-k;wait:300;state;type:hist;key:return;wait:600;state" 'PART 1 commit [' '"Open in Finder", "History", ' 'history of one | 1 commit | since 5 October 2025' 'also all of Past' 'COMMIT feat: start | 5 October 2025 at 10:20, 1 file | +1'
+  check history-folder-part "" "$past;wait:300;key:down;key:up;wait:900;click:600,365;wait:600;state" 'history of one | 1 commit'
   check history-commits "" "$all;state;key:down;wait:300;preview;key:down;key:down;wait:300;preview" 'SECTION Now' 'SECTION December 2025' 'COMMIT feat: less of it | 6 December 2025, 3 files, Me | +1 -1' 'COMMIT chore: a better name | 20 November 2025, 2 files, Me |' 'COMMIT fix(door): count one more | 8 November 2025, 2 files, sara | +2 -1' 'commit "feat: less of it" 6 December 2025 at 10:20, Me' 'code.swift in Past +0 -1' 'commit "fix(door): count one more"' 'facts "Version '
   check history-commit-files "" "$all;key:down;key:down;key:return;wait:500;state;preview;key:down;wait:300;preview;key:esc;wait:300;state;key:esc;wait:300;state" 'history of Past in "chore: a better name" | 2 files | 20 November 2025 at 10:20' 'VERSION code.swift | Past, renamed from old door.swift' 'version "code.swift" 20 November 2025 at 10:20, Me, renamed from old door.swift changes says [Only its name changed]' 'version "tint.png"' 'alone pictures ["20 November 2025, ' 'highlight "chore: a better name"' 'STATE open at ~/Work/Past text "" highlight "one"'
   check history-commit-gone "" "$all;key:end;key:down;key:down;key:down;key:down;key:return;wait:500;state;type:door;wait:200;key:cmd-g;wait:300;preview;key:cmd-k;wait:200;type:finder;state" 'history of Past in "feat: start" | 11 files' 'since says [There is no file with this name any more]'
@@ -786,6 +819,43 @@ run() {
   check share-version "" "$door;state;key:shift-cmd-s;wait:200;key:cmd-k;state" 'VERSION ' 'no:offers sharing' 'no:AirDrop' 'no:page "Share'
 
   # Staying open, and the other form of the path.
+  # The home of a project, beside the list.
+  local work="open;paste:~/Work;key:return" atlas="open;paste:~/Work/Atlas;key:return"
+  local files='FILES ["readme.md", "main.swift in src", "names.swift in src", "old.swift in src", ".'
+  local files='FILES ["readme.md", "main.swift in src", "names.swift in src", "old.swift in src"]'
+  check home-entering "" "$atlas;wait:900;preview;state" 'of "Atlas" project ["main", "2 changed"]' "$files" 'SCRIPTS ["dev.sh", "wipe.sh"]' 'COMMITS ["docs: the third", "fix: the second"]' 'highlight "inner"'
+  check home-highlighted "" "$work;type:atl;wait:900;preview;state" 'of "Atlas" project' "$files" 'highlight "Atlas"'
+  check home-moving-on "" "$atlas;wait:700;key:down;wait:700;preview" 'of "node_modules" folder' 'no:FILES'
+  check home-pointer-rests "" "$atlas;wait:700;point:5;wait:900;preview" 'of "readme.md" changes' 'no:FILES'
+  check home-typing "" "$atlas;wait:700;type:read;wait:700;preview" 'of "readme.md" changes' 'no:FILES'
+  check home-going-up "" "$atlas;wait:700;key:down;wait:300;key:up;wait:300;key:up;wait:700;preview;state" 'of "Atlas" project' "$files"
+  check home-no-git "" "open;paste:~/Work/Loose;key:return;wait:900;preview" 'of "Loose" project []' 'FILES ["idea.md in notes", "package.json"]' 'SCRIPTS ["serve"]' 'COMMITS []'
+  check home-no-scripts "" "open;paste:~/Work/Quiet;key:return;wait:900;preview" 'of "Quiet" project ["main", "Only on this Mac"]' 'FILES ["only.txt"]' 'SCRIPTS []' 'COMMITS ["chore: only"]'
+  check home-no-commits "" "open;paste:~/Work/Fresh;key:return;wait:900;preview" 'of "Fresh" project ["main", "No commit yet", "1 changed", "Only on this Mac"]' 'FILES ["first.txt"]' 'COMMITS []'
+  check home-older-commit "" "open;paste:~/Work/Older;key:return;wait:900;preview" '["No branch, an older commit"]' 'COMMITS ["fix: the second", "feat: start"]'
+  check home-worktree "" "open;paste:~/Work/Twin;key:return;wait:900;preview" 'of "Twin" project ["other"' 'COMMITS ["docs: the third"'
+  check home-inner "" "open;paste:~/Work/Atlas/inner;key:return;wait:900;preview" 'of "inner" project ["main", "No commit yet"' 'FILES ["theirs.swift"]'
+  check home-no-project "" "open;paste:~/Work/Plain;key:return;wait:900;preview;key:cmd-i;wait:700;state" 'of "notes.txt" text' 'notes.txt is in no project.' 'no:of "notes.txt" project' 'no:FILES'
+  check home-in-git "" "open;paste:~/Documents;key:return;wait:900;preview" 'no:FILES' 'no:of "Documents" project'
+  check home-locked "" "lock:Work/Quiet;open;paste:~/Work;key:return;type:quiet;wait:900;preview;unlock:Work/Quiet" 'PREVIEW' 'no:FILES' 'no:COMMITS'
+  check home-file "" "$atlas;wait:900;click:600,200;wait:300;state" 'Work/Atlas/src/main.swift'
+  check home-keys "" "$atlas;wait:900;key:shift-tab;preview;key:down;preview;key:return;wait:300;state" 'ON file readme.md, Return: Open' 'ON file main.swift' 'Work/Atlas/src/main.swift'
+  check home-keys-leave "" "$atlas;wait:900;key:shift-tab;key:esc;wait:200;state;preview" 'STATE open' 'no: ON file'
+  check home-keys-tab "" "$work;type:atlas;wait:900;key:shift-tab;preview;key:left;preview;state" 'ON file readme.md' 'STATE open'
+  check home-script "" "$atlas;wait:900;$(printf 'key:shift-tab;'; printf 'key:down;%.0s' 1 2 3 4 5)preview;key:return;wait:300;state" 'ON script dev.sh, Return: Run in Warp' 'WARP '
+  check home-script-asks "" "$atlas;wait:900;$(printf 'key:shift-tab;'; printf 'key:down;%.0s' 1 2 3 4 5 6)preview;key:return;wait:300;state" 'ON script wipe.sh' 'asks "Run wipe.sh?"' 'no:WARP '
+  check home-commit "" "$atlas;wait:900;$(printf 'key:shift-tab;'; printf 'key:down;%.0s' 1 2 3 4 5 6 7 8)preview;key:return;wait:900;state" 'ON commit docs: the third' 'history of Atlas' 'highlight "docs: the third"'
+  check home-heading-changes "" "$atlas;wait:900;key:shift-tab;key:up;preview;key:return;wait:1200;state" 'ON heading Changed last, Return: Show changes' 'history of Atlas' 'readme.md'
+  check home-heading-scripts "" "$atlas;wait:900;$(printf 'key:shift-tab;'; printf 'key:down;%.0s' 1 2 3 4)preview;key:return;wait:900;state" 'ON heading Scripts, Return: All scripts' '| 2 to run |'
+  check home-heading-history "" "$atlas;wait:900;$(printf 'key:shift-tab;'; printf 'key:down;%.0s' 1 2 3 4 5 6 7)preview;key:return;wait:900;state" 'ON heading Latest commits' 'history of Atlas'
+  check home-command-k "" "$atlas;wait:300;key:cmd-y;key:down;key:cmd-k;type:overview;wait:100;state;key:return;wait:900;preview;state" '"Project overview"' 'of "Atlas" project' "$files"
+  check home-key-inside "" "open;paste:~/Work/Atlas/src;key:return;wait:300;key:cmd-i;wait:900;preview;state" 'of "Atlas" project' 'at ~/Work/Atlas '
+  check home-from-scripts "" "$atlas;wait:300;key:up;key:cmd-e;wait:900;key:cmd-i;wait:900;preview;state" 'of "Atlas" project' 'no:scripts of'
+  check home-panel-menu "" "$atlas;wait:300;menu:panel;state" '"Project overview"'
+  check home-passing "" "$work;key:down;key:down;key:down;key:down;home-times" 'HOME TIMES none'
+  check home-reopened "" "open;paste:~/Work/Quiet;key:return;wait:900;key:esc;open;wait:900;preview;state" 'of "only.txt" text' 'no:FILES'
+  check home-preview-off-arrow "" "$atlas;wait:300;key:cmd-y;key:shift-tab;wait:200;state" 'STATE open'
+
   check keep-open "" "open;type:contr;key:cmd-p;key:return;wait:200;state" 'OPEN ' 'STATE open'
   check copy-other-path "" "open;type:contr;key:alt-cmd-c;wait:100" 'COPY text("~/Documents/Contract.pdf")'
   wait

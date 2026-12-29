@@ -45,8 +45,9 @@ extension LauncherModel {
                 DropEntry(title: "Largest first", hint: "⌘ S", isOn: space != nil) { if $0.space == nil { $0.showLargest() } },
             ]
         case .panel:
-            (this.map { this in [DropEntry(title: "Actions for \(this.name)", symbol: "folder") { $0.openFolderMenu() }] } ?? []) + [
-                DropEntry(title: "Keep open", symbol: "pin", hint: "⌘ P", isOn: isKept, isApart: this != nil) { $0.toggleKept() },
+            (this.map { this in [DropEntry(title: "Actions for \(this.name)", symbol: "folder") { $0.openFolderMenu() }] } ?? [])
+            + (isInProject ? [DropEntry(title: "Project overview", symbol: "rectangle.grid.1x2", hint: "⌘ I") { $0.showOverviewOfFolder() }] : []) + [
+                DropEntry(title: "Keep open", symbol: "pin", hint: "⌘ P", isOn: isKept, isApart: this != nil || isInProject) { $0.toggleKept() },
                 DropEntry(title: layout.isPreviewShown ? "Hide preview" : "Show preview", symbol: "sidebar.right", hint: "⌘ Y") { $0.togglePreview() },
                 DropEntry(title: "Settings", symbol: "gearshape", hint: "⌘ ,", isApart: true) { $0.openSettings() },
             ]

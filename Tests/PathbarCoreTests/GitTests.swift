@@ -237,6 +237,11 @@ struct GitReaderTests {
         let asked = [one + "/build", one + "/.cache/deep/build", one + "/dist", two + "/build", place.folder + "/Loose/build"]
         #expect(place.reader.leftOut(asked, home: place.folder) == [one + "/.cache/deep/build", one + "/build"])
         #expect(place.reader.leftOut(asked, home: place.folder, skipping: { $0 == one }).isEmpty)
+        place.put("One/x.log", "x")
+        place.put("One/.git/info/exclude", "*.log\n")
+        // Whole paths, a folder with a slash at its end.
+        #expect(Set(place.reader.leftOutByGit(in: one)) == [one + "/build/", one + "/.cache/", one + "/x.log"])
+        #expect(Set(place.reader.ignoredFolders(in: one)) == [one + "/build", one + "/.cache"])
     }
 
     @Test func readsAProject() throws {

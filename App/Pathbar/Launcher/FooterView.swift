@@ -63,6 +63,9 @@ struct FooterView: View {
             let count = batch.changes.count(where: \.isRenamed)
             return batch.isBusy ? [] : [hint(count == 0 ? "Rename" : "Rename \(count.formatted())", ["↩"], .run), hint("Back", ["esc"], .close)]
         }
+        if model.preview.isFocused, model.preview.isProject {
+            return (model.overviewReturn.map { [hint($0, ["↩"], .run)] } ?? []) + [hint("Back to list", ["←"], .stepOut)]
+        }
         if model.preview.isFocused {
             return [
                 hint("Back to list", ["←"], .stepOut),

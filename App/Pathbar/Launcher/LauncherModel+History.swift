@@ -166,6 +166,8 @@ extension LauncherModel {
         case .finder: whenSettled { model in if let file = model.present { model.showInFinder([file]) } }
         case .actions: whenSettled { model in if let row = model.selected { row.commit != nil ? model.openCommitMenu(for: row) : model.openVersionMenu(for: row) } }
         // These are for the files.
+        case .overview:
+            if let file = history?.file { showOverview(of: file) }
         case .editPath, .newest, .largest, .inside, .showAs, .scripts:
             dropHistory()
             refresh()

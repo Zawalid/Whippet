@@ -222,6 +222,37 @@ public final class FileIndex: Sendable {
         return found
     }
 
+    /// The files under a folder that changed or came there last, newest first, as far as the index knows. Hidden ones are left out, and what
+    /// `omits` names: a folder with all that is in it, or one file.
+    public func latest(under folder: String, limit: Int, omits: (_ path: String, _ isFolder: Bool) -> Bool) -> [IndexedFile] {
+        let state = state.withLock { $0 }
+        var found: [IndexedFile] = []
+        var top = Top(limit: limit)
+        if let snapshot = state.snapshot, let start = state.find(folder) {
+            var entry = start + 1
+            while entry < Int(snapshot.end[start]) {
+                let flags = snapshot.itemFlags(entry)
+                let isLeftOut = flags.contains(.dot) || state.isDead(entry)
+                if flags.contains(.folder) {
+                    entry = isLeftOut || flags.contains(.closed) || omits(snapshot.path(entry), true) ? max(Int(snapshot.end[entry]), entry + 1) : entry + 1
+                    continue
+                }
+                let changed = Int(state.changed(entry, in: snapshot))
+                // Only those that would be kept are asked about, which takes their whole path.
+                if !isLeftOut, flags.isPlainFile, top.items.count < limit || changed > top.items[top.items.count - 1].score, !omits(snapshot.path(entry), false) { top.insert(changed, entry) }
+                entry += 1
+            }
+            found = top.items.map { IndexedFile(path: snapshot.path($0.entry), changed: UInt32($0.score)) }
+        }
+        // What came since the index was made.
+        for item in state.added.values.flatMap(\.values) where item.flags.isPlainFile && !item.flags.contains(.dot) && item.path.hasPrefix(folder + "/") {
+            var above = item.folder
+            while above.count > folder.count, !(above as NSString).lastPathComponent.hasPrefix("."), !omits(above, true) { above = String(above[..<(above.lastIndex(of: "/") ?? above.startIndex)]) }
+            if above == folder, !omits(item.path, false) { found.append(IndexedFile(path: item.path, changed: item.changed)) }
+        }
+        return Array(found.sorted { $0.changed != $1.changed ? $0.changed > $1.changed : $0.path < $1.path }.prefix(limit))
+    }
+
     /// The folders it knows that hold something with this name. That itself need not be in the index: the disk is asked.
     public func folders(holding name: String) -> [String] {
         let state = state.withLock { $0 }

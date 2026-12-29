@@ -70,7 +70,9 @@ extension LauncherModel {
     }
 
     /// From the action list.
-    func showScripts(of row: LauncherRow) { look(chosen: row.isFolder ? row.path : PathForms.parent(row.path), file: row.isFolder ? nil : row.path, isSure: true, onlyItself: false) }
+    func showScripts(of row: LauncherRow, then: (@MainActor (LauncherModel) -> Void)? = nil) {
+        look(chosen: row.isFolder ? row.path : PathForms.parent(row.path), file: row.isFolder ? nil : row.path, isSure: true, onlyItself: false, then: then)
+    }
 
     /// The button is there wherever there is something to run.
     var offersScripts: Bool {
@@ -99,9 +101,14 @@ extension LauncherModel {
         return { isFolder && ScriptFinder.isProject(path, home: finder.home) || (known ?? finder.isLikely(path)) }
     }
 
+    func projectTop(of path: String, isFolder: Bool) -> @Sendable () -> String? {
+        let finder = finder
+        return { finder.top(of: path, isFolder: isFolder) }
+    }
+
     private var finder: ScriptFinder { ScriptFinder(home: home, rules: search.rules, git: git.reader, hasAccess: hasFullDiskAccess) }
 
-    private func look(chosen: String?, file: String? = nil, isSure: Bool, onlyItself: Bool) {
+    private func look(chosen: String?, file: String? = nil, isSure: Bool, onlyItself: Bool, then: (@MainActor (LauncherModel) -> Void)? = nil) {
         if preview.isFocused {
             preview.isFocused = false
             focusField()
@@ -116,6 +123,7 @@ extension LauncherModel {
             guard let self, asked == self.session, number == self.asideAsked else { return }
             self.haveAside()
             self.show(answer, of: file, stopped)
+            if let then { self.whenSettled(then) }
         }
     }
 
@@ -213,7 +221,10 @@ extension LauncherModel {
         case .finder: whenSettled { model in if let one = model.highlightedScript { model.showFile(of: one.script) } }
         case .actions: whenSettled { model in if model.scripts?.words == nil, let row = model.selected { model.openScriptMenu(for: row) } }
         // These are for the files of the project.
-        case .editPath, .newest, .largest, .inside, .showAs:
+        // Of the project whose scripts these are.
+        case .overview where scripts?.found != nil:
+            if let project = scripts?.found?.project { showOverview(of: LauncherRow(path: project, name: builder.title(project), isFolder: true)) }
+        case .editPath, .newest, .largest, .inside, .showAs, .overview:
             dropScripts()
             refresh()
             return nil
@@ -337,16 +348,17 @@ extension LauncherModel {
     }
 
     private func launch(_ script: Script, _ words: String) {
-        let (finder, asked) = (finder, session)
+        let (finder, asked, isListed) = (finder, session, scripts != nil)
         // It may be gone since it was read.
         quickly({ finder.script(script.key, project: script.project) != nil }) { [weak self] isThere in
-            guard let self, asked == self.session, self.scripts != nil else { return }
+            guard let self, asked == self.session, !isListed || self.scripts != nil else { return }
             guard isThere else { return self.setNotice(Notice(text: "\(script.name) is no longer there.")) }
             self.usage.value.runs.record(script, words: words)
             if self.isKept {
                 if self.scripts?.words != nil { self.leaveWords() }
                 if self.scripts?.text.isEmpty == true { self.listed(anew: true) }
                 self.setNotice(Notice(text: "Started \(script.name) in Warp."))
+                if !isListed { self.preview.forgetProject(script.project) }
             } else {
                 self.close()
             }

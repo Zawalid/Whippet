@@ -16,8 +16,8 @@ final class PreviewModel {
         case picture(CGImage)
         case pdf(PDFDocument)
         case folder([FolderContents.Item], count: Int, icon: CGImage?)
-        /// A folder with Git.
-        case project(icon: CGImage?)
+        /// The top folder of a project, with what is in it where there is no Git.
+        case project(icon: CGImage?, items: [FolderContents.Item], count: Int, hasGit: Bool)
         /// What changed in a file since the last commit.
         case changes(NSAttributedString, signs: [GitDiff.Line.Kind?])
         case quickLook(URL)
@@ -90,6 +90,26 @@ final class PreviewModel {
     /// What Git said about the file when it was read.
     @ObservationIgnored private var mark: GitMark?
 
+    // The home of a project: see PreviewProject.
+    @ObservationIgnored var sources: (() -> ProjectSources)?
+    var overview: (path: String, value: ProjectOverview)?
+    /// How high the pane is, for how much of a project is listed.
+    @ObservationIgnored var height: () -> Double = { 498 }
+    @ObservationIgnored var keptProjects: [String: Kept] = [:]
+    @ObservationIgnored var projectStop: Flag?
+    /// How long its files and its scripts took to read.
+    @ObservationIgnored var projectTook: (files: Duration, scripts: Duration)?
+    /// Its commits were looked for, found or not.
+    private(set) var logRead: String?
+    /// Where the keyboard is in it.
+    var spot = 0
+    /// The folder that was gone into, which is shown in place of what is highlighted there.
+    @ObservationIgnored private var arrival: LauncherRow?
+    /// The pointer is over the pane.
+    @ObservationIgnored var pointerCame: () -> Void = {}
+    /// What a click in it does.
+    @ObservationIgnored var openItem: (ProjectOverview.Item) -> Void = { _ in }
+
     // The versions of a file: see PreviewHistory.
     /// Of the file shown last, for its "History" part.
     private(set) var history: (path: String, value: GitHistory)?
@@ -116,17 +136,9 @@ final class PreviewModel {
     init(home: String, git: GitService) { (self.home, self.git) = (home, git) }
 
     /// The table for a project. Its lines are there at once and filled when Git answers, so that nothing moves.
-    var gitDetails: [Detail] {
-        guard case .project = content, let row else { return [] }
-        let labels = ["Branch", "Not committed", "Not pushed"]
-        guard let state = git.states[row.path] else { return labels.map { Detail($0, "") } }
-        guard let state else { return [Detail("Status", "Git cannot read it")] }
-        func many(_ count: Int, _ unit: String) -> String { count == 0 ? "Nothing" : count == 1 ? "1 \(unit)" : "\(count.formatted()) \(unit)s" }
-        return [
-            Detail(labels[0], state.branch ?? "None, an older commit"),
-            Detail(labels[1], many(state.changes.count, "file"), state.changes.isEmpty ? .none : .changed),
-            state.settings.remotes.isEmpty ? Detail(labels[2], "Only on this Mac") : Detail(labels[2], many(state.ahead, "commit"), state.ahead == 0 ? .none : .new),
-        ] + (state.hasCommits ? [] : [Detail("Last commit", "None yet")])
+    var gitWords: [GitMark.Word] {
+        guard case .project(_, _, _, true) = content, git.reader != nil, let row, let state = git.states[row.path] else { return [] }
+        return ProjectOverview.words(state)
     }
 
     /// The line of the place shown.
@@ -169,7 +181,8 @@ final class PreviewModel {
 
     /// Follows the highlight, once it has rested. On a marked item it shows all of them.
     /// `finding` is what the file was found by, when that was not its name.
-    func follow(_ new: LauncherRow?, among marks: [LauncherRow] = [], finding query: InsideQuery? = nil, space: SpaceQuestion? = nil) {
+    /// `arriving` is the folder that was gone into, shown if it is the top of a project.
+    func follow(_ new: LauncherRow?, among marks: [LauncherRow] = [], finding query: InsideQuery? = nil, space: SpaceQuestion? = nil, arriving: LauncherRow? = nil) {
         if version != nil { leaveVersion() }
         if let space, let new { return weigh(new, among: marks, space) }
         if question != nil { (question, wanted, together) = (nil, nil, []) }
@@ -180,8 +193,8 @@ final class PreviewModel {
         case .script, .version, .commit: true
         default: false
         }
-        guard isOther || new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding else { return }
-        (wanted, finding) = (new, query)
+        guard isOther || new?.id != wanted?.id || new?.path != wanted?.path || new?.hit != wanted?.hit || query != finding || arriving?.path != arrival?.path else { return }
+        (wanted, finding, arrival) = (new, query, arriving)
         waiting?.cancel()
         generation += 1
         waiting = Task { [weak self] in
@@ -250,6 +263,7 @@ final class PreviewModel {
     }
 
     func learn(_ found: GitLog?, of path: String) {
+        logRead = path
         knownLogs[path] = found
         log = found.map { (path, $0) }
     }
@@ -373,7 +387,9 @@ final class PreviewModel {
         historyStop?.withLock { $0 = true }
         versionStop?.withLock { $0 = true }
         (history, known, historyStop, version, versionStop, versionShown) = (nil, [:], nil, nil, nil, nil)
-        (log, knownLogs) = (nil, [:])
+        (log, knownLogs, logRead) = (nil, [:], nil)
+        projectStop?.withLock { $0 = true }
+        (overview, keptProjects, projectStop, arrival) = (nil, [:], nil, nil)
         dropFocus()
     }
 
@@ -396,21 +412,29 @@ final class PreviewModel {
             return
         }
         let asked = generation
+        let arriving = arrival
         mark = git.mark(for: new.path, isFolder: new.isFolder)
         // One found by what it says is shown whole, at that place.
         let state = finding == nil && !new.isFolder && mark?.hasLines == true ? git.state(for: new.path) : nil
-        let reader = PreviewReader(row: new, home: home, hasAccess: hasAccess, git: git.reader, state: state, showsChanges: !showsWholeFiles, finding: finding)
+        var reader = PreviewReader(row: new, home: home, hasAccess: hasAccess, git: git.reader, state: state, showsChanges: !showsWholeFiles, finding: finding)
+        reader.rules = sources?().rules
         // What takes longer shows its icon meanwhile, and never what was there before.
         let late = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled, let self, asked == self.generation else { return }
+            // On the way into a project what was shown is most likely its home already.
+            guard !Task.isCancelled, arriving == nil, let self, asked == self.generation else { return }
             (self.row, self.content, self.details, self.problem, self.title, self.page, self.hasChanges) = (new, .icon(nil), [], nil, new.name, nil, false)
             self.use(nil)
             self.dropFocus()
         }
+        let first = reader
         PreviewReader.queue.async { [weak self] in
+            var reader = first, shown = new
+            if let arriving, reader.isProjectTop(arriving.path) { (reader.row, reader.state, reader.finding, shown) = (arriving, nil, nil, arriving) }
             let answer = reader.read()
+            let (read, used) = (shown, reader)
             DispatchQueue.main.async {
+                let new = read
                 late.cancel()
                 guard let self, asked == self.generation else { return }
                 if self.row?.path != new.path {
@@ -422,18 +446,19 @@ final class PreviewModel {
                 self.history = self.known[new.path].map { (new.path, $0) }
                 self.log = self.knownLogs[new.path].map { (new.path, $0) }
                 self.askHistory(of: new)
+                self.askProject(of: new)
                 // Git may have said more while this was read.
                 self.marksChanged()
             }
-            if let query = reader.finding, case .picture = answer.content {
-                let frames = FileText.places(of: query, inPicture: new.path)
+            if let query = used.finding, case .picture = answer.content {
+                let frames = FileText.places(of: query, inPicture: read.path)
                 DispatchQueue.main.async {
                     guard let self, asked == self.generation, !frames.isEmpty else { return }
                     self.use(PreviewFinds(marks: .picture(frames)))
                 }
             }
             // This can take a while in a project with a long history.
-            guard answer.wantsCommit, let commit = reader.lastCommit() else { return }
+            guard answer.wantsCommit, let commit = used.lastCommit() else { return }
             DispatchQueue.main.async {
                 guard let self, asked == self.generation else { return }
                 for index in self.details.indices {
@@ -495,10 +520,12 @@ struct PreviewReader: Sendable {
         var wantsCommit = false
     }
 
-    let row: LauncherRow
+    var row: LauncherRow
     let home: String
     let hasAccess: Bool
     var git: GitReader?
+    /// For telling whether a folder is the top of a project.
+    var rules: IndexRules?
     /// The project of a file that changed in it.
     var state: GitState?
     var showsChanges = false
@@ -525,6 +552,11 @@ struct PreviewReader: Sendable {
         }
     }
 
+    func isProjectTop(_ folder: String) -> Bool {
+        guard let rules, hasAccess || !ProtectedPlaces.asksPermission(folder, home: home) else { return false }
+        return withDownloads(allowed: false) { ScriptFinder(home: home, rules: rules, git: git, hasAccess: hasAccess).isTop(folder) }
+    }
+
     private func answer() -> Answer {
         // Without Full Disk Access, looking inside would make macOS ask.
         guard hasAccess || !ProtectedPlaces.asksPermission(row.path, home: home) else { return Answer(content: .icon(Self.icon(row.path))) }
@@ -544,8 +576,9 @@ struct PreviewReader: Sendable {
         if row.isFolder {
             guard let contents = try? FolderContents.read(row.path, downloads: false) else { return icon() }
             let items = contents.items.filter { !$0.isHidden }
-            if git != nil, GitReader.isProject(row.path, home: home) {
-                return answer(.project(icon: Self.icon(row.path)), [holds(items.count)])
+            if isProjectTop(row.path) {
+                let hasGit = GitReader.isProject(row.path, home: home)
+                return answer(.project(icon: Self.icon(row.path), items: hasGit ? [] : Array(items.prefix(Self.shownItems)), count: items.count, hasGit: hasGit), [holds(items.count)])
             }
             return answer(
                 .folder(Array(items.prefix(Self.shownItems)), count: items.count, icon: Self.icon(row.path)),

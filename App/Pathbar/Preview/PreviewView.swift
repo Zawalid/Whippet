@@ -12,18 +12,27 @@ struct PreviewView: View {
     let height: CGFloat
     @State private var position = ScrollPosition(edge: .top)
 
+    /// Its lines take all of the side. The home of a project only gets a highlight.
+    private var isReading: Bool { model.isFocused && !model.isProject }
+
     var body: some View {
+        ScrollViewReader { reader in
+            pane.onChange(of: model.isFocused && model.isProject ? model.spot : -1) { _, spot in if spot >= 0 { reader.scrollTo(ProjectHome.id(spot), anchor: .center) } }
+        }
+    }
+
+    private var pane: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 shown.frame(maxWidth: .infinity)
-                if !model.isFocused {
+                if !isReading {
                     if case .folder(let items, let count, _) = model.content, !items.isEmpty {
                         PreviewHeading(text: "Inside")
                         FolderPreview(folder: model.row?.path ?? "", items: items, count: count, lines: 3 + max(Int((height - 498) / 30), 0))
                     }
-                    if case .project = model.content {
-                        PreviewHeading(text: "Git")
-                        DetailsTable(details: model.gitDetails)
+                    if case .project(_, let items, let count, _) = model.content, !items.isEmpty, model.project.isWhole {
+                        PreviewHeading(text: "Inside")
+                        FolderPreview(folder: model.row?.path ?? "", items: items, count: count, lines: 3)
                     }
                     if case .script(let sheet) = model.content, !sheet.ways.isEmpty {
                         PreviewHeading(text: "Ways to call it")
@@ -33,11 +42,12 @@ struct PreviewView: View {
                         PreviewHeading(text: "History")
                         HistoryPart(history, hasKey: model.isOnKey(row)) { model.openHistory(row, $0) }
                     }
-                    if let log = model.folderLog, let row = model.row {
+                    if !model.isProject, let log = model.folderLog, let row = model.row {
                         PreviewHeading(text: "History")
                         HistoryPart(log, hasKey: model.isOnKey(row)) { model.openHistory(row, $0) }
                     }
-                    if !model.details.isEmpty {
+                    // What is still coming above would push it down.
+                    if !model.details.isEmpty, !model.isProject || model.project.isWhole {
                         PreviewHeading(text: model.heading)
                         DetailsTable(details: model.shownDetails)
                     }
@@ -45,11 +55,12 @@ struct PreviewView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
-            .padding(.bottom, model.isFocused ? 0 : 76)
+            .padding(.bottom, isReading ? 0 : 76)
         }
-        .scrollDisabled(model.isFocused)
+        .onHover { if $0 { model.pointerCame() } }
+        .scrollDisabled(isReading)
         .scrollPosition($position)
-        .mask { FooterFade(isOn: !model.isFocused) }
+        .mask { FooterFade(isOn: !isReading) }
         .onChange(of: model.subject) { position.scrollTo(edge: .top) }
         .onChange(of: model.isFocused) { position.scrollTo(edge: .top) }
         .accessibilityElement(children: .contain)
@@ -71,7 +82,7 @@ struct PreviewView: View {
                 .overlay(alignment: .topTrailing) { if model.finds != nil { FindsButton(model: model) } else if model.hasChanges { ChangesButton(title: "Changes", model: model) } }
         case .changes(let text, let signs):
             well(TextPreview(text: text, lineStarts: [], signs: signs, wraps: false, model: model)).overlay(alignment: .topTrailing) { ChangesButton(title: "Whole file", model: model) }
-        case .project(let icon): hero(LargeIcon(image: icon, row: model.row, side: 116), 140)
+        case .project(let icon, _, _, _): ProjectHome(model: model, icon: icon)
         case .picture(let image):
             let frames = if case .picture(let frames) = model.finds?.marks { frames } else { [CGRect]() }
             PicturePreview(image: image, frames: frames, shown: model.place).frame(height: heroHeight).overlay(alignment: .topTrailing) { FindsButton(model: model) }

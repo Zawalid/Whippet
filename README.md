@@ -29,6 +29,8 @@ Over another app it offers the project that is open there.
 | Command-K | All actions: open with, copy path, folder size, pin, move to Trash and more |
 | Command-J | Go to the project open in the app in front, and pressed again to the next one |
 | Command-S | What takes up space: the folder with the largest first, then the largest files below it, then what builds left behind |
+| Command-I | Project overview: go to the project of what is highlighted, with what changed last, its scripts and its commits |
+| Shift-Tab | Go through the project overview with the arrows: Return acts, Left or Escape goes back |
 | Command-E | What the project can run: scripts, `package.json`, `composer.json` and Makefile targets. Return runs one in Warp, Tab adds words behind it |
 | Command-1, Command-2 | Show this folder as pictures, or as a list. It is kept for each folder |
 | Command-plus, Command-minus | Larger or smaller pictures, from 3 to 8 in a row |
@@ -100,11 +102,17 @@ project with work left to commit or push. For projects on GitHub, Command-K open
 name. Pathbar only reads: it never changes a project, and never runs a program that a project's own settings name. "Not
 pushed" is what this Mac last heard, since nothing is fetched. It needs the Git of Xcode or Homebrew.
 
+A project has a home beside the list: its branch and what is ahead, behind or changed, the files changed last, its
+scripts with the last run first, and the latest commits, as many of each as fit. It shows for a project highlighted in a list or a search,
+and on going into its top folder until you move on. Every line can be clicked, or reached with Shift-Tab, and each heading
+leads to the full page. Command-K has it as Project overview for anything in a project, also with the preview hidden, and so
+has the button at the bottom left. A project is a folder with Git, or with something to run.
+
 The History button in the top bar of such a project, or Command-T, shows its past. On a file it lists every version, with what
 each changed, what is different since then and the whole file as it was, also from before it had another name. Anywhere else it
 lists the commits of the folder you are in, with the files each one changed: Return goes into a commit, Escape comes back, and
-"All of" the project in the top bar widens it. In a list of projects it is about the highlighted one. The preview of files,
-folders and projects ends with the last two and the way to all of them, and History is among the actions. Typing finds words of
+"All of" the project in the top bar widens it. In a list of projects it is about the highlighted one. The preview of files and
+folders ends with the last two and the way to all of them, and History is among the actions. Typing finds words of
 the messages, months, people and names of files.
 
 Return opens a copy of an old version that cannot be written to, kept outside the project, and Command-M saves one where you
