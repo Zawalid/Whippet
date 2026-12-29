@@ -1,6 +1,6 @@
 import FileIndex
 import Foundation
-import PathbarCore
+import WhippetCore
 import Synchronization
 
 extension InsideHit {

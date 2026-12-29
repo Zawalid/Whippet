@@ -31,7 +31,7 @@ public final class IndexKeeper: @unchecked Sendable {
     private let crawl = Mutex<(current: Crawl?, stopped: Bool)>((nil, true))
 
     // Everything below is only touched on `queue`.
-    private let queue = DispatchQueue(label: "com.zawalid.pathbar.index", qos: .utility)
+    private let queue = DispatchQueue(label: "com.zawalid.whippet.index", qos: .utility)
     private var streams: [ChangeStream] = []
     private var lastEvent: UInt64 = 0
     private lazy var reader = FolderReader()
@@ -111,7 +111,7 @@ public final class IndexKeeper: @unchecked Sendable {
         report(.reading(0))
         let finished = Mutex(false)
         let first = index.count == 0
-        let progress = DispatchQueue(label: "com.zawalid.pathbar.index.progress", qos: .userInitiated)
+        let progress = DispatchQueue(label: "com.zawalid.whippet.index.progress", qos: .userInitiated)
         @Sendable func showProgress(after delay: Double) {
             progress.asyncAfter(deadline: .now() + delay) { [self] in
                 guard !finished.withLock({ $0 }) else { return }

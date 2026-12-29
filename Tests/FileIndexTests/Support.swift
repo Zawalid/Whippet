@@ -7,7 +7,7 @@ final class Tree {
     let root: String
 
     init(_ paths: [String] = []) {
-        let url = FileManager.default.temporaryDirectory.appending(path: "pathbar-tests-" + UUID().uuidString)
+        let url = FileManager.default.temporaryDirectory.appending(path: "whippet-tests-" + UUID().uuidString)
         try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         root = IndexRules.realPath(url.path(percentEncoded: false))!
         paths.forEach(add)

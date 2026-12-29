@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Drives the real panel with keys on made-up files and checks what it does. Opens nothing, copies nothing, and keeps
 # its own index and settings. Nothing is seen on screen and the keyboard stays yours, so it can run in the background.
-#   scripts/check.sh [path to Pathbar.app] [part of the names of the checks to run]
+#   scripts/check.sh [path to Whippet.app] [part of the names of the checks to run]
 set -uo pipefail
 cd "$(dirname "$0")/.."
-BINARY="${1:-build/Build/Products/Release/Pathbar.app}/Contents/MacOS/Pathbar"
-OUT="$(mktemp -d /private/tmp/pathbar-check-out.XXXXXX)"
+BINARY="${1:-build/Build/Products/Release/Whippet.app}/Contents/MacOS/Whippet"
+OUT="$(mktemp -d /private/tmp/whippet-check-out.XXXXXX)"
 ONLY="${2:-}"
 HOMES=()
 
@@ -198,7 +198,7 @@ check() {
   local name="$1" options="$2" script="$3" home
   [[ "$name" == *"$ONLY"* ]] || return 0
   shift 3
-  home="$(mktemp -d /private/tmp/pathbar-check-home.XXXXXX)"
+  home="$(mktemp -d /private/tmp/whippet-check-home.XXXXXX)"
   mkdir -p "$home"/{Desktop,Documents/Studies,Personal/Projects/Embers/docs}
   touch "$home"/Desktop/todo.txt "$home"/Documents/{Contract,Invoice}.pdf "$home"/Personal/Projects/Embers/{README.md,docs/design.md}
   samples "$home"/Downloads
@@ -387,13 +387,13 @@ run() {
   check renames-case "" "$renaming;type:Con;key:tab;type:CON;key:return;wait:400;state;list:Documents" 'FILE CONtract.pdf' 'notice Renamed 1 item. | 1 kept its name | Undo'
   # Marked the other way round, so each gets the other's name.
   local pair="put:Desktop/x 1.txt;say:Desktop/x 1.txt|one;say:Desktop/x 2.txt|two;open;paste:~/Desktop;key:return;wait:200;key:down;key:down;key:up;key:down"
-  check renames-swap "" "say:Desktop/x 1.txt|one;say:Desktop/x 2.txt|two;open;paste:~/Desktop;key:return;wait:200;key:down;key:down;key:shift-down;key:up;key:shift-down;state;key:cmd-r;wait:200;key:cmd-2;wait:100;key:right;key:right;key:tab;type:x;key:return;wait:500;read:Desktop/x 1.txt;read:Desktop/x 2.txt;key:cmd-z;wait:500;read:Desktop/x 1.txt;list:Desktop" 'marked ["x 2.txt", "x 1.txt"]' 'RENAME ALL x 2.txt > x 1.txt, x 1.txt > x 2.txt of 2' 'READ two' 'READ one' 'no:.pathbar'
+  check renames-swap "" "say:Desktop/x 1.txt|one;say:Desktop/x 2.txt|two;open;paste:~/Desktop;key:return;wait:200;key:down;key:down;key:shift-down;key:up;key:shift-down;state;key:cmd-r;wait:200;key:cmd-2;wait:100;key:right;key:right;key:tab;type:x;key:return;wait:500;read:Desktop/x 1.txt;read:Desktop/x 2.txt;key:cmd-z;wait:500;read:Desktop/x 1.txt;list:Desktop" 'marked ["x 2.txt", "x 1.txt"]' 'RENAME ALL x 2.txt > x 1.txt, x 1.txt > x 2.txt of 2' 'READ two' 'READ one' 'no:.whippet'
   # A folder and what is in it, and the panel stands inside that folder.
   local nested="put:Documents/Studies/essay.txt;$docs;key:shift-down;key:up;key:tab;wait:100;key:shift-down;state"
   check renames-nested "" "$nested;key:cmd-r;wait:200;type:s;key:tab;type:5;key:return;wait:500;state;list:Documents;key:cmd-z;wait:500;state;list:Documents" 'marked ["Studies", "essay.txt"]' 'FILE 5tudie5/e55ay.txt' 'at ~/Documents/5tudie5 ' 'marked ["5tudie5", "e55ay.txt"]' 'FILE Studies/essay.txt' 'at ~/Documents/Studies '
   # One folder cannot be changed: what was renamed in the other is put back.
   local two_folders="put:Documents/Studies/essay.txt;$docs;key:down;key:shift-down;key:up;key:up;key:tab;wait:100;key:shift-down;state"
-  check renames-halfway "" "$two_folders;key:cmd-r;wait:200;type:a;key:tab;type:7;freeze:Documents;key:return;wait:500;state;unlock:Documents;list:Documents" 'locked, or macOS does not allow it. Nothing was renamed.' 'FILE Contract.pdf' 'FILE Studies/essay.txt' 'no:FILE Studies/ess7y' 'no:.pathbar'
+  check renames-halfway "" "$two_folders;key:cmd-r;wait:200;type:a;key:tab;type:7;freeze:Documents;key:return;wait:500;state;unlock:Documents;list:Documents" 'locked, or macOS does not allow it. Nothing was renamed.' 'FILE Contract.pdf' 'FILE Studies/essay.txt' 'no:FILE Studies/ess7y' 'no:.whippet'
   check renames-gone "" "$renaming;type:o;key:tab;type:0;vanish:Documents/Invoice.pdf;key:return;wait:400;state;list:Documents" 'It is no longer there. Nothing was renamed.' 'FILE Contract.pdf' 'no:RENAME'
   check renames-undo-taken "" "$renaming;type:o;key:tab;type:0;key:return;wait:400;say:Documents/Contract.pdf|kept;key:cmd-z;wait:400;state;read:Documents/Contract.pdf;list:Documents" 'Contract.pdf is already there. Nothing was undone.' 'READ kept' 'FILE C0ntract.pdf' 'FILE Inv0ice.pdf'
   check renames-undo-button "" "$renaming;type:o;key:tab;type:0;key:return;wait:400;state" 'notice Renamed 2 items. | Undo'
@@ -465,7 +465,7 @@ run() {
   check paste-text "" "copied-text:Shopping / list\nmilk;$studies;wait:100;key:shift-cmd-v;wait:600;state" 'READ CLIPBOARD text' 'renaming Shopping list.txt'
   check paste-link "" "copied-link:https://example.com/guide;$docs;wait:100;state;key:shift-cmd-v;wait:600;state" 'button Paste the link as a file' 'renaming example.com guide.webloc'
   check paste-link-plain "" "copied-text:https://example.com/guide;$docs;wait:900;state" 'button Paste the link as a file' 'no:READ CLIPBOARD'
-  check paste-json "" "copied-text:{\"name\": \"Pathbar\"};$docs;key:shift-cmd-v;wait:600;state" 'renaming name Pathbar.json'
+  check paste-json "" "copied-text:{\"name\": \"Whippet\"};$docs;key:shift-cmd-v;wait:600;state" 'renaming name Whippet.json'
   check paste-spaces "" "copied-text:   ;$docs;key:shift-cmd-v;wait:600;state;list:Documents" 'only spaces. Nothing was made.' 'no:FILE Text'
   check paste-nothing "" "copied-nothing;$docs;key:shift-cmd-v;wait:200;state" 'Nothing copied can become a file.' 'no:button'
   check paste-secret "" "copied-secret:hunter2;$docs;wait:100;state;key:shift-cmd-v;wait:400;state" 'marked private' 'no:button' 'no:READ CLIPBOARD' 'no:PASTE INTO'
@@ -480,7 +480,7 @@ run() {
   check paste-menu-start "" "copied-text:Notes;open;type:contr;wait:200;key:cmd-k;type:paste;state" 'no:Paste text as a file'
   check paste-empty "" "copied-picture:png;$studies;wait:100;state;key:down;key:return;wait:600;state" '"New file", "Paste picture as a file", "Open in Finder"' 'renaming Picture'
   check paste-empty-keys "" "copied-picture:png;$studies;wait:100;key:cmd-v;wait:600;state" 'renaming Picture'
-  check paste-frozen "" "copied-text:Notes;$docs;freeze:Documents;key:shift-cmd-v;wait:600;state;unlock:Documents;list:Documents" 'This folder cannot be written to. Nothing was made.' 'no:FILE Notes' 'no:FILE .pathbar'
+  check paste-frozen "" "copied-text:Notes;$docs;freeze:Documents;key:shift-cmd-v;wait:600;state;unlock:Documents;list:Documents" 'This folder cannot be written to. Nothing was made.' 'no:FILE Notes' 'no:FILE .whippet'
   check paste-gone "" "copied-text:Notes;$studies;wait:100;vanish:Documents/Studies;key:shift-cmd-v;wait:600;state" 'This folder is no longer there.'
   check empty-locked "" "lock:Documents/Studies;$studies;wait:100;state;key:cmd-return;wait:200;state;unlock:Documents/Studies" 'empty "Studies cannot be read" "Your account on this Mac may not look into it."' 'FINDER ' 'STATE closed'
   check empty-locked-moving "" "lock:Documents/Studies;$contract;key:cmd-m;type:studies;key:tab;wait:100;state;key:return;wait:100;state;unlock:Documents/Studies" '["Back to Documents"]' 'STATE open at ~/Documents text' 'no:FINDER' 'no:STATE closed'

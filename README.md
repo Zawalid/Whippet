@@ -1,4 +1,4 @@
-# Pathbar
+# Whippet
 
 Find and walk your files from anywhere on the Mac. Working name. Design:
 `docs/superpowers/specs/2026-12-26-pathbar-launcher-design.md`, then `2026-12-26-pathbar-files-design.md`.
@@ -9,8 +9,8 @@ Find and walk your files from anywhere on the Mac. Working name. Design:
 scripts/dev.sh
 ```
 
-Needs Xcode 26 or later and `xcodegen`. The app is built to `build/Build/Products/Release/Pathbar.app` and signed with
-`Walid Local Dev` (set `PATHBAR_SIGN_IDENTITY` to use another), so macOS keeps its permissions across rebuilds.
+Needs Xcode 26 or later and `xcodegen`. The app is built to `build/Build/Products/Release/Whippet.app` and signed with
+`Walid Local Dev` (set `WHIPPET_SIGN_IDENTITY` to use another), so macOS keeps its permissions across rebuilds.
 
 ## Keys
 
@@ -86,7 +86,7 @@ What is copied is only read when you ask, and what a password manager marks as p
 
 Share, at the bottom and in Command-K, sends the highlighted file or folder, or all marked ones, to AirDrop, Mail, Messages
 or, for pictures and films, Photos. More opens the picker of macOS with everything else, such as Notes. AirDrop has an
-action of its own. Pathbar sends nothing itself: macOS opens its window and you press Send there. What is only in the
+action of its own. Whippet sends nothing itself: macOS opens its window and you press Send there. What is only in the
 cloud, what cannot be read and more than 200 items are not shared, and the panel says why.
 
 The shelf gathers files and folders from different places, to move, copy, share or drag them all at once. Put them on with
@@ -108,7 +108,7 @@ Settings can turn it off, which deletes it.
 Projects with Git say their branch, or how many files are not committed and how many commits are not pushed. Inside one,
 changed files are marked and the preview shows the lines that changed since the last commit. Type `git` anywhere to list every
 project with work left to commit or push. For projects on GitHub, Command-K opens the page, or copies its link or the branch
-name. Pathbar only reads: it never changes a project, and never runs a program that a project's own settings name. "Not
+name. Whippet only reads: it never changes a project, and never runs a program that a project's own settings name. "Not
 pushed" is what this Mac last heard, since nothing is fetched. It needs the Git of Xcode or Homebrew.
 
 A project has a home beside the list: its branch and what is ahead, behind or changed, the files changed last, its
@@ -138,7 +138,7 @@ before, everywhere. Words that look like a key or a password are not remembered.
 
 Command-S lists a folder by the room things really take: copies that share their room count once, and what is only in the cloud
 takes none. The preview shows what something is made of, how much deleting it would give back, and for build folders what makes
-them again. Pathbar never empties the Trash and never deletes anything by itself.
+them again. Whippet never empties the Trash and never deletes anything by itself.
 
 With several marked, Command-R, the button at the bottom or Command-K renames them all. The list shows every new name over the
 old one as you type: replace words, number them, or add each one's date. Endings are never touched. Return renames all of them
@@ -152,32 +152,32 @@ Inside a folder, these words act on it:
 - `new notes.md` makes that file. `new` alone lists the sorts of file, with your own templates from the Templates folder
   (open it from settings). A file is never overwritten.
 - `warp`, `code` and `claude` open the folder in Warp or an editor, or run a command there. Change the list in settings:
-  each word opens an app or runs a command line in Warp. For that Pathbar puts a small file in `~/.warp/tab_configs` and
+  each word opens an app or runs a command line in Warp. For that Whippet puts a small file in `~/.warp/tab_configs` and
   removes it after half a minute.
 
-Settings, Shortcuts holds as many shortcuts as you like: Pathbar itself, any folder, any command, New file and Copy path.
+Settings, Shortcuts holds as many shortcuts as you like: Whippet itself, any folder, any command, New file and Copy path.
 Control-Option-W starts as Open in Warp. All but folders act on what is selected in Finder.
 
-The menu bar icon opens a small panel: Finder's folder with Warp and copy path, Pathbar itself, and what you opened last.
+The menu bar icon opens a small panel: Finder's folder with Warp and copy path, Whippet itself, and what you opened last.
 Right-click it for a plain menu.
 
 ## Right-click menu in Finder
 
-Turn on Pathbar once in System Settings, under Login Items & Extensions, Finder (settings has a button for it). Then
+Turn on Whippet once in System Settings, under Login Items & Extensions, Finder (settings has a button for it). Then
 right-clicking a file, a folder or the background of a window offers:
 
 - New file: text, Markdown or one of your templates. It is made at once, named `untitled`, and selected.
 - Open in: your commands. With several items, only apps.
 - Copy path: plain, for the shell, or in the project.
 
-The entries are there while Pathbar is running. Finder may leave them out in folders that iCloud Drive looks after.
+The entries are there while Whippet is running. Finder may leave them out in folders that iCloud Drive looks after.
 
 Turn on Open at login in settings to have the shortcut and these entries after a restart.
 
 ## Permissions
 
 - Full Disk Access: optional. Without it, Desktop, Documents, Downloads, cloud folders and other disks are left out.
-  Reopen Pathbar after turning it on.
+  Reopen Whippet after turning it on.
 - Automation, Finder: macOS asks the first time the panel opens over a Finder window.
 
 ## How it works
@@ -185,20 +185,21 @@ Turn on Open at login in settings to have the shortcut and these entries after a
 - `Sources/FileIndex`: the names of your files in one saved file, kept current from macOS's change events. Hidden folders
   and build folders are left out. Browsing always reads the disk itself.
 - `Sources/Inside`: what files say, in one more saved file. It follows the names, and every line shown is read again from its file.
-- `Sources/PathbarCore`: moving around, ranking by use, the actions, reading for previews, and renaming, moving and copying. No interface.
-- `App/Pathbar`: the panel, settings, Finder.
-- `App/PathbarFinder`: the entries in Finder's right-click menu. macOS keeps it in a sandbox, so it only asks the app what to
+- `Sources/WhippetCore`: moving around, ranking by use, the actions, reading for previews, and renaming, moving and copying. No interface.
+- `App/Whippet`: the panel, settings, Finder.
+- `App/WhippetFinder`: the entries in Finder's right-click menu. macOS keeps it in a sandbox, so it only asks the app what to
   offer and says what was chosen, over `Sources/FinderLink`.
 
-Data stays in `~/Library/Application Support/Pathbar`. The app uses no network.
+Data stays in `~/Library/Application Support/Whippet`. The app was called Pathbar until 29 December 2026: what that one kept is
+copied over the first time, and the design notes in `docs` still say Pathbar. The app uses no network.
 
 ## Tests and measurements
 
 - `scripts/test.sh` runs the package tests.
 - `scripts/check.sh` drives the real, built panel with keys on made-up files and checks what it does. It runs unseen
   and leaves the keyboard alone.
-- `swift run -c release pathbar-bench` times the index; with `projects`, looking at every project with Git; with
+- `swift run -c release whippet-bench` times the index; with `projects`, looking at every project with Git; with
   `insides` and `keeper`, reading what files say.
-- `Pathbar.app/Contents/MacOS/Pathbar --check <folder> [--light] --script "open;type:proj;key:return;state"` drives the real
+- `Whippet.app/Contents/MacOS/Whippet --check <folder> [--light] --script "open;type:proj;key:return;state"` drives the real
   panel with keys, on its own index and settings, and prints what it would open instead of opening it. `measure` as a
-  step prints the timings, and `--show` lets you see the panel. The steps are in `App/Pathbar/Check.swift`.
+  step prints the timings, and `--show` lets you see the panel. The steps are in `App/Whippet/Check.swift`.

@@ -2,7 +2,7 @@ import AppKit
 import Compression
 import FileIndex
 import PDFKit
-import PathbarCore
+import WhippetCore
 import Vision
 
 /// What a file says, as text. Never on the main thread, and never downloads anything.

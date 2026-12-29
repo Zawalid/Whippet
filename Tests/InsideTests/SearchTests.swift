@@ -1,5 +1,5 @@
 import Foundation
-import PathbarCore
+import WhippetCore
 import Testing
 @testable import Inside
 

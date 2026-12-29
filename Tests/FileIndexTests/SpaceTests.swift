@@ -5,7 +5,7 @@ import Testing
 
 /// Everything is made in a folder of its own, and only ever read by what is tested.
 @Suite struct Spaces {
-    private let root = FileManager.default.temporaryDirectory.appending(path: "pathbar-space-\(UUID().uuidString)").resolvingSymlinksInPath().path(percentEncoded: false)
+    private let root = FileManager.default.temporaryDirectory.appending(path: "whippet-space-\(UUID().uuidString)").resolvingSymlinksInPath().path(percentEncoded: false)
     private static let large = 1_000_000
 
     private func file(_ name: String, _ bytes: Int = large) throws {

@@ -29,7 +29,7 @@ public final class LinkServer: @unchecked Sendable {
         CFMessagePortGetContext(made, &context)
         guard context.info == Unmanaged.passUnretained(box).toOpaque() else { return nil }
         port = made
-        CFMessagePortSetDispatchQueue(port, DispatchQueue(label: "com.zawalid.pathbar.link", qos: .userInteractive))
+        CFMessagePortSetDispatchQueue(port, DispatchQueue(label: "com.zawalid.whippet.link", qos: .userInteractive))
     }
 
     public func stop() { CFMessagePortInvalidate(port) }

@@ -1,6 +1,6 @@
 import FileIndex
 import Foundation
-import PathbarCore
+import WhippetCore
 import Synchronization
 
 public enum InsideStatus: Equatable, Sendable {
@@ -41,7 +41,7 @@ public final class InsideKeeper: @unchecked Sendable {
     private let reading = Mutex<ContinuousClock.Instant?>(nil)
 
     // Everything below is only touched on `queue`.
-    private let queue = DispatchQueue(label: "com.zawalid.pathbar.inside", qos: .utility)
+    private let queue = DispatchQueue(label: "com.zawalid.whippet.inside", qos: .utility)
     private var index: FileIndex?
     private var isBehind = false
     private var gone: Set<String> = []

@@ -3,7 +3,7 @@ import Testing
 @testable import FileIndex
 
 @Suite struct BuildFolders {
-    private let root = FileManager.default.temporaryDirectory.appending(path: "pathbar-build-\(UUID().uuidString)").resolvingSymlinksInPath().path(percentEncoded: false)
+    private let root = FileManager.default.temporaryDirectory.appending(path: "whippet-build-\(UUID().uuidString)").resolvingSymlinksInPath().path(percentEncoded: false)
 
     /// Files, and folders with a slash at the end.
     private func make(_ names: String...) throws {

@@ -1,74 +1,74 @@
-name: Pathbar
+name: Whippet
 options:
   bundleIdPrefix: com.zawalid
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
 packages:
-  PathbarCore:
+  WhippetCore:
     path: ..
 settings:
   base:
     SWIFT_VERSION: "6.0"
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
-    PATHBAR_ID: com.zawalid.pathbar
-    # Pathbar may read the whole disk, so no other program may load code into it.
+    WHIPPET_ID: com.zawalid.whippet
+    # Whippet may read the whole disk, so no other program may load code into it.
     ENABLE_HARDENED_RUNTIME: YES
     # Without this the build adds the right to be debugged.
     CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
 targets:
-  Pathbar:
+  Whippet:
     type: application
     platform: macOS
     sources:
-      - Pathbar
+      - Whippet
     dependencies:
-      - package: PathbarCore
-        product: PathbarCore
-      - package: PathbarCore
+      - package: WhippetCore
+        product: WhippetCore
+      - package: WhippetCore
         product: FileIndex
-      - package: PathbarCore
+      - package: WhippetCore
         product: FinderLink
-      - package: PathbarCore
+      - package: WhippetCore
         product: Inside
-      - target: PathbarFinder
+      - target: WhippetFinder
     info:
-      path: Pathbar/Info.plist
+      path: Whippet/Info.plist
       properties:
         LSUIElement: true
-        PathbarPort: $(PATHBAR_ID).finder-menu
-        NSAppleEventsUsageDescription: Pathbar opens in the folder your Finder window shows, and takes that window where you ask.
+        WhippetPort: $(WHIPPET_ID).finder-menu
+        NSAppleEventsUsageDescription: Whippet opens in the folder your Finder window shows, and takes that window where you ask.
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PATHBAR_ID)
-        CODE_SIGN_ENTITLEMENTS: Pathbar/Pathbar.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: $(WHIPPET_ID)
+        CODE_SIGN_ENTITLEMENTS: Whippet/Whippet.entitlements
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         ENABLE_DEBUG_DYLIB: NO
   # Finder's right-click menu.
-  PathbarFinder:
+  WhippetFinder:
     type: app-extension
     platform: macOS
     sources:
-      - PathbarFinder
+      - WhippetFinder
     dependencies:
-      - package: PathbarCore
+      - package: WhippetCore
         product: FinderLink
       - sdk: FinderSync.framework
     info:
-      path: PathbarFinder/Info.plist
+      path: WhippetFinder/Info.plist
       properties:
-        CFBundleDisplayName: Pathbar
+        CFBundleDisplayName: Whippet
         LSUIElement: true
-        PathbarPort: $(PATHBAR_ID).finder-menu
+        WhippetPort: $(WHIPPET_ID).finder-menu
         NSExtension:
           NSExtensionPointIdentifier: com.apple.FinderSync
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FinderMenuExtension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PATHBAR_ID).finder
-        CODE_SIGN_ENTITLEMENTS: PathbarFinder/PathbarFinder.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: $(WHIPPET_ID).finder
+        CODE_SIGN_ENTITLEMENTS: WhippetFinder/WhippetFinder.entitlements
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         ENABLE_DEBUG_DYLIB: NO

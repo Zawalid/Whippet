@@ -4,7 +4,7 @@ import Testing
 @testable import FileIndex
 
 @Suite struct FolderSizes {
-    private let root = FileManager.default.temporaryDirectory.appending(path: "pathbar-size-\(UUID().uuidString)").resolvingSymlinksInPath().path(percentEncoded: false)
+    private let root = FileManager.default.temporaryDirectory.appending(path: "whippet-size-\(UUID().uuidString)").resolvingSymlinksInPath().path(percentEncoded: false)
 
     private func file(_ name: String, _ bytes: Int) throws {
         let path = root + "/" + name

@@ -1,6 +1,6 @@
 import FileIndex
 import Foundation
-import PathbarCore
+import WhippetCore
 import Synchronization
 import Testing
 @testable import Inside

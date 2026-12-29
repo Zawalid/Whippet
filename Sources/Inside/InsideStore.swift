@@ -1,5 +1,5 @@
 import Foundation
-import PathbarCore
+import WhippetCore
 import SQLite3
 import Synchronization
 

@@ -1,5 +1,5 @@
 import Foundation
-import PathbarCore
+import WhippetCore
 
 /// What is left out when looking inside files everywhere. In its own folder all of it can still be searched.
 public struct InsideRules: Sendable {

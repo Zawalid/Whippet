@@ -2,5 +2,6 @@
 build/
 *.xcodeproj/
 .DS_Store
-App/Pathbar/Info.plist
-App/PathbarFinder/Info.plist
+App/Whippet/Info.plist
+App/WhippetFinder/Info.plist
+__pycache__/

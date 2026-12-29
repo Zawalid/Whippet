@@ -3,7 +3,7 @@ import Testing
 @testable import FinderLink
 
 @Suite struct Links {
-    private let name = "com.zawalid.pathbar.test." + UUID().uuidString
+    private let name = "com.zawalid.whippet.test." + UUID().uuidString
 
     @Test func aMessageIsAnswered() throws {
         let server = try #require(LinkServer(name: name) { Data("got ".utf8) + $0 })
