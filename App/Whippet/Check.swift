@@ -23,6 +23,7 @@ final class Check {
     private var sessions: [Int] = []
     private weak var search: SearchService?
     private var makeMenuBar: (() -> StatusItemController)?
+    private var showWelcome: (() -> Void)?
     private var menuBar: StatusItemController?
     private var desk: MenuDesk?
     private var finderMenu: MenuAnswer?
@@ -62,10 +63,11 @@ final class Check {
         defaults = PassingDefaults()
     }
 
-    func run(_ launcher: LauncherController, _ search: SearchService, _ desk: MenuDesk, showSettings: @escaping () -> Void, menuBar: @escaping () -> StatusItemController) {
+    func run(_ launcher: LauncherController, _ search: SearchService, _ desk: MenuDesk, showSettings: @escaping () -> Void, showWelcome: @escaping () -> Void, menuBar: @escaping () -> StatusItemController) {
         self.search = search
         self.desk = desk
         makeMenuBar = menuBar
+        self.showWelcome = showWelcome
         launcher.model.checksAccess = { [hasAccess] in hasAccess }
         // Nothing on a disk can be made to look like that.
         launcher.model.pictures.isCloudOnly = { name, facts in name.contains("cloud") || facts.isCloudOnly }
@@ -395,6 +397,7 @@ final class Check {
         case "point": launcher.model.highlight(Int(value) ?? 0, isPointer: true)
         case "wait": try? await Task.sleep(for: .milliseconds(Int(value) ?? 100))
         case "settings": showSettings()
+        case "welcome": showWelcome?()
         // Settings from this many points down.
         case "scroll-settings":
             func scroller(_ view: NSView?) -> NSScrollView? {

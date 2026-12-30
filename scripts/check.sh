@@ -261,6 +261,8 @@ run() {
   check menu-keeps-item "" "open;type:contr;key:cmd-k;vanish:Documents/Contract.pdf;wait:2500;key:cmd-c;wait:200;state" 'Contract.pdf is no longer there' 'no:COPY'
   check no-access "--no-access" "open;type:taxes;state" 'Full Disk Access' '"Open System Settings"'
   check erased "" "erase;open;type:contract;state" 'was deleted' '["Open Settings"]'
+  check welcome-settings "" "welcome;wait:300;press:Change Keys;wait:300;press:Not now;close-settings;wait:200;open;wait:200;state" 'PRESS Change Keys found' 'PRESS Not now not found' 'STATE open'
+  check welcome-closes "" "welcome;wait:300;press:Not now;wait:300;press:Not now;open;wait:200;state" 'PRESS Not now found' 'STATE open'
   check after-settings "" "settings;wait:300;close-settings;wait:300;open;wait:200;state" 'STATE open'
   check select-all "" "open;type:emb;key:return;key:cmd-a;state" 'text "~/Personal/Projects/Embers"' 'selection {0, 26}'
   check select-all-control "" "open;type:emb;key:return;key:ctrl-a;state" 'selection {0, 26}'

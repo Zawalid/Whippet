@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         preferences.changed = { [weak self] in self?.preferencesChanged() }
         preferences.menuChanged = { [finderMenu, preferences] in finderMenu.use(commands: preferences.commands, parts: preferences.menuParts) }
         preferences.menuChanged()
-        if let check { return check.run(launcher, search, finderMenu.desk, showSettings: { [weak self] in self?.showSettings() }, menuBar: makeStatusItem) }
+        if let check { return check.run(launcher, search, finderMenu.desk, showSettings: { [weak self] in self?.showSettings() }, showWelcome: { [weak self] in self?.showWelcome() }, menuBar: makeStatusItem) }
 
         model.checksAccess = { FullDiskAccess.isGranted }
         // Only here: a check never looks at what the owner has open.
@@ -221,7 +221,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showWelcome() {
-        let window = SettingsWindow(size: NSSize(width: 460, height: 300), view: WelcomeView { [weak self] in self?.welcome?.close() })
+        let window = SettingsWindow(
+            size: NSSize(width: 460, height: 410),
+            view: WelcomeView(keys: (preferences.openShortcut ?? .openWhippet).keys, changeKeys: { [weak self] in
+                self?.welcome?.close()
+                self?.showSettings()
+            }) { [weak self] in self?.welcome?.close() })
         welcome = window
         window.present()
     }

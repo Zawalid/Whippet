@@ -339,12 +339,25 @@ private struct CommandLine: View {
     }
 }
 
+/// The first thing a new owner sees: how to open Whippet, which has no icon in the Dock, and what it asks for.
 struct WelcomeView: View {
+    let keys: [String]
+    let changeKeys: () -> Void
     let done: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Let Whippet read your folders").font(.system(size: 20, weight: .semibold))
+            HStack(spacing: 6) {
+                Text("Press")
+                ForEach(keys, id: \.self) { KeyCap(text: $0) }
+                Text("in any app")
+            }
+            .font(.system(size: 20, weight: .semibold))
+            Text("That opens Whippet, and closes it again. It lives in the menu bar and has no icon in the Dock. If another app already uses these keys, choose others.")
+                .foregroundStyle(Theme.text2)
+            Button("Change Keys", action: changeKeys)
+            Theme.divider.frame(height: 1).padding(.vertical, 6)
+            Text("Let it read your folders").font(.system(size: 15, weight: .semibold))
             Text("With Full Disk Access, Whippet finds and browses files everywhere, including Desktop, Documents, Downloads and your cloud folders. Without it, it leaves those out and says so. It uses no network.")
                 .foregroundStyle(Theme.text2)
             Text("Turn on Whippet in the list, then quit and reopen it.")
