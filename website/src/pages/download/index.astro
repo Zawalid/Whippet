@@ -7,14 +7,14 @@ import { links, release, site } from '../../data/site';
 <Base title="Download Whippet for Mac" description="What Whippet needs, how to install it, which permissions it asks for and why, and how to remove it. For macOS 26 or later." path="/download/">
   <section class="sand"><div class="wrap head">
     <div><h1>Get Whippet</h1>
-    {release ? <><a class="button" href={release.download}>Download {release.version}</a><p class="note">For macOS {site.minimumMacOS} or later</p></> : <p class="lead">The first version is not out yet. It will be here, free, for macOS {site.minimumMacOS} or later. If you have Xcode, you can <a href={`${links.source}#install`}>build it yourself</a> today.</p>}</div>
+    {release ? <><a class="button" href={release.download}>Download {release.version}</a><p class="note">Free, for Macs with Apple silicon and macOS {site.minimumMacOS} or later</p></> : <p class="lead">The first version is not out yet. It will be here, free, for macOS {site.minimumMacOS} or later. If you have Xcode, you can <a href={`${links.source}#install`}>build it yourself</a> today.</p>}</div>
     <Sheet />
   </div></section>
   <Fold from="sand" to="white" kind={2} />
   <section class="white"><div class="wrap parts">
     <article><h2>Install it</h2><ol><li>Open the download and drag Whippet to Applications.</li><li>Open it. It lives in the menu bar and has no icon in the Dock.</li>
       {release && !release.notarized && <li>Your Mac blocks the first launch, because Whippet is not notarized by Apple yet. Click Done, then go to System Settings, Privacy and Security, and click Open Anyway. You do this once.</li>}
-      <li>Press Option-Space in any app. You can choose another shortcut in settings.</li></ol></article>
+      <li>Press Option-Space in any app. You can choose another shortcut in settings.</li></ol>{release && <p>Whippet connects to nothing, so it does not tell you about new versions. <a href={`${links.source}/releases`}>They are all on GitHub</a>.</p>}</article>
     <article><h2>What it asks for</h2><dl>
       <div><dt>Full Disk Access, if you like</dt><dd>So it can search Desktop, Documents, Downloads, cloud folders and other disks. Without it, everything else still works.</dd></div>
       <div><dt>To control Finder</dt><dd>So it can open in the folder your Finder window shows.</dd></div>

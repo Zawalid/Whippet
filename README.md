@@ -123,8 +123,31 @@ in Finder's right-click menu. **[See every feature with a picture](docs/features
 
 ## Install
 
-There is no download yet, so for now you build it yourself. You need a Mac with Apple silicon, macOS 26 or later, Xcode 26
-or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+**[Download Whippet](https://github.com/Zawalid/Whippet/releases/latest/download/Whippet.dmg)**, open it and drag Whippet to
+Applications. It is signed and notarized by Apple. You need a Mac with Apple silicon and macOS 26 or later.
+
+Or with Homebrew:
+
+```bash
+brew trust zawalid/whippet
+brew install --cask zawalid/whippet/whippet
+```
+
+Whippet lives in the menu bar and has no icon in the Dock. Press Option-Space to open it. Raycast and Alfred use those keys
+too, so if you have one of them, choose others in Whippet's settings.
+
+macOS will ask about two things:
+
+- **Finder.** Whippet asks Finder which folder its window shows, so it can open there.
+- **Full Disk Access, if you like.** You turn it on in System Settings. Without it, Desktop, Documents, Downloads, cloud
+  folders and other disks are not searched.
+
+Whippet does not look for new versions, since it connects to nothing. To hear about them, choose Watch, Custom, Releases at the
+top of this page. [What changed](CHANGELOG.md) in each version.
+
+### Build it yourself
+
+You need Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
 brew install xcodegen
@@ -133,16 +156,8 @@ cd Whippet
 scripts/dev.sh
 ```
 
-That builds Whippet and opens it. It lives in the menu bar and has no icon in the Dock. Then press Option-Space. Raycast and
-Alfred use those keys too, so if you have one of them, choose others in Whippet's settings.
-
-macOS will ask about two things:
-
-- **Finder.** Whippet asks Finder which folder its window shows, so it can open there.
-- **Full Disk Access, if you like.** You turn it on in System Settings. Without it, Desktop, Documents, Downloads, cloud
-  folders and other disks are not searched.
-
-To keep these permissions when you build again, sign with a certificate of your own: `WHIPPET_SIGN_IDENTITY="name" scripts/dev.sh`.
+That builds Whippet and opens it. To keep its permissions when you build again, sign with a certificate of your own:
+`WHIPPET_SIGN_IDENTITY="name" scripts/dev.sh`.
 
 ## Keys
 
