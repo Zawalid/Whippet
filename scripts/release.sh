@@ -30,6 +30,16 @@ xcodebuild build -project App/Whippet.xcodeproj -scheme Whippet -configuration R
   || { grep -E "error:" "$WORK/build.log" | head -20; exit 1; }
 APP="$WORK/Build/Products/Release/Whippet.app"
 
+# The names of functions and the folders it was built in are only for debugging, and kept in the symbols file.
+for binary in "$APP/Contents/PlugIns/WhippetFinder.appex/Contents/MacOS/WhippetFinder" "$APP/Contents/MacOS/Whippet"; do
+  strip -Sx "$binary" 2>/dev/null
+  if grep -qaF -e "$PWD" -e "$HOME" "$binary"; then echo "$binary still says where it was built."; exit 1; fi
+done
+for part in "$APP" "$APP/Contents/PlugIns/WhippetFinder.appex"; do
+  says="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$part/Contents/Info.plist")"
+  [ "$says" = "$VERSION" ] || { echo "$part calls itself version $says."; exit 1; }
+done
+
 # The Finder extension first: the app's signature covers it. Both keep the rights the build gave them.
 for part in "$APP/Contents/PlugIns/WhippetFinder.appex" "$APP"; do
   codesign --force --sign "$IDENTITY" --options runtime --timestamp --preserve-metadata=entitlements "$part"
@@ -51,7 +61,7 @@ notarize "$WORK/Whippet.zip"
 xcrun stapler staple -q "$APP"
 
 echo "Packing it"
-[ -x "$WORK/venv/bin/dmgbuild" ] || { python3 -m venv "$WORK/venv"; "$WORK/venv/bin/pip" install --quiet "dmgbuild==1.6.7"; }
+[ -x "$WORK/venv/bin/dmgbuild" ] || { python3 -m venv "$WORK/venv"; "$WORK/venv/bin/pip" install --quiet --disable-pip-version-check "dmgbuild==1.6.7"; }
 WHIPPET_ROOT="$PWD" WHIPPET_APP="$PWD/$APP" "$WORK/venv/bin/dmgbuild" -s scripts/dmg/settings.py Whippet "$WORK/Whippet.dmg" >/dev/null
 codesign --force --sign "$IDENTITY" --timestamp "$WORK/Whippet.dmg"
 echo "Asking Apple to check the disk image"
