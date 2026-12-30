@@ -1,5 +1,5 @@
 // Tells IndexNow search engines (Bing, Yandex and the assistants that read Bing's index) about every page in the
-// live sitemap. It runs after each deploy (see .github/workflows/pages.yml) and by hand:  npm run indexnow
+// live sitemap. Run it after a deploy:  npm run indexnow
 // (add --dry-run to only print the list). Google does not use IndexNow; it reads the sitemap submitted in Search Console.
 const HOST = 'whippet.zawalid.com';
 const KEY = '15ffcbdb85189c7cdbcc53a481fa89ec';

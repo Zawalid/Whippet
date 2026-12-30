@@ -12,7 +12,7 @@ See it, rename it, share it or run it, without opening Finder.
 ![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-e9a75f?style=flat-square&labelColor=15241f)
 ![Swift 6](https://img.shields.io/badge/Swift-6-e9a75f?style=flat-square&labelColor=15241f)
 
-[Every feature, with pictures](docs/features/README.md) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Keys](#keys) &nbsp;·&nbsp; [Privacy](#privacy) &nbsp;·&nbsp; [How it works](#how-it-works)
+[Website](https://whippet.zawalid.com) &nbsp;·&nbsp; [Every feature, with pictures](docs/features/README.md) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Keys](#keys) &nbsp;·&nbsp; [Privacy](#privacy) &nbsp;·&nbsp; [How it works](#how-it-works)
 
 <br>
 
@@ -200,7 +200,7 @@ Swift 6, SwiftUI and AppKit, with no dependencies.
 | `Sources/WhippetCore` | Ranking, actions, Git, scripts, renaming and moving. No interface |
 | `App/Whippet` | The panel, settings and the menu bar |
 | `App/WhippetFinder` | The entries in Finder's right-click menu |
-| `website` | The website, not online yet |
+| `website` | [whippet.zawalid.com](https://whippet.zawalid.com) |
 
 `scripts/test.sh` runs the tests. `scripts/check.sh` drives the real panel with keys on made-up files, unseen, and checks what
 it does. `scripts/shots/shots.py` takes the pictures on this page.

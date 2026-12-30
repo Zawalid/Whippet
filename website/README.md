@@ -1,6 +1,6 @@
 # Whippet's website
 
-Astro, built to plain files in `dist` and meant for a Cloudflare Worker at whippet.zawalid.com. It is not online yet.
+Astro, built to plain files in `dist` and served by a Cloudflare Worker at [whippet.zawalid.com](https://whippet.zawalid.com).
 
 - `npm run dev` to work on it, `npm run build` then `npx astro preview --port 4321` to see the finished site.
 - `npm run check:ui`, `check:seo` and `check:a11y` use the finished site at port 4321, or at an address given after `--`.
